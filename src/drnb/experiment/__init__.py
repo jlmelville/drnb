@@ -546,7 +546,8 @@ class Experiment:
         version = manifest.get("format_version")
         if version != EXPERIMENT_FORMAT_VERSION:
             raise ValueError(f"Unsupported experiment format version {version}")
-        exp.name = manifest.get("name") or manifest_path.parent.name
+        # A copied or renamed directory can still have the original name in its manifest.
+        exp.name = manifest_path.parent.name
         exp.drnb_home = manifest_path.parent.parent.parent
         exp.datasets = manifest.get("datasets", [])
         exp.evaluations = manifest.get("evaluations", [])
