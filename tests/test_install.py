@@ -1,0 +1,117 @@
+"""Exercise the installer against copies of the workspace manifests, without syncing."""
+
+import shutil
+import subprocess
+import tomllib
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / "test repo"
+    (root / "scripts").mkdir(parents=True)
+    shutil.copy(ROOT / "scripts/install.sh", root / "scripts")
+    for group in ("plugin-sdks", "nn-plugin-sdks", "plugins", "nn-plugins"):
+        for manifest in (ROOT / group).glob("*/pyproject.toml"):
+            dest = root / manifest.relative_to(ROOT)
+            dest.parent.mkdir(parents=True)
+            shutil.copy(manifest, dest)
+
+    uv = tmp_path / "fake uv"
+    uv.write_text(
+        "#!/bin/sh\n"
+        'echo "$*" >> calls\n'
+        'test -z "$VIRTUAL_ENV$UV_PROJECT_ENVIRONMENT" && test ! -f fail\n'
+    )
+    uv.chmod(0o755)
+    monkeypatch.setenv("UV", str(uv))
+    monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "activated"))
+    monkeypatch.delenv("UV_PROJECT_ENVIRONMENT", raising=False)
+    return root
+
+
+def install(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [repo / "scripts/install.sh", *args],
+        cwd=repo.parent,
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_default_sync_is_locked_and_plugin_failures_are_optional(repo):
+    (repo / "plugins/pacmap/fail").touch()
+    result = install(repo)
+    assert result.returncode == 0, result.stderr
+    assert "plugins/pacmap" in result.stdout.partition("Summary:")[2]
+    for project in (repo, repo / "plugins/pacmap", repo / "nn-plugins/hnsw"):
+        assert (project / "calls").read_text() == "sync --locked\n"
+
+
+def test_core_failure_stops_before_plugins(repo):
+    (repo / "fail").touch()
+    result = install(repo, "--refresh-locks")
+    assert result.returncode != 0
+    assert (repo / "calls").read_text() == "lock\n"
+    assert not list(repo.glob("*plugins/*/calls"))
+
+
+def test_unknown_name_stops_before_any_changes(repo):
+    (repo / ".venv").mkdir()
+    result = install(repo, "--fresh", "-r", "pacmap", "-r", "missing")
+    assert result.returncode != 0
+    assert "missing" in result.stderr
+    assert (repo / ".venv").is_dir()
+    assert not list(repo.rglob("calls"))
+
+
+def test_targeted_reinstall_refreshes_only_selected_plugins(repo):
+    result = install(repo, "--refresh-locks", "-r", "ncvis", "--reinstall", "faiss")
+    assert result.returncode == 0, result.stderr
+    assert (repo / "calls").read_text() == "lock\nsync --locked\n"
+    assert not (repo / "plugins/pacmap/calls").exists()
+    for path, package, sdk in (
+        ("plugins/ncvis", "drnb-plugin-ncvis", "drnb-plugin-sdk-310"),
+        ("nn-plugins/faiss", "drnb-nn-plugin-faiss", "drnb-nn-plugin-sdk-312"),
+    ):
+        assert (repo / path / "calls").read_text() == (
+            f"lock\nsync --locked --reinstall-package {package} --reinstall-package {sdk}\n"
+        )
+
+
+def test_reinstall_all_uses_each_projects_package_and_sdk(repo):
+    result = install(repo, "--reinstall-all")
+    assert result.returncode == 0, result.stderr
+    for manifest in repo.glob("*plugins/*/pyproject.toml"):
+        project = tomllib.loads(manifest.read_text())
+        name = project["project"]["name"]
+        sdk = next(key for key in project["tool"]["uv"]["sources"] if "-sdk-" in key)
+        assert (manifest.parent / "calls").read_text() == (
+            f"sync --locked --reinstall-package {name} --reinstall-package {sdk}\n"
+        )
+
+
+def test_reinstall_sdk_reaches_host_and_plugin_consumers(repo):
+    result = install(repo, "--reinstall-sdk")
+    assert result.returncode == 0, result.stderr
+    assert (repo / "calls").read_text() == (
+        "sync --locked --reinstall-package drnb-plugin-sdk-313 "
+        "--reinstall-package drnb-nn-plugin-sdk-313\n"
+    )
+    assert (repo / "plugins/pacmap/calls").read_text() == (
+        "sync --locked --reinstall-package drnb-plugin-sdk-313\n"
+    )
+    assert (repo / "nn-plugins/faiss/calls").read_text() == (
+        "sync --locked --reinstall-package drnb-nn-plugin-sdk-312\n"
+    )
+
+
+def test_caller_cannot_redirect_sync_to_one_shared_environment(repo, monkeypatch):
+    monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(repo.parent / "shared"))
+    result = install(repo)
+    assert result.returncode == 0, result.stderr
+    assert (repo / "calls").read_text() == "sync --locked\n"
