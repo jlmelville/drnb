@@ -50,7 +50,7 @@ files are only local interpreter-selection hints for pyenv users. Prefer major/m
 `3.12`, `3.13`, or `3.10` unless a specific patch is known to be required. Keep the root
 `.python-version` as the default developer interpreter, and add local `.python-version` files only
 for true overrides such as Python 3.12 plugin workspaces or `ncvis`. When the repository's default
-Python minor changes, update `AGENTS.md`, README setup guidance, this policy, SDK names, and
+Python minor changes, update any local agent instructions, README setup guidance, this policy, SDK names, and
 scaffolder defaults in the same milestone so agents and maintainers do not silently steer the repo
 back to an older minor.
 
@@ -135,13 +135,23 @@ Treat Renovate PRs as useful input, not automatic merge candidates. Before mergi
 - Keep `ncvis` on Python 3.10 and NumPy <2 until a focused build/run spike proves the migration.
 - Treat Torch upgrades as a separate decision with explicit CPU, CUDA, MPS, and old-GPU notes.
 
-Known spring-cleaning PRs:
+Python updates in all projects wait for approval on the Renovate Dependency Dashboard.
+The bot and uv both wait seven days before taking a release. Approve one related group
+at a time. Compare the PR title with the resolved versions in the affected lock and
+the versions actually installed by CI. Recheck when the diff only changes lock metadata.
+The separate GitHub Actions updates keep their existing policy.
 
-- `#2` NumPy: mine for compatible updates, but do not merge wholesale while it loosens `ncvis` and
-  Python 3.10 SDK constraints.
-- `#6` Python Docker tag: reject or supersede because it jumps to Python 3.14 and rewrites legacy
-  Python 3.10 workspaces.
-- `#8` Torch: evaluate separately after deciding whether old-GPU support still matters.
+## Type checking
+
+Start with the same code as the root CI job.
+
+```bash
+uv run --locked ty check --error-on-warning src/drnb/experiment src/drnb/nnplugins src/drnb/types.py src/drnb/embed/context.py src/drnb/neighbors/nbrinfo.py
+```
+
+Use `uv run --locked ty check src/drnb` to investigate the rest of the package.
+Confirm a diagnostic against a real caller, especially around Numba and plotting.
+Add a module to the CI command when it passes without broad suppressions.
 
 ## CI Scope
 
@@ -149,7 +159,7 @@ The checked-in GitHub Actions workflow is `.github/workflows/ci.yml`. It covers 
 currently guarantee on hosted Ubuntu runners:
 
 - Root Python 3.13.14 checks: `uv sync --locked`, `uv lock --check`,
-  `uv run --locked ruff check .`, `uv run --locked ruff format --check .`, and
+  `uv run --locked ruff check .`, `uv run --locked ruff format --check .`, the scoped type check above, and
   `uv run --locked pytest` with `DRNB_HOME` set to a temporary runner directory.
 - SDK checks for `plugin-sdks/drnb-plugin-sdk-310`,
   `plugin-sdks/drnb-plugin-sdk-312`, `plugin-sdks/drnb-plugin-sdk-313`,

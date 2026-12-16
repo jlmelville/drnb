@@ -18,17 +18,12 @@
       "enabled": false
     },
     {
-      "description": "Require manual dashboard approval for plugin and SDK Python dependency updates.",
+      "description": "Queue Python dependency updates for approval after the same seven-day delay as uv.",
       "matchManagers": [
         "pep621"
       ],
-      "matchFileNames": [
-        "plugin-sdks/**/pyproject.toml",
-        "nn-plugin-sdks/**/pyproject.toml",
-        "plugins/**/pyproject.toml",
-        "nn-plugins/**/pyproject.toml"
-      ],
-      "dependencyDashboardApproval": true
+      "dependencyDashboardApproval": true,
+      "minimumReleaseAge": "7 days"
     },
     {
       "description": "Keep PyTorch pinned for the local GTX 1080 CUDA profile.",
