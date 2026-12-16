@@ -42,6 +42,7 @@ from drnb.experiment.report import (
     to_df as to_df_report,
 )
 from drnb.experiment.runner import result_progress, run_missing_evaluations
+from drnb.io import get_path
 from drnb.log import log
 from drnb.util import dts_to_str
 
@@ -299,6 +300,8 @@ class Experiment:
                 if method_name not in self.run_info:
                     self.run_info[method_name] = {}
                 self.run_info[method_name].update(datasets)
+        # Keep subsequent writes and cleanup in the same home, even after a chdir.
+        self.drnb_home = get_path(self.drnb_home).absolute()
         exp_dir = experiment_dir(self.name, self.drnb_home, create=True)
         manifest = {
             "format_version": EXPERIMENT_FORMAT_VERSION,
@@ -548,7 +551,7 @@ class Experiment:
             raise ValueError(f"Unsupported experiment format version {version}")
         # A copied or renamed directory can still have the original name in its manifest.
         exp.name = manifest_path.parent.name
-        exp.drnb_home = manifest_path.parent.parent.parent
+        exp.drnb_home = manifest_path.absolute().parents[2]
         exp.datasets = manifest.get("datasets", [])
         exp.evaluations = manifest.get("evaluations", [])
         # convert e.g. ["nnp", dict(n_neighbors=[15, 50, 150])] to a tuple

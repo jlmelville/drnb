@@ -14,6 +14,10 @@ For example, `archive = read_experiment("archive")` loads results from
 `experiments/archive/` even if the copied manifest still names the original run.
 Calling `archive.clear_storage()` deletes only the archive.
 
+Once an experiment writes or loads a manifest, it keeps the absolute path to
+its home. Changing `DRNB_HOME` or the working directory later leaves that
+experiment's checkpoints and cleanup in the same location.
+
 ## Manifest (v2)
 
 `manifest.json` contains:
