@@ -35,7 +35,7 @@ log = logging.getLogger("drnb")
 def set_verbosity(verbose: bool = False) -> int:
     """Set the verbosity of the logger to INFO if `verbose` is True, else WARNING.
     Returns the old log level."""
-    old_level = log.getEffectiveLevel()
+    old_level = log.level
     if verbose:
         log.setLevel(logging.INFO)
     else:
