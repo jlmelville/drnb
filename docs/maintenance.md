@@ -74,8 +74,8 @@ The full install path is:
 - Syncs use `uv sync --locked` by default.
 - `--refresh-locks` runs `uv lock` in each selected workspace before syncing from the refreshed
   lockfile.
-- The installer ignores `VIRTUAL_ENV` and `UV_PROJECT_ENVIRONMENT` so each workspace uses its
-  own `.venv`.
+- The installer and both plugin launchers ignore the host's `VIRTUAL_ENV` and
+  `UV_PROJECT_ENVIRONMENT` so each workspace uses its own `.venv`.
 - Embedder and NN plugin installs are best effort and are summarized at the end of the run.
 - `--reinstall <name>` reinstalls a plugin and its SDK in the plugin environment. Use the
   directory name under `plugins/` or `nn-plugins/`. Repeat the flag to select more plugins.
