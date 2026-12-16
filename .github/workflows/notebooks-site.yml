@@ -2,22 +2,31 @@ name: Notebook site
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - notebooks/_quarto.yml
+      - notebooks/_open-image.html
+      - notebooks/index.qmd
+      - notebooks/articles/**
+      - scripts/optimize_site_images.py
+      - .github/workflows/notebooks-site.yml
   push:
     branches:
       - master
     paths:
       - notebooks/_quarto.yml
+      - notebooks/_open-image.html
       - notebooks/index.qmd
       - notebooks/articles/**
-      - docs/notebook-site.md
+      - scripts/optimize_site_images.py
       - .github/workflows/notebooks-site.yml
 
 permissions:
   contents: read
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.pull_request.number) || 'pages' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   UV_VERSION: "0.11.28"
@@ -79,12 +88,14 @@ jobs:
         run: uv run --with pillow==11.1.0 --no-project python scripts/optimize_site_images.py notebooks/_site --max-edge 3200
 
       - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: notebooks/_site
 
   deploy:
     name: Deploy notebook site
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10

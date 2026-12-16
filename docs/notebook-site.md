@@ -1,11 +1,10 @@
 # Notebook site
 
-The `notebooks/` directory is a Quarto website project. It renders selected
-checked-in Jupyter notebooks to static HTML so they can be served by GitHub
-Pages instead of relying on GitHub's repository notebook preview.
+The [drnb notebook site](https://jlmelville.github.io/drnb/) uses Quarto
+to render checked-in Jupyter notebooks to static HTML for GitHub Pages.
 
-Only notebooks under `notebooks/articles/` are published. The rest of
-`notebooks/` remains an archive of working notebooks and examples.
+The site publishes the index and articles in `notebooks/articles/` whose
+names do not start with `_`. The other notebooks are examples and working notes.
 
 ## Local setup
 
@@ -66,9 +65,11 @@ Optimize rendered PNG images before publishing:
 uv run --with pillow==11.1.0 --no-project python scripts/optimize_site_images.py notebooks/_site --max-edge 3200
 ```
 
-The optimizer only touches rendered site images. It keeps notebook output images
-unchanged, strips PNG metadata, recompresses PNGs, and downsamples images whose
-width or height is larger than `--max-edge`.
+The optimizer skips PNGs smaller than 64 KiB. It recompresses larger PNGs,
+downsampling those with an edge longer than `--max-edge`, and keeps the
+new file only if it saves space. Notebook outputs stay unchanged. For tall
+comparison grids, split datasets across several figures so labels remain
+legible at the published size.
 
 The GitHub Pages workflow runs this optimizer after Quarto renders the site and
 before uploading the Pages artifact.
@@ -79,7 +80,7 @@ Quarto includes `notebooks/_open-image.html` after the body of each rendered
 HTML page. That include adds small client-side behavior for stored notebook
 outputs:
 
-- figure images open in a new tab at their published image size when clicked;
+- figure images open in a new tab at their published image size when clicked.
 - Rich-style logging output is collapsed into "Log output" disclosure blocks.
 - on desktop, the sidebar is wider, long sidebar titles wrap, and the sidebar
   can be resized by dragging its right edge.
@@ -88,10 +89,8 @@ outputs:
 
 Move or copy the notebook into `notebooks/articles/`.
 
-Private helper notebooks can also live in `notebooks/articles/`, but their
-filenames must start with `_`, such as `_tfidf-renorm-prep.ipynb`. Those
-notebooks are excluded from Quarto rendering and from the sidebar consistency
-check.
+Prefix unpublished helper notebooks with `_`, as in `_tfidf-renorm-prep.ipynb`.
+Quarto and the sidebar check skip them. They remain public in the repository.
 
 Then add a sidebar entry to `notebooks/_quarto.yml`:
 
@@ -106,8 +105,10 @@ website:
             href: articles/my-article.ipynb
 ```
 
-Using explicit `text` keeps sidebar labels based on notebook filenames rather
-than Quarto's inferred titles or first markdown headings.
+Use a short, descriptive sidebar label in `text`. Link to another article
+with a relative link such as `[Hubness](hubness.ipynb)` so the link works
+on GitHub and Quarto rewrites it to the HTML page. Link to unpublished
+examples using their full GitHub URLs.
 
 ## Execution model
 
@@ -118,9 +119,12 @@ execute:
   enabled: false
 ```
 
-That keeps site builds lightweight and uses the outputs already saved in each
-`.ipynb` file. If a notebook's plots or tables are stale, rerun that notebook in
-Jupyter first, save it, and then render the Quarto site.
+The site builds from saved outputs. A successful render says nothing about
+whether the code still runs. For new or revised results, identify prerequisite
+datasets and plugins, review any calls that clear saved experiments, then
+restart the kernel and run the notebook in order. Check the tables and figures,
+save the outputs, and preview the rendered article. For editorial changes,
+leave the saved outputs intact.
 
 The current HTML site does not require a global Jupyter installation, TinyTeX,
 or Chrome Headless Shell. Those are only needed for other workflows:
@@ -133,18 +137,14 @@ or Chrome Headless Shell. Those are only needed for other workflows:
 
 ## GitHub Pages
 
-The `notebooks-site` workflow renders the site and deploys `notebooks/_site/`
-as a GitHub Pages artifact.
+The [Notebook site workflow](../.github/workflows/notebooks-site.yml) runs
+when the article directory, index, Quarto configuration, HTML include, image
+optimizer or workflow changes. Pull requests check the sidebar, render the
+site and optimize the PNGs. Only pushes to `master` and manual runs upload
+the Pages artifact and deploy the site.
 
 Repository setup:
 
 1. Go to repository Settings -> Pages.
 2. Set Source to GitHub Actions.
-3. Run the `Notebook site` workflow manually, or push a change under
-   `notebooks/`.
-
-The expected project URL is:
-
-```text
-https://jlmelville.github.io/drnb/
-```
+3. Run the `Notebook site` workflow manually or merge a site change into `master`.

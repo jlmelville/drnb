@@ -1,28 +1,15 @@
 # drnb
 
-Dimensionality reduction notebook tools.
+I use drnb to compare dimensionality reduction methods across datasets. I can prepare the data
+once, reuse the same nearest neighbors and initialization where possible, then compare the
+embeddings with plots and quality measures.
 
-Functions I used for quickly generating 2D dimensionality reduction plots and exporting data to
-CSV. Very little reason for anyone to be interested in this, but it's too big for a gist. The idea
-is that various pre-processing, nearest neighbors and other basic diagnostics about the data are
-generated ahead of time and then where possible re-used to speed up calculations. Also, some basic
-evaluation and attempts at simple visualization is used. Plus some home-brewed functions to (where
-possible) provide some consistent initialization.
-
-Eternally a work in progress: but there are some example notebooks that download and process
-various datasets and that might be of interest to others.
+[Read the experiments](https://jlmelville.github.io/drnb/) or try a small example below.
 
 ## Installing
 
-*November 29 2025* The Plugin Update
-
-The problem that has bedeviled this repo has been too many dependencies. The current layout uses a
-plugin architecture: one core project does most of the work, and separate plugin projects provide
-embedding methods and nearest-neighbor backends. Communication between the core and the plugins is
-by IPC, i.e. shelling out and running a Python script in each plugin folder. Plugin SDKs provide
-helper functions for reading and writing requests and responses.
-
-The main outcome is that installing can be either a narrow core install or a full repository install.
+Some embedding methods and nearest-neighbor backends have conflicting dependencies. The core
+project runs these plugins as subprocesses in their own Python environments.
 
 ### Setup
 
@@ -61,14 +48,14 @@ Useful development checks:
 
 ```bash
 uv lock --check
-uv run ruff check .
-uv run ruff format --check .
-uv run pytest
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+DRNB_HOME="$(mktemp -d)" uv run --locked pytest
 ```
 
-See `docs/maintenance.md` for the workspace matrix, lockfile policy, dependency upgrade buckets,
-and CI scope. See `docs/plugin-protocol.md` and `docs/nn-plugin-protocol.md` for the plugin runner
-contracts.
+See the [maintenance guide](docs/maintenance.md) for workspaces, dependency upgrades and CI,
+and the [embedding](docs/plugin-protocol.md) and [nearest-neighbor](docs/nn-plugin-protocol.md)
+protocols for the plugin runner contracts.
 
 ### Optional packages
 
@@ -84,48 +71,51 @@ without it.
 Currently does not work on ARM Macs. It is intentionally isolated on Python 3.10 with NumPy <2, so
 it should not be treated as a required install on every machine.
 
-## Data setup
+## First embedding
 
-Before running anything, set a home directory for drnb, `DRNB_HOME` . Datasets will be imported to,
-and embedding results exported to, folders underneath this directory, e.g.:
+Set [`DRNB_HOME`](docs/environment-variables.md) to an existing directory where drnb can write
+datasets and results. From the repository root, try PCA on scikit-learn's built-in Iris data
+with just the core install.
 
 ```bash
-export DRNB_HOME=~/dev/drnbhome
+export DRNB_HOME="$HOME/dev/drnbhome"
+mkdir -p "$DRNB_HOME"
+uv run --locked python - <<'PY'
+from sklearn.datasets import load_iris
+from drnb.embed.pipeline import embed
+
+coords = embed(load_iris().data, method="pca")
+print(coords.shape)  # (150, 2)
+PY
 ```
 
 ## Documentation
 
 ### Rendered notebooks
 
-The notebooks can be rendered as a Quarto site and published with GitHub Pages. See
-`docs/notebook-site.md` for local render commands and repository setup.
+The [published articles](https://jlmelville.github.io/drnb/) show saved results. Some older
+notebooks use earlier APIs or extra packages. See [the site guide](docs/notebook-site.md)
+for preview and publishing instructions.
 
 ### Importing data
 
-See the notebooks in `notebooks/data-pipeline` for how to get data processed and into a place where
-`drnb` can use it. Apart from cleaning and saving the numerical features to be processed, metadata
-used for labeling and coloring plots is specified, and nearest neighbor and triplet data is
-pre-calculated.
+Select the repository's `.venv` as your notebook kernel and make sure it inherits `DRNB_HOME`.
+Run [Iris](notebooks/data-pipeline/iris.ipynb) and [s1k](notebooks/data-pipeline/s1k.ipynb)
+from their notebook directory to prepare the datasets for the first comparison below. The
+[data pipelines](notebooks/data-pipeline) save features, plot labels, neighbors and triplets.
 
 ### Embedding
 
-See the notebooks in `notebooks/embed-pipeline` for example output from most of the embedding
-methods supported. `notebooks/experiments.ipynb` demonstrates how to compare multiple methods
-against different datasets. `notebooks/plot-options.ipynb` provides information on controlling plot
-output and extra diagnostic plots.
+The first part of [Experiments](notebooks/basics/experiments.ipynb) compares PCA and random
+projection on Iris and s1k, then demonstrates how to resume a run. Use a fresh `DRNB_HOME` for
+this tutorial because it clears named experiments. The later t-SNE example also needs the
+[Penguins data](notebooks/data-pipeline/penguins.ipynb) and the t-SNE plugin.
+See [plot options](notebooks/basics/plot-options.ipynb) and the
+[embedding examples](notebooks/embed-pipeline) for more.
 
-### Using plotly
+### Using Plotly
 
-For the plotly charts, you may need to install the `jupyterlab-plotly` extension, which also
-requires node to be installed:
-
-```bash
-jupyter labextension install jupyterlab-plotly
-```
-
-If not installed, plotly charts will display as long as you set
-`clickable=False, renderer="iframe"`. You miss out on being able to create custom click and hover
-handlers.
-
-That said, as of 2025 I use the VSCode support for notebook rendering and it didn't need special
-treatment beyond installing the dependencies in the `pyproject.toml`.
+The core install includes Plotly and `anywidget`. I use the VS Code notebook viewer with the
+project kernel. For [JupyterLab](https://plotly.com/python/getting-started/#jupyterlab-support),
+launch `uv run --locked --with jupyterlab jupyter lab` from the repository root. Interactive
+Python callbacks require a live kernel.
