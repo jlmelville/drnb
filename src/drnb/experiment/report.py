@@ -6,7 +6,7 @@ from drnb.experiment.common import (
     RUN_STATUS_PARTIAL_EVALS,
     expected_eval_labels,
     param_signature,
-    short_col,
+    results_by_label,
 )
 from drnb.experiment.persistence import LazyResult
 
@@ -96,8 +96,10 @@ def to_df(
                 continue
             if isinstance(res, LazyResult):
                 res = res.materialize()
-            eval_map = {short_col(ev.label): ev.value for ev in res["evaluations"]}
-            df.loc[dataset] = [eval_map.get(metric) for metric in metrics]
+            eval_map = results_by_label(res["evaluations"])
+            df.loc[dataset] = [
+                eval_map[key].value if key in eval_map else None for key in metrics
+            ]
         dfs.append(df)
     df = pd.concat(dfs, axis=1, keys=methods)
 
@@ -208,7 +210,7 @@ def get_metric_names(results: dict[str, Any]) -> list[str]:
         return []
     if isinstance(first, LazyResult):
         first = first.materialize()
-    return [short_col(ev.label) for ev in first["evaluations"]]
+    return list(results_by_label(first["evaluations"]))
 
 
 def results_to_df(results: dict[str, Any], datasets: list[str] | None = None):
@@ -227,6 +229,8 @@ def results_to_df(results: dict[str, Any], datasets: list[str] | None = None):
             res = res.materialize()
         if not res or "evaluations" not in res:
             continue
-        eval_map = {short_col(ev.label): ev.value for ev in res["evaluations"]}
-        df.loc[name] = [eval_map.get(col) for col in col_names]
+        eval_map = results_by_label(res["evaluations"])
+        df.loc[name] = [
+            eval_map[key].value if key in eval_map else None for key in col_names
+        ]
     return df

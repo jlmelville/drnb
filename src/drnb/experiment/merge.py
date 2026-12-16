@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import shutil
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from drnb.experiment.common import (
@@ -15,6 +14,7 @@ from drnb.experiment.persistence import (
     LazyResult,
     experiment_dir,
     experiment_storage_state,
+    shard_dir,
 )
 from drnb.experiment.runner import result_progress
 
@@ -38,6 +38,12 @@ def merge_experiments(
             f"Destination experiment directory already exists: {dest_existing}. "
             "Choose a new name or pass overwrite=True."
         )
+    if dest_existing is not None:
+        # Check both sources before copying either one, even with overwrite=True.
+        for source in (exp1, exp2):
+            src_dir, _ = experiment_storage_state(source.name, source.drnb_home)
+            if src_dir is not None and dest_existing.samefile(src_dir):
+                raise ValueError("Cannot overwrite a source experiment during merge")
     from drnb.experiment import Experiment
 
     merged = Experiment(name=merged_name, warn_on_existing=False)
@@ -55,10 +61,8 @@ def merge_experiments(
     merged.evaluations = merge_evaluations(exp1.evaluations, exp2.evaluations)
     merged_expected_labels = expected_eval_labels(merged.evaluations)
 
-    dest_exp_dir = experiment_dir(merged_name, merged.drnb_home, create=True)
-
-    def copy_from(exp_src: Experiment):
-        src_exp_dir = experiment_dir(exp_src.name, exp_src.drnb_home, create=False)
+    # A config conflict must fail before overwriting any destination shards.
+    for exp_src in (exp1, exp2):
         for method, method_name in exp_src.methods:
             if not merged._has_method_name(method_name):
                 merged.add_method(method, name=method_name)
@@ -69,37 +73,48 @@ def merge_experiments(
                         f"Method '{method_name}' has conflicting configurations "
                         "across experiments; rename the method or align configs before merging."
                     )
-            if method_name not in merged.results:
-                merged.results[method_name] = {}
+    experiment_dir(merged_name, merged.drnb_home, create=True)
+
+    def copy_from(exp_src: Experiment):
+        for _, method_name in exp_src.methods:
+            merged.results.setdefault(method_name, {})
             merged_method = next(m for m, n in merged.methods if n == method_name)
             signature = param_signature(merged_method, merged.evaluations)
             for dataset, res in exp_src.results.get(method_name, {}).items():
                 run_entry = exp_src.run_info.get(method_name, {}).get(dataset)
-                shard_rel = None
-                dest_shard_dir = None
-                if run_entry and run_entry.get("shard"):
-                    shard_rel = Path(run_entry["shard"])
-                    src_shard_dir = src_exp_dir / shard_rel
-                    dest_shard_dir = dest_exp_dir / shard_rel
-                    if src_shard_dir.exists():
-                        if dest_shard_dir.exists():
-                            shutil.rmtree(dest_shard_dir)
-                        dest_shard_dir.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copytree(src_shard_dir, dest_shard_dir)
-                if shard_rel and dest_shard_dir and dest_shard_dir.exists():
+                shard_rel = run_entry.get("shard") if run_entry else None
+                if shard_rel:
+                    src_shard_dir = shard_dir(
+                        exp_src.name,
+                        exp_src.drnb_home,
+                        method_name,
+                        dataset,
+                        run_entry,
+                        create=False,
+                    )
+                    dest_shard_dir = shard_dir(
+                        merged_name,
+                        merged_home,
+                        method_name,
+                        dataset,
+                        run_entry,
+                        create=False,
+                    )
+                    # Check the source before replacing any existing result.
+                    materialized = exp_src._load_result_shard(src_shard_dir)
+                    if dest_shard_dir.exists():
+                        shutil.rmtree(dest_shard_dir)
+                    dest_shard_dir.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copytree(src_shard_dir, dest_shard_dir)
                     merged.results[method_name][dataset] = LazyResult(
                         dest_shard_dir, merged._load_result_shard
-                    )
-                    materialized = merged.results[method_name][dataset].materialize()
-                    status, completed, expected_count, _ = result_progress(
-                        materialized, merged_expected_labels
                     )
                 else:
                     merged.results[method_name][dataset] = res
                     materialized = res
-                    status, completed, expected_count, _ = result_progress(
-                        materialized, merged_expected_labels
-                    )
+                status, completed, expected_count, _ = result_progress(
+                    materialized, merged_expected_labels
+                )
                 version_info = None
                 if run_entry:
                     version_info = run_entry.get("version_info")

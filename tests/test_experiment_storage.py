@@ -1,0 +1,83 @@
+import numpy as np
+import pytest
+
+from drnb.experiment import Experiment, merge_experiments, read_experiment
+from drnb.experiment.persistence import experiment_dir, shard_dir
+
+
+@pytest.mark.parametrize("operation", ["clear_storage", "reset"])
+def test_unnamed_experiment_leaves_other_experiments_alone(tmp_path, operation):
+    sibling = experiment_dir("saved", tmp_path) / "manifest.json"
+    sibling.write_text("{}")
+    exp = Experiment(drnb_home=tmp_path, datasets=["toy"], results={"pca": {}})
+    getattr(exp, operation)()
+    assert sibling.read_text() == "{}"
+    assert not exp.results
+    assert exp.datasets == ([] if operation == "reset" else ["toy"])
+
+
+@pytest.mark.parametrize("name", ["", ".", "..", "../other", "group/run"])
+def test_experiment_names_are_single_directory_names(tmp_path, name):
+    with pytest.raises(ValueError):
+        experiment_dir(name, tmp_path)
+
+
+def test_shard_must_belong_to_the_selected_task(tmp_path):
+    with pytest.raises(ValueError):
+        shard_dir("exp", tmp_path, "pca", "", None)
+    with pytest.raises(ValueError):
+        shard_dir("exp", tmp_path, "pca", "toy", {"shard": "results/pca/other"})
+
+
+def test_shard_path_cannot_follow_a_link_to_another_experiment(tmp_path):
+    other = experiment_dir("other", tmp_path)
+    link = experiment_dir("exp", tmp_path) / "results"
+    link.symlink_to(other, target_is_directory=True)
+    with pytest.raises(ValueError, match="symlink"):
+        shard_dir("exp", tmp_path, "pca", "toy", None)
+
+
+def _save_pca(name, value, *, whiten=False):
+    exp = Experiment(name=name, datasets=["toy"])
+    exp.add_method("pca", params={"whiten": whiten})
+    exp.results = {"pca": {"toy": {"coords": np.array([[value, 1.0]])}}}
+    exp.save()
+    return exp
+
+
+def _read_coords(name):
+    return read_experiment(name).results["pca"]["toy"]["coords"]
+
+
+@pytest.mark.parametrize("name", ["first", "second"])
+def test_merge_cannot_overwrite_either_input(monkeypatch, tmp_path, name):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    first = _save_pca("first", 1)
+    second = _save_pca("second", 2)
+
+    with pytest.raises(ValueError, match="source"):
+        merge_experiments(first, second, name=name, overwrite=True)
+    np.testing.assert_array_equal(_read_coords("first"), [[1, 1]])
+    np.testing.assert_array_equal(_read_coords("second"), [[2, 1]])
+
+
+def test_merge_conflict_leaves_existing_results_intact(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    first = _save_pca("first", 1)
+    second = _save_pca("second", 2, whiten=True)
+    _save_pca("dest", 3)
+
+    with pytest.raises(ValueError, match="conflicting configurations"):
+        merge_experiments(first, second, name="dest", overwrite=True)
+    np.testing.assert_array_equal(_read_coords("dest"), [[3, 1]])
+
+
+def test_merge_missing_shard_cannot_reuse_stale_destination(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    first = _save_pca("first", 1)
+    _save_pca("dest", 3)
+    shard_dir("first", tmp_path, "pca", "toy", None).rename(tmp_path / "moved")
+
+    with pytest.raises(FileNotFoundError):
+        merge_experiments(first, Experiment(name="second"), name="dest", overwrite=True)
+    np.testing.assert_array_equal(_read_coords("dest"), [[3, 1]])
