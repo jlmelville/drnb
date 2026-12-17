@@ -3,8 +3,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
-from numba import njit, prange
+from numba import njit
 
+from drnb._numba import prange
 from drnb.embed.context import EmbedContext
 from drnb.eval.base import EmbeddingEval, EvalResult
 from drnb.io.dataset import read_target
@@ -107,7 +108,6 @@ def majority_vote_impl(
     top-voted part of the dataset that has the same label as the true label."""
     num_samples = true_labels.shape[0]
     result = np.zeros(num_samples, dtype=np.float64)
-    # pylint: disable=not-an-iterable
     for i in prange(num_samples):
         votes = {}
         for label in predicted_labels[i]:
@@ -172,7 +172,7 @@ def get_nbr_idxs(
     return nbrs.idx[:, 1:n_calc_nbrs]
 
 
-def get_counts(labels: np.ndarray) -> np.ndarray:
+def get_counts(labels: np.ndarray | list[int]) -> np.ndarray:
     """Get the number of occurrences of each label in a list. The return value is an
     array where the ith element is the number of occurrences over the entire list of
     the label at position i in the input `labels` list. This provides a quick look up
@@ -181,7 +181,7 @@ def get_counts(labels: np.ndarray) -> np.ndarray:
     return np.array([counts[label] for label in labels])
 
 
-def count_integers(lst: np.ndarray) -> np.ndarray:
+def count_integers(lst: np.ndarray | list[int]) -> np.ndarray:
     """Count the number of occurrences of non-negative integers in a list.
     The return value is an array where the ith element is the number of
     occurrences of the integer i in the input list."""
@@ -286,7 +286,7 @@ class LabelPreservationEval(EmbeddingEval):
         return labels, nbr_idxs
 
     def evaluatev(
-        self, _, coords: np.ndarray, ctx: EmbedContext | None = None
+        self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> list[np.ndarray]:
         """Evaluate the per-item label preservation. Return a list of arrays
         of accuracies, one per value of n_neighbors in the evaluation."""
@@ -299,8 +299,8 @@ class LabelPreservationEval(EmbeddingEval):
         )
 
     def evaluate(
-        self, _, coords: np.ndarray, ctx: EmbedContext | None = None
-    ) -> EvalResult:
+        self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
+    ) -> list[EvalResult]:
         labels, nbr_idxs = self._evaluate_setup(coords, ctx)
 
         lps = label_pres(

@@ -51,6 +51,7 @@ Useful development checks:
 uv lock --check
 uv run --locked ruff check .
 uv run --locked ruff format --check .
+uv run --locked ty check --error-on-warning src/drnb/experiment src/drnb/nnplugins src/drnb/types.py src/drnb/embed/context.py src/drnb/neighbors/nbrinfo.py scripts tests integration
 DRNB_HOME="$(mktemp -d)" uv run --locked pytest
 ```
 

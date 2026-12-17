@@ -20,7 +20,7 @@ class Rescale(drnb.embed.base.Embedder):
     noise: float = 0.0
 
     def embed_impl(
-        self, x: np.ndarray, params: dict, _: EmbedContext | None = None
+        self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
         max_coord = params.get("max_coord", self.max_coord)
         if self.precomputed_init is not None:
@@ -44,7 +44,7 @@ class TsneRescale(drnb.embed.base.Embedder):
     noise: float = 0.0
 
     def embed_impl(
-        self, x: np.ndarray, params: dict, _: EmbedContext | None = None
+        self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
         target_std = params.get("target_std", self.target_std)
         if self.precomputed_init is not None:

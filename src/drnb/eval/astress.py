@@ -4,6 +4,7 @@ import numba
 import numpy as np
 from umap.utils import tau_rand_int
 
+from drnb._numba import prange
 from drnb.distances import DistanceFunc, distance_function
 from drnb.embed.context import EmbedContext
 from drnb.eval.base import EvalResult
@@ -40,8 +41,7 @@ def _approx_stress(
 ) -> float:
     nobs, _ = X.shape
     stressv = np.zeros(nobs)
-    # pylint: disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         for _ in range(n_samples):
             j = tau_rand_int(rng_state[i]) % nobs
             if i == j:

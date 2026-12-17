@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import numba
 import numpy as np
 
+from drnb._numba import prange
 from drnb.distances import DistanceFunc, distance_function
 from drnb.embed.context import EmbedContext
 from drnb.eval.base import EmbeddingEval, EvalResult
@@ -30,8 +31,7 @@ def _stress(
 ) -> float:
     nobs, _ = X.shape
     stressv = np.zeros(nobs)
-    # pylint: disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         for j in range(i + 1, nobs):
             rij = xdfun(X[i], X[j])
             dij = ydfun(Y[i], Y[j])

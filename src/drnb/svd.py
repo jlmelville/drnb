@@ -4,10 +4,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
-from numba import njit, prange
+from numba import njit
 from scipy.sparse import csr_matrix
 from sklearn.decomposition import TruncatedSVD
 
+from drnb._numba import prange
 from drnb.log import is_progress_report_iter, log
 
 
@@ -100,7 +101,6 @@ def permute_csc_data_indices(
     data: np.ndarray, indices: np.ndarray, indptr: np.ndarray, nrows: int
 ):
     """Permute the data and indices of a CSC matrix in parallel"""
-    # pylint:disable=not-an-iterable
     for i in prange(indptr.shape[0] - 1):
         start_idx = indptr[i]
         end_idx = indptr[i + 1]

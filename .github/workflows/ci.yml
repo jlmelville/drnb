@@ -60,11 +60,12 @@ jobs:
       - name: Ruff format
         run: uv run --locked ruff format --check .
 
-      - name: Type-check experiment and dispatch code
+      - name: Type-check scripts, tests and core interfaces
         run: >-
           uv run --locked ty check --error-on-warning
           src/drnb/experiment src/drnb/nnplugins src/drnb/types.py
           src/drnb/embed/context.py src/drnb/neighbors/nbrinfo.py
+          scripts tests integration
 
       - name: Tests
         env:

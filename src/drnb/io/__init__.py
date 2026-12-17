@@ -436,7 +436,7 @@ def write_npy(
 
 
 def write_pickle(
-    x: pd.DataFrame | pd.Series | np.ndarray,
+    x: pd.DataFrame | pd.Series | np.ndarray | dict,
     name: str,
     suffix: str | list[str] | None = None,
     drnb_home: Path | str | None = None,
@@ -447,12 +447,12 @@ def write_pickle(
     overwrite: bool = True,
 ) -> Path:
     """Write data to a pickle file in the data repository. The data can be a pandas
-    DataFrame, a pandas Series, or a numpy array. The data is written to a file with the
-    given name, suffix, and extension. The file is located in the subdirectory of the
-    data repository specified by sub_dir. If the subdirectory does not exist, it is
-    created if create_sub_dir is True, otherwise an error is raised. The file can be
-    compressed with gzip or bz2. If overwrite is False, an error is raised if the file
-    already exists. The path to the file is returned."""
+    DataFrame, a pandas Series, a NumPy array or a dictionary. The data is written to
+    a file with the given name, suffix and extension in the subdirectory specified by
+    sub_dir. If the subdirectory does not exist, it is created if create_sub_dir is
+    True, otherwise an error is raised. The file can be compressed with gzip or bz2.
+    If overwrite is False, an error is raised if the file already exists. The path to
+    the file is returned."""
     ext = get_pkl_ext(compression)
     output_path = get_data_file_path(
         name, ext, suffix, drnb_home, sub_dir, create_sub_dir, verbose

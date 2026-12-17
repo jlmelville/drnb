@@ -271,7 +271,7 @@ class ExternalEmbedder(Embedder):
         workspace: PluginWorkspace,
         request: PluginRequest,
         response: dict[str, Any],
-    ) -> EmbedResult:
+    ) -> dict[str, Any]:
         if not response.get("ok", False):
             workspace.fail(f"plugin error: {response.get('message', 'unknown')}")
 

@@ -145,17 +145,25 @@ at a time. Compare the PR title with the resolved versions in the affected lock 
 the versions actually installed by CI. Recheck when the diff only changes lock metadata.
 The separate GitHub Actions updates keep their existing policy.
 
-## Type checking
+## Linting and type checking
 
-Start with the same code as the root CI job.
+Ruff checks imports, Python upgrades, bugbear and NumPy rules alongside the default
+error checks. The root targets Python 3.13. Older workspaces have their own Ruff
+targets, and the SDK copies keep their existing typing imports. When changing a
+plugin's Python floor, check the per-file targets in the root `pyproject.toml`.
+
+The root ty check covers tests, integration cases, scripts, experiment storage and
+selected host interfaces. Plugin runners have separate dependencies.
+
+Run the same checks as CI from the repository root.
 
 ```bash
-uv run --locked ty check --error-on-warning src/drnb/experiment src/drnb/nnplugins src/drnb/types.py src/drnb/embed/context.py src/drnb/neighbors/nbrinfo.py
+uv run --locked ty check --error-on-warning src/drnb/experiment src/drnb/nnplugins src/drnb/types.py src/drnb/embed/context.py src/drnb/neighbors/nbrinfo.py scripts tests integration
 ```
 
 Use `uv run --locked ty check src/drnb` to investigate the rest of the package.
 Confirm a diagnostic against a real caller, especially around Numba and plotting.
-Add a module to the CI command when it passes without broad suppressions.
+Keep the CI command and the development checks in the README in sync.
 
 ## CI Scope
 

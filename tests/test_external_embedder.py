@@ -66,11 +66,17 @@ def test_decode_plugin_result_captures_version(tmp_path) -> None:
         },
     }
 
-    result = embedder.decode_plugin_result(
-        workspace=PluginWorkspace(path=tmp_path, remove_on_exit=True, method="demo"),
-        request=None,
-        response=response,
+    workspace = PluginWorkspace(path=tmp_path, remove_on_exit=True, method="demo")
+    request, _ = embedder.build_plugin_workspace(
+        workspace=workspace,
+        x=coords,
+        params={},
+        ctx=None,
+        use_knn=False,
+        use_sandbox=True,
+        keep_tmp=False,
     )
+    result = embedder.decode_plugin_result(workspace, request, response)
     assert result["version_info"]["package"] == "demo-lib"
     assert result["version_info"]["version"] == "1.0.0"
 

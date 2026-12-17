@@ -18,6 +18,12 @@ def test_merge_preserves_source_method_configuration(tmp_path):
 def test_reusing_tuple_after_overrides_preserves_original_parameters():
     method = ("pca", {"params": {"whiten": True}, "random_state": 42})
     overridden = create_embedder(method, embed_kwds={"params": {"whiten": False}})
+    assert not isinstance(overridden, list)
     assert not overridden.params["whiten"]
-    assert check_embed_method(method)[1]["params"] == {"whiten": True}
-    assert create_embedder(method).params == {"whiten": True}
+    assert check_embed_method(method) == (
+        "pca",
+        {"params": {"whiten": True}, "random_state": 42},
+    )
+    original = create_embedder(method)
+    assert not isinstance(original, list)
+    assert original.params == {"whiten": True}

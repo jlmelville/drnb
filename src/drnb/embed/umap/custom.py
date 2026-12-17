@@ -22,6 +22,7 @@ from umap.spectral import spectral_layout
 from umap.umap_ import INT32_MAX, INT32_MIN, make_epochs_per_sample
 
 import drnb.embed.umap
+from drnb._numba import prange
 from drnb.embed import fit_transform_embed
 from drnb.embed.context import EmbedContext
 from drnb.types import EmbedResult
@@ -288,8 +289,7 @@ def epoch_func(
     grad_args,
 ):
     """Perform a single epoch of optimization using the custom gradient functions."""
-    # pylint: disable=not-an-iterable
-    for edge_idx in numba.prange(epochs_per_sample.shape[0]):
+    for edge_idx in prange(epochs_per_sample.shape[0]):
         # Get all the sampling setup out of the way
         if epoch_of_next_sample[edge_idx] > current_epoch:
             continue

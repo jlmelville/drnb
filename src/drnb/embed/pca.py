@@ -16,7 +16,7 @@ class Pca(drnb.embed.base.Embedder):
     random_state: int | None = None
 
     def embed_impl(
-        self, x: np.ndarray, params: dict, _: EmbedContext | None = None
+        self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
         if self.random_state is not None:
             params["random_state"] = self.random_state

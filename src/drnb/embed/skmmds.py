@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
@@ -13,6 +14,7 @@ import drnb.embed
 import drnb.embed.base
 import drnb.neighbors.compute as nbrs
 import drnb.neighbors.random
+from drnb._numba import prange
 from drnb.embed.context import EmbedContext
 from drnb.embed.mixins import InitMixin, KNNMixin
 from drnb.embed.umap.utils import euclidean
@@ -21,7 +23,7 @@ from drnb.neighbors.compute import calculate_exact_neighbors
 from drnb.neighbors.distances import neighbor_distances
 from drnb.neighbors.hubness import nn_to_sparse
 from drnb.neighbors.random import random_neighbors, sort_neighbors
-from drnb.optim import create_opt
+from drnb.optim import OptimizerProtocol, create_opt
 from drnb.preprocess import pca as pca_reduce
 from drnb.rng import setup_rngn
 from drnb.sampling import create_sample_plan
@@ -78,7 +80,7 @@ def center(Y: np.ndarray):
 
 def setup_opt(
     nobs, learning_rate=1.0, opt="adam", optargs: dict | None = None
-) -> drnb.optim.OptimizerProtocol:
+) -> OptimizerProtocol:
     """Setup the optimizer."""
     if optargs is None:
         optargs = {"decay_alpha": True}
@@ -221,7 +223,7 @@ def lcmmds(
     """MMDS with a log-cosh loss function."""
     nobs = X.shape[0]
 
-    opt = setup_opt(nobs, learning_rate, opt, optargs)
+    optimizer = setup_opt(nobs, learning_rate, opt, optargs)
 
     rng_state = setup_rngn(nobs, random_state)
 
@@ -252,7 +254,17 @@ def lcmmds(
 
     rng_state = setup_rngn(nobs, random_state)
     return _lcmmds(
-        X, Y, n_epochs, opt, samples, rng_state, nbr_graph, rnbr_graph, eps, tnbr, tnnbr
+        X,
+        Y,
+        n_epochs,
+        optimizer,
+        samples,
+        rng_state,
+        nbr_graph,
+        rnbr_graph,
+        eps,
+        tnbr,
+        tnnbr,
     )
 
 
@@ -260,7 +272,7 @@ def _lcmmds(
     X: np.ndarray,
     Y: np.ndarray,
     n_epochs: int,
-    opt: drnb.optim.OptimizerProtocol,
+    opt: OptimizerProtocol,
     samples: np.ndarray,
     rng_state: np.ndarray,
     nbr_graph: csr_matrix,
@@ -302,8 +314,7 @@ def _glcmmds_nbrs(
     grads: np.ndarray,
 ):
     nobs, ndim = Y.shape
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         Yi = Y[i]
         for edge in range(ptr[i], ptr[i + 1]):
             j = graph_j[edge]
@@ -332,8 +343,7 @@ def _glcmmds_non_nbrs(
 ):
     nobs, ndim = Y.shape
     nobs_minus_1 = nobs - 1
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         n_nbr_edges = ptr[i + 1] - ptr[i]
         n_nnbr_edges_to_sample = (n_nbr_edges * n_samples) - n_rand_nbrs[i]
         if n_nnbr_edges_to_sample <= 0:
@@ -369,8 +379,7 @@ def _glcmmds_non_nbrs_fixed(
     grads: np.ndarray,
 ):
     nobs, ndim = Y.shape
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         Yi = Y[i]
         for edge in range(ptr[i], ptr[i + 1]):
             if edge > n_samples:
@@ -429,7 +438,7 @@ def skmmds(
     """Stochastic k-Metric Multidimensional Scaling"""
     nobs = X.shape[0]
 
-    opt = setup_opt(nobs, learning_rate, opt, optargs)
+    optimizer = setup_opt(nobs, learning_rate, opt, optargs)
 
     rng_state = setup_rngn(nobs, random_state)
 
@@ -463,7 +472,7 @@ def skmmds(
         X,
         Y,
         n_epochs,
-        opt,
+        optimizer,
         samples,
         rng_state,
         nbr_graph,
@@ -476,7 +485,7 @@ def _skmmds(
     X: np.ndarray,
     Y: np.ndarray,
     n_epochs: int,
-    opt: drnb.optim.OptimizerProtocol,
+    opt: OptimizerProtocol,
     samples: np.ndarray,
     rng_state: np.ndarray,
     nbr_graph: csr_matrix,
@@ -511,8 +520,7 @@ def _skmmds_nbrs(
     grads: np.ndarray,
 ):
     nobs, ndim = Y.shape
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         Yi = Y[i]
         for edge in range(ptr[i], ptr[i + 1]):
             j = graph_j[edge]
@@ -539,8 +547,7 @@ def _skmmds_non_nbrs(
 ):
     nobs, ndim = Y.shape
     nobs_minus_1 = nobs - 1
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         n_nbr_edges = ptr[i + 1] - ptr[i]
         n_nnbr_edges_to_sample = (n_nbr_edges * n_samples) - n_rand_nbrs[i]
         if n_nnbr_edges_to_sample <= 0:
@@ -574,8 +581,7 @@ def _skmmds_non_nbrs_fixed(
     grads: np.ndarray,
 ):
     nobs, ndim = Y.shape
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         Yi = Y[i]
         for edge in range(ptr[i], ptr[i + 1]):
             if edge > n_samples:
@@ -640,7 +646,7 @@ def sikmmds(
     """Stochastic Isometric k-Metric Multidimensional Scaling"""
     nobs = X.shape[0]
 
-    opt = setup_opt(nobs, learning_rate, opt, optargs)
+    optimizer = setup_opt(nobs, learning_rate, opt, optargs)
 
     rng_state = setup_rngn(nobs, random_state)
 
@@ -675,7 +681,7 @@ def sikmmds(
         X,
         Y,
         n_epochs,
-        opt,
+        optimizer,
         samples,
         rng_state,
         nbr_graph,
@@ -688,7 +694,7 @@ def _sikmmds(
     X: np.ndarray,
     Y: np.ndarray,
     n_epochs: int,
-    opt: drnb.optim.OptimizerProtocol,
+    opt: OptimizerProtocol,
     samples: np.ndarray,
     rng_state: np.ndarray,
     nbr_graph: csr_matrix,
@@ -725,8 +731,7 @@ def _sikmmds_non_nbrs(
 ):
     nobs, ndim = Y.shape
     nobs_minus_1 = nobs - 1
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         n_nbr_edges = ptr[i + 1] - ptr[i]
         n_nnbr_edges_to_sample = (n_nbr_edges * n_samples) - n_rand_nbrs[i]
         if n_nnbr_edges_to_sample <= 0:
@@ -766,8 +771,7 @@ def _sikmmds_non_nbrs_fixed(
     grads: np.ndarray,
 ):
     nobs, ndim = Y.shape
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         Yi = Y[i]
         for edge in range(ptr[i], ptr[i + 1]):
             if edge > n_samples:
@@ -843,7 +847,7 @@ def rsikmmds(
 
     nobs = X.shape[0]
 
-    opt = setup_opt(nobs, learning_rate, opt, optargs)
+    optimizer = setup_opt(nobs, learning_rate, opt, optargs)
 
     rng_state = setup_rngn(nobs, random_state)
 
@@ -907,7 +911,7 @@ def rsikmmds(
     Y = _rsikmmds(
         Y,
         n_epochs,
-        opt,
+        optimizer,
         samples,
         rng_state,
         nbr_graph,
@@ -951,7 +955,7 @@ def rsikmmds(
 def _rsikmmds(
     Y: np.ndarray,
     n_epochs: int,
-    opt: drnb.optim.OptimizerProtocol,
+    opt: OptimizerProtocol,
     samples: np.ndarray,
     rng_state: np.ndarray,
     nbr_graph: csr_matrix,
@@ -1006,7 +1010,7 @@ def _rsikmmds(
     return Y
 
 
-def _create_glcmmds_nbrs2(delta1: float, delta2: float) -> callable:
+def _create_glcmmds_nbrs2(delta1: float, delta2: float) -> Callable:
     t1 = 1.2311 / delta1
     t2 = 1.2311 / delta2
 
@@ -1020,8 +1024,7 @@ def _create_glcmmds_nbrs2(delta1: float, delta2: float) -> callable:
         grads: np.ndarray,
     ):
         nobs, ndim = Y.shape
-        # pylint:disable=not-an-iterable
-        for i in numba.prange(nobs):
+        for i in prange(nobs):
             Yi = Y[i]
             for edge in range(ptr[i], ptr[i + 1]):
                 j = graph_j[edge]
@@ -1038,7 +1041,7 @@ def _create_glcmmds_nbrs2(delta1: float, delta2: float) -> callable:
     return _glcmmds_nbrs
 
 
-def _create_glcmmds_nbrs(delta: float) -> callable:
+def _create_glcmmds_nbrs(delta: float) -> Callable:
     t = 1.2311 / delta
     delta2 = -2.0 * delta
 
@@ -1052,8 +1055,7 @@ def _create_glcmmds_nbrs(delta: float) -> callable:
         grads: np.ndarray,
     ):
         nobs, ndim = Y.shape
-        # pylint:disable=not-an-iterable
-        for i in numba.prange(nobs):
+        for i in prange(nobs):
             Yi = Y[i]
             for edge in range(ptr[i], ptr[i + 1]):
                 j = graph_j[edge]
@@ -1070,7 +1072,7 @@ def _create_glcmmds_nbrs(delta: float) -> callable:
     return _glcmmds_nbrs
 
 
-def _create_glcmmds_iso_nbrs(delta: float) -> callable:
+def _create_glcmmds_iso_nbrs(delta: float) -> Callable:
     t = 1.2311 / delta
     delta2 = -2.0 * delta
 
@@ -1084,8 +1086,7 @@ def _create_glcmmds_iso_nbrs(delta: float) -> callable:
         grads: np.ndarray,
     ):
         nobs, ndim = Y.shape
-        # pylint:disable=not-an-iterable
-        for i in numba.prange(nobs):
+        for i in prange(nobs):
             Yi = Y[i]
             for edge in range(ptr[i], ptr[i + 1]):
                 j = graph_j[edge]
@@ -1104,7 +1105,7 @@ def _create_glcmmds_iso_nbrs(delta: float) -> callable:
     return _glcmmds_iso_nbrs
 
 
-def _create_glcmmds_iso_nnbrs(delta: float) -> callable:
+def _create_glcmmds_iso_nnbrs(delta: float) -> Callable:
     t = 1.2311 / delta
     delta2 = -2.0 * delta
 
@@ -1122,8 +1123,7 @@ def _create_glcmmds_iso_nnbrs(delta: float) -> callable:
         nobs, ndim = Y.shape
         nobs_minus_1 = nobs - 1
 
-        # pylint:disable=not-an-iterable
-        for i in numba.prange(nobs):
+        for i in prange(nobs):
             n_nbr_edges = ptr[i + 1] - ptr[i]
             n_nnbr_edges_to_sample = n_nbr_edges * n_samples
             ri = radii[i]
@@ -1149,7 +1149,7 @@ def _create_glcmmds_iso_nnbrs(delta: float) -> callable:
     return _glcmmds_non_nbrs
 
 
-def _create_glcmmds_nnbrs(delta: float) -> callable:
+def _create_glcmmds_nnbrs(delta: float) -> Callable:
     t = 1.2311 / delta
     delta2 = -2.0 * delta
 
@@ -1167,8 +1167,7 @@ def _create_glcmmds_nnbrs(delta: float) -> callable:
         nobs, ndim = Y.shape
         nobs_minus_1 = nobs - 1
 
-        # pylint:disable=not-an-iterable
-        for i in numba.prange(nobs):
+        for i in prange(nobs):
             n_nbr_edges = ptr[i + 1] - ptr[i]
             n_nnbr_edges_to_sample = n_nbr_edges * n_samples
             ri = radii[i]
@@ -1191,7 +1190,7 @@ def _create_glcmmds_nnbrs(delta: float) -> callable:
     return _glcmmds_non_nbrs
 
 
-def _create_glcmmds_nnbrs2(delta1: float, delta2: float) -> callable:
+def _create_glcmmds_nnbrs2(delta1: float, delta2: float) -> Callable:
     t1 = 1.2311 / delta1
     t2 = 1.2311 / delta2
 
@@ -1209,8 +1208,7 @@ def _create_glcmmds_nnbrs2(delta1: float, delta2: float) -> callable:
         nobs, ndim = Y.shape
         nobs_minus_1 = nobs - 1
 
-        # pylint:disable=not-an-iterable
-        for i in numba.prange(nobs):
+        for i in prange(nobs):
             n_nbr_edges = ptr[i + 1] - ptr[i]
             n_nnbr_edges_to_sample = n_nbr_edges * n_samples
             ri = radii[i]
@@ -1243,8 +1241,7 @@ def _rsikmmds_nbrs(
     grads: np.ndarray,
 ):
     nobs, ndim = Y.shape
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         Yi = Y[i]
         for edge in range(ptr[i], ptr[i + 1]):
             j = graph_j[edge]
@@ -1274,8 +1271,7 @@ def _rsikmmds_non_nbrs(
     nobs, ndim = Y.shape
     nobs_minus_1 = nobs - 1
 
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         n_nbr_edges = ptr[i + 1] - ptr[i]
         n_nnbr_edges_to_sample = n_nbr_edges * n_samples
         ri = radii[i]
@@ -1312,8 +1308,7 @@ def _rskmmds_non_nbrs(
     nobs, ndim = Y.shape
     nobs_minus_1 = nobs - 1
 
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         n_nbr_edges = ptr[i + 1] - ptr[i]
         n_nnbr_edges_to_sample = n_nbr_edges * n_samples
         ri = radii[i]
@@ -1371,7 +1366,7 @@ def mrsikmmds(
     """Multi-Radius Stochastic Isometric k-Metric Multidimensional Scaling"""
     nobs = X.shape[0]
 
-    opt = setup_opt(nobs, learning_rate, opt, optargs)
+    optimizer = setup_opt(nobs, learning_rate, opt, optargs)
 
     rng_state = setup_rngn(nobs, random_state)
 
@@ -1394,7 +1389,7 @@ def mrsikmmds(
     radii = np.mean(rnbrs.dist, axis=1)
     # radii = np.mean(rnbrs.dist)
 
-    Y = _mrsikmmds(Y, n_epochs, opt, samples, rng_state, nbr_graph, radii, eps)
+    Y = _mrsikmmds(Y, n_epochs, optimizer, samples, rng_state, nbr_graph, radii, eps)
 
     return Y
 
@@ -1402,7 +1397,7 @@ def mrsikmmds(
 def _mrsikmmds(
     Y: np.ndarray,
     n_epochs: int,
-    opt: drnb.optim.OptimizerProtocol,
+    opt: OptimizerProtocol,
     samples: np.ndarray,
     rng_state: np.ndarray,
     nbr_graph: csr_matrix,
@@ -1438,8 +1433,7 @@ def _mrsikmmds_non_nbrs(
     nobs, ndim = Y.shape
     nobs_minus_1 = nobs - 1
 
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         n_nbr_edges = ptr[i + 1] - ptr[i]
         n_nnbr_edges_to_sample = n_nbr_edges * n_samples
         ri = radii[i]

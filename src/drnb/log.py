@@ -3,15 +3,16 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any
 
-import rich
+import rich.jupyter
 from drnb_plugin_sdk import env_flag
 from rich.console import Console
 from rich.logging import RichHandler
 
 # https://github.com/Textualize/rich/issues/3335
+# ty infers Rich’s default template as a literal. Keep the placeholder, remove the margins.
 rich.jupyter.JUPYTER_HTML_FORMAT = """\
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace;margin-bottom:0px;margin-top:0px">{code}</pre>
-"""
+"""  # ty: ignore[invalid-assignment]
 FORMAT = "%(message)s"
 
 # we need to not emit any fancy formatting if we are reading from a pipe -- the main

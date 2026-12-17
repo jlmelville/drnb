@@ -6,6 +6,7 @@ from numba.experimental import jitclass
 from umap.layouts import clip, rdist, tau_rand_int
 
 import drnb.embed.umap
+from drnb._numba import prange
 from drnb.embed import fit_transform_embed
 from drnb.embed.context import EmbedContext
 from drnb.embed.umap.custom import CustomGradientUMAP
@@ -61,8 +62,7 @@ def negtsne_epoch_func(
     """Perform a single Neg-t-SNE epoch update."""
     z_bar_xi = 2.0 * grad_args.z_bar / (n_vertices * (n_vertices - 1))
 
-    # pylint: disable=not-an-iterable
-    for i in numba.prange(epochs_per_sample.shape[0]):
+    for i in prange(epochs_per_sample.shape[0]):
         if epoch_of_next_sample[i] > n:
             continue
         n_neg_samples = int(

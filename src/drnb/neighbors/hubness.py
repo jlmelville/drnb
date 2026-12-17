@@ -1,13 +1,14 @@
 import pickle
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal
 
 import numpy as np
 import pandas as pd
 import scipy.sparse
-from numba import jit, prange
+from numba import jit
 from scipy.sparse.csgraph import connected_components
 
+from drnb._numba import prange
 from drnb.dimension import mle_global
 from drnb.io import data_relative_path
 from drnb.io.dataset import get_dataset_info, list_available_datasets
@@ -59,7 +60,6 @@ def _s_occurrences(idx: np.ndarray) -> np.ndarray:
     n_neighbors = idx.shape[1]
     result = np.zeros(dtype=np.int32, shape=n_items)
 
-    # pylint: disable=not-an-iterable
     for i in prange(n_items):
         for j in range(n_neighbors):
             nbr_ij = idx[i, j]
@@ -232,7 +232,7 @@ def get_nbrs(
         metric=metric,
         return_distance=True,
     )
-    if nbrs is None:
+    if nbrs is None or nbrs.dist is None:
         log.warning(
             "Couldn't get exact %d neighbors with metric '%s' for '%s'",
             n_neighbors,
@@ -243,9 +243,6 @@ def get_nbrs(
             f"Couldn't get exact {n_neighbors} neighbors"
             f" with metric '{metric}' for '{name}'"
         )
-    nbrs = cast(NearestNeighbors, nbrs)
-    nbrs.idx = cast(np.ndarray, nbrs.idx)
-    nbrs.dist = cast(np.ndarray, nbrs.dist)
     nbrs.idx = nbrs.idx[:, 1:]
     nbrs.dist = nbrs.dist[:, 1:]
     return nbrs

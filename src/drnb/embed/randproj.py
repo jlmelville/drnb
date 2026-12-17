@@ -14,7 +14,7 @@ class RandProj(drnb.embed.base.Embedder):
     """Sparse Random Projection embedder."""
 
     def embed_impl(
-        self, x: np.ndarray, params: dict, _: EmbedContext | None = None
+        self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
         return drnb.embed.fit_transform_embed(
             x,

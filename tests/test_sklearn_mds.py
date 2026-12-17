@@ -14,7 +14,7 @@ def _assert_no_future_warnings(embedder: Mmds | Nmds) -> None:
         warnings.simplefilter("always")
         coords = embedder.embed_impl(_data(), {"random_state": 42})
 
-    assert coords.shape == (12, 2)
+    assert isinstance(coords, np.ndarray) and coords.shape == (12, 2)
     assert not [
         warning for warning in captured if issubclass(warning.category, FutureWarning)
     ]

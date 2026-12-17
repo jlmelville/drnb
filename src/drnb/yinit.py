@@ -357,7 +357,7 @@ def tsvd_warm_spectral(
     guess = tsvd.fit_transform(L)
     guess[:, 0] = np.sqrt(scale1(diag_data[0]))
 
-    Eye = scipy.sparse.identity(graph.shape[0], dtype=np.float64)  # type: ignore
+    Eye = scipy.sparse.identity(graph.shape[0], dtype=np.float64)
     eigenvalues, eigenvectors = scipy.sparse.linalg.lobpcg(
         Eye - L,
         guess,

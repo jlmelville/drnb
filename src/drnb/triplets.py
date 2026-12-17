@@ -3,9 +3,10 @@ from pathlib import Path
 from typing import Self
 
 import numpy as np
-from numba import jit, prange
+from numba import jit
 
 import drnb.io as nbio
+from drnb._numba import prange
 from drnb.log import log
 from drnb.types import DistanceFunc
 from drnb.util import FromDict
@@ -55,7 +56,6 @@ def calc_distances(
     of distances with the same shape as the idx array."""
     n_items, n_triplets_per_item, n_others = idx.shape
     distances = np.empty(idx.shape, dtype=np.float32)
-    # pylint: disable=not-an-iterable
     for i in prange(n_items):
         item_pairs = idx[i]
         for j in range(n_triplets_per_item):
