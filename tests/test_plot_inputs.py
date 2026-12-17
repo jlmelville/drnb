@@ -1,11 +1,15 @@
 import numpy as np
 import pytest
+from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
 
+from drnb.embed.context import EmbedContext
+from drnb.neighbors.compute import get_exact_neighbors
+from drnb.plot.color_helpers import FixedVectorColorBy
 from drnb.plot.common import result_plot
 from drnb.plot.factory import create_plotters
 from drnb.plot.plotly import plotly_embed_plot
-from drnb.plot.seaborn import sns_embed_plot
+from drnb.plot.seaborn import SeabornPlotter, sns_embed_plot
 
 
 @pytest.mark.parametrize("backend", ["seaborn", "plotly"])
@@ -37,3 +41,25 @@ def test_plot_options_can_be_reused():
     assert len(first) == 3
     assert [type(p) for p in second] == [type(p) for p in first]
     assert options == {"backend": "plotly", "color_by": ["lid"], "extras": ["lidhist"]}
+
+
+@pytest.mark.parametrize("extra", ["nnphist", "lidhist", "rthist"])
+def test_diagnostic_histogram_uses_tuple_coords_and_supplied_axes(extra, tmp_path):
+    data = np.random.default_rng(34).normal(size=(22, 4))
+    ctx = EmbedContext("toy", "demo", drnb_home=tmp_path)
+    if extra == "nnphist":
+        get_exact_neighbors("toy", 16, data=data, drnb_home=tmp_path)
+    plotter = create_plotters({"extras": [extra]})[-1]
+    ax = Figure().subplots()
+    assert plotter.plot((data[:, :2], {}), data=data, ctx=ctx, ax=ax) is ax
+    bars = ax.containers[0]
+    assert isinstance(bars, BarContainer)
+    assert sum(bar.get_height() for bar in bars.patches) == len(data)
+
+
+def test_colorbar_preserves_plotter_legend_option():
+    data = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 2.0]])
+    plotter = SeabornPlotter(color_by=FixedVectorColorBy(data[:, 0], label="score"))
+    ax = plotter.plot(data, data=data, ax=Figure().subplots())
+    assert ax.get_title() == "score"
+    assert plotter.legend

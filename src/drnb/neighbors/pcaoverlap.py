@@ -121,8 +121,11 @@ def create_overlap_curve(
         PCA with k=n_neighbors_small, i.e. does the original data contain the top PCA
         neighbors in an extended neighborhood? Only returned if n_neighbors_small is
         provided. Assumes neighbor indices include self (include_self=True).
+    If n_neighbors is omitted, use the full width of raw_idx.
     """
 
+    if n_neighbors is None:
+        n_neighbors = raw_idx.shape[1]
     n_items, n_features = pca_scores.shape
     # don't need max_components because we already did the PCA
     n_neighbors, n_neighbors_small, components, _ = _validate(

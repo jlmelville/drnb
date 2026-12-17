@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from drnb.experiment import Experiment
 
 
-def status(experiment: "Experiment"):
+def status(experiment: Experiment):
     """Return a status summary DataFrame (rows=datasets, columns=methods)."""
     import pandas as pd
 
@@ -64,7 +64,7 @@ def status(experiment: "Experiment"):
 
 
 def to_df(
-    experiment: "Experiment",
+    experiment: Experiment,
     datasets: list[str] | None = None,
     methods: list[str] | str | None = None,
     metrics: list[str] | None = None,
@@ -106,7 +106,7 @@ def to_df(
 
 
 def plot(
-    experiment: "Experiment",
+    experiment: Experiment,
     datasets: list[str] | None = None,
     methods: list[str] | None = None,
     figsize: tuple[float, float] | None = None,

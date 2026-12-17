@@ -54,6 +54,10 @@ def _random_pair_setup(
     )
 
 
+def _pair_correlation(original: np.ndarray, embedded: np.ndarray) -> float:
+    return float(scipy.stats.pearsonr(original, embedded).statistic)
+
+
 def random_pair_correl_eval(
     X: np.ndarray,
     X_new: np.ndarray,
@@ -80,9 +84,7 @@ def random_pair_correl_eval(
         Xnew_dist=Xnew_dist,
     )
 
-    correl = float(
-        scipy.stats.pearsonr(X_dist.flatten(), Xnew_dist.flatten()).statistic
-    )
+    correl = _pair_correlation(X_dist.flatten(), Xnew_dist.flatten())
     if return_triplets:
         return correl, triplets, X_dist
     return correl
@@ -167,29 +169,18 @@ class RandomPairCorrelEval(EmbeddingEval):
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> EvalResult:
-        idx, X_dist, Xnew_dist = self._evaluate_setup(ctx=ctx)
-
-        rpc_result = random_pair_correl_eval(
-            X,
-            coords,
-            random_state=self.random_state,
-            triplets=idx,
-            n_triplets_per_point=self.n_triplets_per_point,
-            X_dist=X_dist,
-            metric=self.metric,
-            Xnew_dist=Xnew_dist,
-        )
+        original, embedded = self.evaluatev(X, coords, ctx)
 
         return EvalResult(
             eval_type="RPC",
             label=str(self),
             info={"metric": self.metric, "ntpp": self.n_triplets_per_point},
-            value=rpc_result,
+            value=_pair_correlation(original, embedded),
         )
 
     def evaluatev(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
-    ) -> list[np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray]:
         """Evaluate the embedding using random triplets. Return the distances in the
         original and new embeddings."""
         idx, X_dist, Xnew_dist = self._evaluate_setup(ctx=ctx)

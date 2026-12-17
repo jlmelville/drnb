@@ -145,17 +145,49 @@ at a time. Compare the PR title with the resolved versions in the affected lock 
 the versions actually installed by CI. Recheck when the diff only changes lock metadata.
 The separate GitHub Actions updates keep their existing policy.
 
-## Type checking
+## Linting and type checking
 
-Start with the same code as the root CI job.
+Ruff checks imports, Python upgrades, bugbear and NumPy rules alongside the default
+error checks. The root targets Python 3.13. Older workspaces have their own Ruff
+targets, and the SDK copies keep their existing typing imports. When changing a
+plugin's Python floor, check the per-file targets in the root `pyproject.toml`.
+
+The root ty check covers the package, scripts and both test directories. Plugin runners
+and SDK copies use their own environments. Run the same check as CI from the root.
 
 ```bash
-uv run --locked ty check --error-on-warning src/drnb/experiment src/drnb/nnplugins src/drnb/types.py src/drnb/embed/context.py src/drnb/neighbors/nbrinfo.py
+uv run --locked ty check --error-on-warning src scripts tests integration
 ```
 
-Use `uv run --locked ty check src/drnb` to investigate the rest of the package.
-Confirm a diagnostic against a real caller, especially around Numba and plotting.
-Add a module to the CI command when it passes without broad suppressions.
+## Checking notebooks
+
+Root Ruff runs skip the notebook archive. Give Ruff a notebook path to check the
+whole notebook with the project's Python rules, including imports shared across
+cells. Use `ruff format` to wrap expressions. Split long strings or expressions
+manually when the result is still hard to read. For import sorting alone, use
+`uv run --locked ruff check --select I --fix` followed by the notebook path.
+
+```bash
+uv run --locked ruff check notebooks/data-pipeline/iris.ipynb
+uv run --locked ruff format --check notebooks/data-pipeline/iris.ipynb
+```
+
+For staged and unstaged edits to tracked notebooks, run
+`uv run --locked python scripts/check_notebooks.py`. Pass `--format` to apply
+formatting before linting. For a new notebook, give Ruff its path directly or
+stage the file first.
+
+Pull requests run the same script against the first parent of the test merge.
+It checks each added or changed notebook under `notebooks/`, including previously
+saved cells. To check a branch locally, pass the common ancestor as the revision.
+
+```bash
+uv run --locked python scripts/check_notebooks.py "$(git merge-base HEAD master)"
+```
+
+These checks do not execute cells or refresh saved results. Review the diff before
+committing, especially around magics, final expressions and historical output.
+Review lint suggestions individually before changing imports or seeded code.
 
 ## CI Scope
 
@@ -163,7 +195,7 @@ The checked-in GitHub Actions workflow is `.github/workflows/ci.yml`. It covers 
 currently guarantee on hosted Ubuntu runners:
 
 - Root Python 3.13.14 checks: `uv sync --locked`, `uv lock --check`,
-  `uv run --locked ruff check .`, `uv run --locked ruff format --check .`, the scoped type check above, and
+  `uv run --locked ruff check .`, `uv run --locked ruff format --check .`, the root type check above, and
   `uv run --locked pytest` with `DRNB_HOME` set to a temporary runner directory.
 - SDK checks for `plugin-sdks/drnb-plugin-sdk-310`,
   `plugin-sdks/drnb-plugin-sdk-312`, `plugin-sdks/drnb-plugin-sdk-313`,
@@ -171,11 +203,15 @@ currently guarantee on hosted Ubuntu runners:
   `nn-plugin-sdks/drnb-nn-plugin-sdk-313`.
 - Selected lightweight plugin checks for `plugins/pacmap`, `plugins/trimap`, `plugins/tsne`,
   `plugins/umato`, `nn-plugins/annoy`, and `nn-plugins/hnsw`.
-- Plugin checks run `uv lock --check`, `uv sync --locked`, and a runner import smoke through
-  `drnb-plugin-run.py --help` or `drnb-nn-plugin-run.py --help`. The PaCMAP workspace also runs
-  its focused pytest suite.
+- Plugin checks run `uv lock --check` and `uv sync --locked`. HNSW and PaCMAP then run
+  through the host on small synthetic arrays. The other selected runners exercise
+  `--help`. The PaCMAP workspace also runs its focused pytest suite.
 - The root job runs Bash syntax checks and ShellCheck on the installer. Pytest exercises the
   installer with a stand-in for uv and copies of the plugin manifests.
+
+To run both host checks locally from the repository root, use
+`UV_LOCKED=1 uv run --locked pytest integration`. This can install HNSW and PaCMAP in
+their own environments. The default root suite does not run these tests.
 
 Initial CI intentionally excludes:
 

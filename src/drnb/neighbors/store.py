@@ -15,7 +15,7 @@ def find_candidate_neighbors_info(
     name: str | None = None,
     drnb_home: Path | str | None = None,
     sub_dir: str = "nn",
-    n_neighbors: int = 1,
+    n_neighbors: int | None = 1,
     metric: str = "euclidean",
     method: str | None = None,
     exact: bool | None = None,
@@ -39,7 +39,7 @@ def find_candidate_neighbors_info(
         require_distance=return_distance,
     )
     if verbose:
-        if info is None:
+        if info is None or info.idx_path is None:
             log.info("No suitable pre-calculated neighbors available")
         else:
             log.info(
@@ -50,7 +50,7 @@ def find_candidate_neighbors_info(
 
 
 def read_neighbors(
-    name: str,
+    name: str | None,
     n_neighbors: int = 15,
     metric: str = "euclidean",
     method: str | None = None,
@@ -60,6 +60,8 @@ def read_neighbors(
     return_distance: bool = True,
     verbose: bool = False,
 ) -> NearestNeighbors | None:
+    if name is None:
+        return None
     base_dir = _resolve_base_dir(drnb_home, sub_dir, verbose=verbose)
     if base_dir is None:
         return None

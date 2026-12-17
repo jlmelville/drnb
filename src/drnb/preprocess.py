@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Literal, cast
 
 import numpy as np
 import pandas as pd
@@ -12,13 +12,12 @@ from drnb.util import get_method_and_args
 
 
 def numpyfy(
-    data: pd.DataFrame | np.ndarray,
+    data: pd.DataFrame | pd.Series | np.ndarray,
     dtype: DTypeLike | None = None,
     layout: Literal["c", "f"] | None = None,
 ) -> np.ndarray:
     """Convert the data to a numpy array with the specified dtype and layout."""
-    # pandas
-    if hasattr(data, "to_numpy"):
+    if not isinstance(data, np.ndarray):
         data = data.to_numpy(dtype=dtype)
     if dtype is not None and data.dtype != dtype:
         data = data.astype(dtype)
@@ -59,22 +58,24 @@ def scale_data(
     raise ValueError(f"Unknown scale type {scale_type}")
 
 
-def center(data: np.ndarray) -> np.ndarray:
+def center(data: np.ndarray | pd.DataFrame) -> np.ndarray | pd.DataFrame:
     """Center data by subtracting the mean of each column."""
     return data - np.mean(data, axis=0)
 
 
-def zscale(data: np.ndarray) -> np.ndarray:
+def zscale(data: np.ndarray | pd.DataFrame) -> np.ndarray:
     """Scale data using the standard scaler."""
     return StandardScaler().fit_transform(data)
 
 
-def range_scale(data: np.ndarray, minval: int = 0, maxval: int = 1) -> np.ndarray:
+def range_scale(
+    data: np.ndarray | pd.DataFrame, minval: int = 0, maxval: int = 1
+) -> np.ndarray:
     """Scale data to the range [minval, maxval]."""
     return MinMaxScaler(feature_range=(minval, maxval)).fit_transform(data)
 
 
-def robust_scale(data: np.ndarray) -> np.ndarray:
+def robust_scale(data: np.ndarray | pd.DataFrame) -> np.ndarray:
     """Scale data using the robust scaler."""
     return RobustScaler().fit_transform(data)
 
@@ -94,8 +95,9 @@ def filter_columns(
     if isinstance(data, pd.DataFrame):
         # pandas dataframe must be indexed by column name
         return data[cols]
-    # better be a numpy 2d array indexed by column integer index
-    return data[:, cols]
+    if len(cols) and isinstance(cols[0], str):
+        raise ValueError("NumPy column selectors must be integers")
+    return data[:, cast(list[int], cols)]
 
 
 def normalize(data: np.ndarray, norm: Literal["l2", "l1", ""] = "") -> np.ndarray:

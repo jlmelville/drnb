@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -10,11 +11,12 @@ import drnb.io.dataset as dataio
 from drnb.embed import (
     check_embed_method,
     embedder,
+    get_coords,
     get_embedder_name,
 )
 from drnb.embed.base import Embedder
 from drnb.embed.context import EmbedContext
-from drnb.embed.factory import create_embedder
+from drnb.embed.factory import create_embedder, create_single_embedder
 from drnb.embed.version import get_embedder_version_info
 from drnb.eval.base import EmbeddingEval, EvalResult, evaluate_embedding
 from drnb.eval.factory import create_evaluators
@@ -35,7 +37,10 @@ class EmbedPipelineExporter:
     export_dict: dict = field(default_factory=dict)
 
     def cache_data(
-        self, requirers: list[dict], embedding_result: dict, ctx: EmbedContext
+        self,
+        requirers: Sequence[EmbeddingEval | PlotterProtocol],
+        embedding_result: dict,
+        ctx: EmbedContext,
     ):
         """Cache derived data (neighbors, triplets) if needed."""
         embed_coords = embedding_result["coords"]
@@ -61,6 +66,8 @@ class EmbedPipelineExporter:
         """Cache the triplets if needed."""
         from drnb.triplets import create_triplets_request, find_triplet_files
 
+        if ctx.experiment_name is None:
+            raise ValueError("Caching embedding triplets requires an experiment name")
         triplet_info = find_triplet_files(
             name=ctx.embed_triplets_name,
             n_triplets_per_point=require["n_triplets_per_point"],
@@ -97,6 +104,7 @@ class EmbedPipelineExporter:
             embed_coords,
             dataset_name=ctx.embed_triplets_name,
             triplet_dir=ctx.experiment_name,
+            drnb_home=ctx.drnb_home,
         )
 
         if "triplets" not in self.export_dict:
@@ -123,6 +131,8 @@ class EmbedPipelineExporter:
         )
         if not width:
             return
+        if ctx.experiment_name is None:
+            raise ValueError("Caching embedding neighbors requires an experiment name")
         embedding_metric = require.get("embedding_metric", require["metric"])
         neighbors_info = find_candidate_neighbors_info(
             name=ctx.embed_nn_name,
@@ -260,11 +270,14 @@ class EmbedderPipeline:
         if isinstance(self.embedder, list):
             embedding_result = None
             for _embedder in self.embedder:
-                if embedding_result is not None:
-                    if isinstance(embedding_result, dict):
-                        # pylint: disable=unsubscriptable-object
-                        embedding_result = embedding_result["coords"]
-                _embedder.precomputed_init = embedding_result
+                # A chain sets this attribute dynamically even on steps like PCA
+                # that don't declare an initializer. Reset it for each dataset.
+                init = (
+                    get_coords(embedding_result)
+                    if embedding_result is not None
+                    else None
+                )
+                _embedder.precomputed_init = init  # ty: ignore[invalid-assignment]
                 embedding_result = _embedder.embed(x, ctx=ctx)
         else:
             embedding_result = self.embedder.embed(x, ctx=ctx)
@@ -326,7 +339,7 @@ def create_pipeline(
     method: EmbedConfig | ActionConfig | list | Callable,
     data_config: dict | None = None,
     plot: bool | dict | str = True,
-    eval_metrics: str | list[str] | None = None,
+    eval_metrics: str | Sequence[ActionConfig] | None = None,
     export: str | list[str] | bool | None = None,
     verbose: bool = False,
     embed_method_variant: str = "",
@@ -444,23 +457,22 @@ def standard_pipeline(
     *,
     params: dict | None = None,
     verbose: bool = False,
-    extra_eval: str | list[str] | None = None,
+    extra_eval: str | Sequence[ActionConfig] | None = None,
     extra_plot: bool | dict | str | None = None,
 ) -> EmbedderPipeline:
     """Create a standard embedding pipeline, with default evaluation metrics and
     plots."""
     method = check_embed_method(method, params)
 
-    if extra_plot is None:
-        plot = True
-    else:
-        plot = extra_plot
-
-    if extra_eval is None:
-        extra_eval = []
+    plot = True if extra_plot is None else extra_plot
+    metrics = standard_metrics()
+    if isinstance(extra_eval, str):
+        metrics.append(extra_eval)
+    elif extra_eval is not None:
+        metrics.extend(extra_eval)
     return create_pipeline(
         method=method,
-        eval_metrics=standard_metrics() + extra_eval,
+        eval_metrics=metrics,
         plot=plot,
         verbose=verbose,
     )
@@ -472,7 +484,7 @@ def standard_eval(
     *,
     params: dict | None = None,
     verbose: bool = False,
-    extra_eval: str | list[str] | None = None,
+    extra_eval: str | Sequence[ActionConfig] | None = None,
     extra_plot: bool | dict | str | None = None,
 ) -> list[EvalResult]:
     """Run a one-off standard pipeline and return the evaluation results."""
@@ -487,4 +499,4 @@ def standard_eval(
 
 def embed(data, method, params=None):
     """Simple wrapper to run embedding on raw data"""
-    return create_pipeline(method=embedder(method, params=params)).embedder.embed(data)
+    return create_single_embedder(embedder(method, params=params)).embed(data)

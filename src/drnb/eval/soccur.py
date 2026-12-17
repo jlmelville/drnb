@@ -105,7 +105,7 @@ class SOccurrenceEval(_NeighborEval):
                 info={"metric": self.metric, "n_neighbors": n_nbrs},
                 value=nnp,
             )
-            for n_nbrs, nnp in zip(self._sizes, results)
+            for n_nbrs, nnp in zip(self._sizes, results, strict=True)
         ]
 
     def to_str(self, n_neighbors) -> str:

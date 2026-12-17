@@ -58,7 +58,7 @@ def umap_spectral_init(
 ) -> np.ndarray:
     """Initialize UMAP embedding using spectral initialization."""
     if knn is None:
-        nbr_data = nbrs.calculate_neighbors(
+        knn = nbrs.calculate_neighbors(
             x,
             n_neighbors=n_neighbors,
             metric=metric,
@@ -66,7 +66,6 @@ def umap_spectral_init(
             return_distance=True,
             method_kwds={"random_state": random_state},
         )
-        knn = [nbr_data.idx, nbr_data.dist]
     knn_fss = umap_graph(knn)
 
     nc = n_connected_components(knn_fss)
@@ -77,13 +76,15 @@ def umap_spectral_init(
 
 
 def umap_graph(
-    knn: tuple[np.ndarray, np.ndarray] | nbrs.NearestNeighbors,
+    knn: tuple[np.ndarray, np.ndarray]
+    | tuple[np.ndarray, np.ndarray, pynndescent.NNDescent]
+    | nbrs.NearestNeighbors,
     x: np.ndarray | None = None,
 ) -> coo_matrix:
     """Construct the fuzzy simplicial set (symmetric affinity matrix) from a k-nearest
     neighbors graph."""
     if isinstance(knn, nbrs.NearestNeighbors):
-        knn = [knn.idx, knn.dist]
+        knn = (knn.idx, knn.require_distances())
     if x is None:
         x = np.empty((knn[0].shape[0], 0), dtype=np.int8)
     knn_fss, _, _ = umap.umap_.fuzzy_simplicial_set(
@@ -132,7 +133,7 @@ class Umap(drnb.embed.base.Embedder):
             )
 
             params["precomputed_knn"] = umap_knn(
-                precomputed_knn.idx, precomputed_knn.dist
+                precomputed_knn.idx, precomputed_knn.require_distances()
             )
             # also UMAP complains when a precomputed knn is used with a smaller dataset
             # unless this flag is set

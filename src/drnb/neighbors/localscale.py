@@ -30,6 +30,8 @@ Usage Example:
 import numba
 import numpy as np
 
+from drnb._numba import prange
+
 
 @numba.njit(parallel=True)
 def _compute_sigma(
@@ -71,7 +73,7 @@ def _compute_sigma(
     start_col = scale_from
     end_col = scale_to + 1  # end_col is exclusive in Python
 
-    for i in numba.prange(n):
+    for i in prange(n):
         dist_slice = distances[i, start_col:end_col]
         if dist_slice.size > 0:
             mean_val = 0.0
@@ -112,7 +114,7 @@ def _compute_locally_scaled_distances(
     n, k = distances.shape
     lsd = np.empty_like(distances)
 
-    for i in numba.prange(n):
+    for i in prange(n):
         sigma_i = sigma[i]
         for nbr_idx in range(k):
             j = indices[i, nbr_idx]

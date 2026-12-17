@@ -7,6 +7,7 @@ import seaborn as sns
 from matplotlib.axes import Axes
 from sklearn.isotonic import IsotonicRegression
 
+from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.eval.rpc import RandomPairCorrelEval
 from drnb.types import EmbedResult
@@ -54,10 +55,13 @@ class RandomPairDistanceScatterplot:
         ax: Axes | None = None,
     ) -> Axes | None:
         """Plot a scatterplot of the random pair distances for the embedded data."""
-        vec = self.rpc().evaluatev(data, embedding_result["coords"], ctx)
+        if data is None:
+            raise ValueError("Original data is required to compare distances")
+        vec = self.rpc().evaluatev(data, get_coords(embedding_result), ctx)
         ambient_distances = vec[0]
         embedded_distances = vec[1]
         plot = sns.scatterplot(
+            ax=ax,
             x=ambient_distances,
             y=embedded_distances,
             s=self.cex,
@@ -82,7 +86,9 @@ class RandomPairDistanceScatterplot:
         plot.set(title=str(self))
         plot.set_xlabel("ambient distances")
         plot.set_ylabel("embedded distances")
-        plt.show()
+        if ax is None:
+            plt.show()
+        return plot
 
     def requires(self) -> dict:
         """Return the requirements for the RandomPairDistanceScatterplot object."""

@@ -40,19 +40,21 @@ class NbrPreservationHistogram:
         data: np.ndarray | None = None,
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,
-        __: Axes | None = None,
+        ax: Axes | None = None,
     ) -> Axes | None:
         """Plot a histogram of the neighbor preservation evaluation for the embedded
         data."""
         vec = self.npe().evaluatev(
             data, get_coords(embedding_result), ctx=ctx, normalize=self.normalize
         )[0]
-        plot = sns.histplot(x=vec, bins=self.n_neighbors + 1)
+        plot = sns.histplot(x=vec, ax=ax, bins=self.n_neighbors + 1)
         plot.set(title=str(self))
         plot.set_xlabel(
             "neighbor preservation" if self.normalize else "preserved neighbors"
         )
-        plt.show()
+        if ax is None:
+            plt.show()
+        return plot
 
     def requires(self) -> dict:
         """Return the requirements for the NbrPreservationHistogram object."""

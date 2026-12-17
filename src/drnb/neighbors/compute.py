@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import itertools
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 import scipy.sparse
@@ -40,10 +39,8 @@ _TORCHKNN_METRICS = ("euclidean", "cosine")
 
 def dmat(x: DataSet | np.ndarray) -> np.ndarray:
     """Calculate the pairwise distance matrix for a given data set."""
-    if isinstance(x, tuple) and len(x) == 2:
-        x = x[0]
-    x = numpyfy(x)
-    return sklearn.metrics.pairwise_distances(x)
+    data = x[0] if isinstance(x, tuple) else x
+    return sklearn.metrics.pairwise_distances(numpyfy(data))
 
 
 def create_nn_func(method: str) -> tuple[Callable, dict]:
@@ -460,6 +457,8 @@ def calculate_exact_neighbors(
     quiet_plugin_logs: bool = False,
 ) -> NearestNeighbors:
     """Convenience wrapper for exact neighbors."""
+    if data is None:
+        raise ValueError("Exact neighbor calculation requires data")
     return calculate_neighbors(
         data,
         n_neighbors=n_neighbors,
@@ -476,7 +475,7 @@ def calculate_exact_neighbors(
 
 
 def _zip_algs(metrics, method_name):
-    return list(zip(metrics, itertools.cycle((method_name,))))
+    return [(metric, method_name) for metric in metrics]
 
 
 def _is_exact_method(method):
@@ -579,7 +578,8 @@ class NeighborsRequest(FromDict):
 
         metrics = [self.metric] if isinstance(self.metric, str) else self.metric
         # Existing callers can override the default via params["method"].
-        params = {"method": self.method} | self.params
+        params = self.params.copy()
+        params.setdefault("method", self.method)
 
         neighbors_output_paths: list[Path] = []
         for metric in metrics:

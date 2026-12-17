@@ -10,6 +10,7 @@ from drnb.eval.soccur import SOccurrenceEval
 from drnb.eval.unbrpres import UndirectedNbrPreservationEval
 from drnb.io.pipeline import DatasetPipeline
 from drnb.neighbors import compute, nbrinfo
+from drnb.neighbors.pcaoverlap import create_overlap_curve
 from drnb.nnplugins import registry
 
 X = np.array([[0.0], [0.0], [2.0], [5.0]])
@@ -66,11 +67,13 @@ def test_self_is_identified_by_row_even_when_distances_tie(distances):
     assert nearest.idx[0, 0] == 1
     assert nearest.idx[1, 0] == 0
     if distances:
+        assert nearest.dist is not None
         np.testing.assert_allclose(nearest.dist[:, 0], [0, 0, 2, 3])
     else:
         assert nearest.dist is None
     for k in (1, 10):
         result = compute.calculate_neighbors(X, k, method="sklearn")
+        assert result.info is not None and result.dist is not None
         assert result.info.n_nbrs == result.idx.shape[1] == min(k, len(X))
         np.testing.assert_array_equal(result.idx[:, 0], np.arange(len(X)))
         np.testing.assert_allclose(result.dist, np.abs(X - X[result.idx, 0]))
@@ -81,6 +84,7 @@ def test_legacy_ties_match_fresh_self_queries_without_rewriting_files(tmp_path):
     np.save(path, [[0, 1], [0, 1], [2, 0], [3, 2]])
     np.save(nbrinfo.idx_to_dist(path), [[0, 0], [0, 0], [0, 2], [0, 3]])
     cached = nbrinfo.read_neighbors(tmp_path, "toy", n_neighbors=2, metric="euclidean")
+    assert cached is not None and cached.dist is not None
     np.testing.assert_array_equal(cached.idx[1], [1, 0])
     np.testing.assert_allclose(cached.dist, np.abs(X - X[cached.idx, 0]))
     np.testing.assert_array_equal(np.load(path)[1], [0, 1])
@@ -157,5 +161,22 @@ def test_embedding_cache_uses_the_same_metric_as_uncached_evaluation(
     assert evaluation.evaluate(x, x, ctx)[0].value == pytest.approx(cold)
     EmbedPipelineExporter().cache_neighbors(evaluation.requires(), x, ctx)
     cached = compute.get_exact_neighbors(ctx.embed_nn_name, 4, sub_dir="run")
+    assert cached.info is not None
     assert cached.info.metric == "euclidean"
     assert evaluation.evaluate(x, x, ctx)[0].value == pytest.approx(cold)
+
+
+def test_unnamed_search_ignores_cache_named_none(tmp_path):
+    data = np.array([[0.0], [2.0], [5.0], [12.0]])
+    compute.get_exact_neighbors("None", 2, data=data[::-1], drnb_home=tmp_path)
+    result = compute.get_exact_neighbors(data=data, n_neighbors=2, drnb_home=tmp_path)
+    assert result.dist is not None
+    np.testing.assert_allclose(result.dist[:, 1], [2, 2, 3, 7])
+
+
+def test_overlap_curve_defaults_to_supplied_neighbor_width():
+    raw_idx = np.array([[0, 1], [1, 0], [2, 1], [3, 0]])
+    scores = np.array([[0.0], [2.0], [5.0], [12.0]])
+    curve = create_overlap_curve(raw_idx, scores, components=[1])
+    # The last row shares only self. The other three match both neighbors.
+    assert curve["overlap_big_big"].tolist() == [7 / 8]

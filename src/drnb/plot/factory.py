@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 from drnb.plot.protocol import PlotterProtocol
 from drnb.util import get_method_and_args
@@ -45,7 +45,7 @@ def create_plotters(
     if not plot:
         return []
 
-    plotters = []
+    plotters: list[PlotterProtocol] = []
     plotter_cls = plotter_cls_factory()
 
     color_by = plot_kwargs.pop("color_by", [])

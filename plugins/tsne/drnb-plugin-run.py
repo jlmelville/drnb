@@ -101,7 +101,7 @@ def tsne_annealed_exaggeration(
     final_momentum: float = 0.8,
     initialization: Literal["pca", "random", "spectral"] | np.ndarray | None = "pca",
     negative_gradient_method: Literal["auto", "bh", "fft"] = "auto",
-    gradient_descent_params: dict = {},
+    gradient_descent_params: dict | None = None,
 ) -> np.ndarray:
     """t-SNE with annealed exaggeration: after early exaggeration, slowly reduce
     the exaggeration factor to 1.0."""
@@ -123,7 +123,7 @@ def tsne_annealed_exaggeration(
         affinities,
         random_state=random_state,
         negative_gradient_method=negative_gradient_method,
-        **gradient_descent_params,
+        **(gradient_descent_params or {}),
     )
 
     ## early exaggeration

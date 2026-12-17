@@ -1,6 +1,7 @@
 import abc
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 import numba
 import numpy as np
@@ -21,6 +22,7 @@ from umap.spectral import spectral_layout
 from umap.umap_ import INT32_MAX, INT32_MIN, make_epochs_per_sample
 
 import drnb.embed.umap
+from drnb._numba import prange
 from drnb.embed import fit_transform_embed
 from drnb.embed.context import EmbedContext
 from drnb.types import EmbedResult
@@ -31,7 +33,7 @@ def initialize_coords(
     graph: scipy.sparse.coo_matrix,
     n_components: int,
     init: Literal["random", "pca", "spectral"] | np.ndarray,
-    random_state: int | RandomState | None,
+    random_state: RandomState,
     metric: str,
     metric_kwds: dict | None,
 ) -> np.ndarray:
@@ -287,8 +289,7 @@ def epoch_func(
     grad_args,
 ):
     """Perform a single epoch of optimization using the custom gradient functions."""
-    # pylint: disable=not-an-iterable
-    for edge_idx in numba.prange(epochs_per_sample.shape[0]):
+    for edge_idx in prange(epochs_per_sample.shape[0]):
         # Get all the sampling setup out of the way
         if epoch_of_next_sample[edge_idx] > current_epoch:
             continue
@@ -486,7 +487,9 @@ class CustomUmap(drnb.embed.umap.Umap):
         return fit_transform_embed(x, params, self.ctor, self.embedder_name)
 
 
-def custom_umap(ctor: Any, embedder_name: str = "CustomUmap") -> CustomUmap:
+def custom_umap(
+    ctor: Any, embedder_name: str = "CustomUmap"
+) -> Callable[..., CustomUmap]:
     """Adapts custom umap classes without having to add them to `embed.factory`.
     Pass `method=custom_umap(HTUMAP, "HT-UMAP")` instead of `method="htumap"` in
     e.g. `drnb.embed.pipeline.standard_eval`"""

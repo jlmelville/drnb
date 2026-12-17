@@ -54,7 +54,7 @@ def test_manifest_and_lazy_load(monkeypatch, tmp_path):
     manifest_path = tmp_path / "experiments" / "exp-basic" / "manifest.json"
     assert manifest_path.exists()
 
-    with open(manifest_path, "r", encoding="utf-8") as f:
+    with open(manifest_path, encoding="utf-8") as f:
         manifest = json.load(f)
 
     assert manifest["format_version"] == 2
@@ -690,7 +690,7 @@ def test_manifest_written_per_dataset_on_failure(monkeypatch, tmp_path):
 
     manifest_path = tmp_path / "experiments" / "exp-crash" / "manifest.json"
     assert manifest_path.exists()
-    with open(manifest_path, "r", encoding="utf-8") as f:
+    with open(manifest_path, encoding="utf-8") as f:
         manifest = json.load(f)
     assert "ds1" in manifest["run_info"].get("dummy", {})
 

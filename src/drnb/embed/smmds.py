@@ -8,11 +8,12 @@ from umap.utils import tau_rand_int
 
 import drnb.embed
 import drnb.embed.base
+from drnb._numba import prange
 from drnb.distances import distance_function
 from drnb.embed.context import EmbedContext
 from drnb.embed.umap.utils import euclidean
 from drnb.log import log
-from drnb.optim import create_opt
+from drnb.optim import OptimizerProtocol, create_opt
 from drnb.preprocess import pca as pca_reduce
 from drnb.rng import setup_rngn
 from drnb.sampling import create_sample_plan
@@ -34,10 +35,10 @@ def mmds_init(
             raise ValueError("Initialization array has incorrect shape")
         log.info("Using pre-supplied initialization coordinates")
         Y = init
-    elif init == "pca":
-        Y = pca_init(X)
-    elif init == "pcaw":
-        Y = pca_init(X, whiten=True)
+    elif init in ("pca", "pcaw"):
+        if X is None:
+            raise ValueError("PCA initialization requires data")
+        Y = pca_init(X, whiten=init == "pcaw")
     elif init == "rand":
         Y = umap_random_init(nobs, random_state)
     else:
@@ -94,7 +95,7 @@ def _smmds(
     n_epochs: int,
     eps: float,
     xdfun: DistanceFunc,
-    opt: drnb.optim.OptimizerProtocol,
+    opt: OptimizerProtocol,
     samples: np.ndarray,
     rng_state: np.ndarray,
 ) -> np.ndarray:
@@ -132,8 +133,7 @@ def _smmds_epoch(
     ndim: int,
 ) -> np.ndarray:
     grads = np.zeros((nobs, ndim), dtype=np.float32)
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         Xi = X[i]
         Yi = Y[i]
         for _ in range(n_samples):
@@ -217,7 +217,7 @@ def _snmds(
     n_epochs: int,
     eps: float,
     xdfun: DistanceFunc,
-    opt: drnb.optim.OptimizerProtocol,
+    opt: OptimizerProtocol,
     n_samples: int,
     rng_state: np.ndarray,
 ) -> np.ndarray:
@@ -255,8 +255,7 @@ def _snmds_epoch(
 ) -> np.ndarray:
     grads = np.zeros((nobs, ndim), dtype=np.float32)
 
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         Xi = X[i]
         rsum = 0.0
 
@@ -365,7 +364,7 @@ def _mmds(
     eps: float,
     xdfun: DistanceFunc,
     ydfun: DistanceFunc,
-    opt: drnb.optim.OptimizerProtocol,
+    opt: OptimizerProtocol,
 ) -> np.ndarray:
     nobs, ndim = Y.shape
 
@@ -387,8 +386,7 @@ def _mmds_epoch(
     ndim: int,
 ) -> np.ndarray:
     grads = np.zeros((nobs, ndim), dtype=np.float32)
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         Xi = X[i]
         Yi = Y[i]
         for j in range(nobs):
@@ -410,7 +408,7 @@ class Mmds(drnb.embed.base.Embedder):
     precomputed_init: np.ndarray | None = None
 
     def embed_impl(
-        self, x: np.ndarray, params: dict, _: EmbedContext | None = None
+        self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
         if self.precomputed_init is not None:
             log.info("Using precomputed initial coordinates")

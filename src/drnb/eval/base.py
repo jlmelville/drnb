@@ -36,6 +36,7 @@ class EmbeddingEval(abc.ABC):
         an embedding to ensure that all necessary data is present."""
         return {}
 
+    @abc.abstractmethod
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> EvalResult | list[EvalResult]:

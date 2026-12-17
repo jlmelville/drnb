@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import pickle
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
 
 import numpy as np
 
@@ -56,6 +56,12 @@ class NearestNeighbors:
     idx: np.ndarray
     info: NbrInfo | None = None
     dist: np.ndarray | None = None
+
+    def require_distances(self) -> np.ndarray:
+        """Return distances for operations that cannot use indices alone."""
+        if self.dist is None:
+            raise ValueError("Neighbor distances are required")
+        return self.dist
 
 
 def idx_to_dist(idx_path: Path) -> Path:

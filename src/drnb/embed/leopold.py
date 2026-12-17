@@ -9,6 +9,7 @@ from umap.utils import tau_rand_int
 
 import drnb.embed
 import drnb.embed.base
+from drnb._numba import prange
 from drnb.embed.context import EmbedContext, get_neighbors_with_ctx
 from drnb.embed.umap.utils import clip, rdist
 from drnb.log import log
@@ -27,7 +28,7 @@ def leopold(
     n_epochs: int = 500,
     init: np.ndarray | Literal["pca", "rand", "spectral", "gspectral"] = "spectral",
     n_samples: int = 5,
-    sample_strategy: str | None = None,
+    sample_strategy: Literal["unif", "inc", "dec"] | None = None,
     random_state: int = 42,
     learning_rate: float | None = 1.0,
     opt: str = "adam",
@@ -111,7 +112,7 @@ def leopold(
     beta_unscaled = 1.0 / mean_d
     beta_scaled = sklearn.preprocessing.minmax_scale(
         beta_unscaled,
-        feature_range=(min_scale_d, max_scale_d),  # type: ignore
+        feature_range=(min_scale_d, max_scale_d),
     )
 
     dmat = nn_to_sparse(knn_idx, symmetrize=symmetrize)
@@ -215,8 +216,7 @@ def _leopold_nbrs(
     grads: np.ndarray,
     ndim: int,
 ):
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(len(ptr) - 1):
+    for i in prange(len(ptr) - 1):
         Yi = Y[i]
         for edge in range(ptr[i], ptr[i + 1]):
             j = knn_j[edge]
@@ -241,8 +241,7 @@ def _leopold_non_nbrs(
     nobs: int,
     ndim: int,
 ):
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         Yi = Y[i]
         # number of edges in i is ptr[i + 1] - ptr[i]
         for _ in range((ptr[i + 1] - ptr[i]) * n_samples):
@@ -290,7 +289,7 @@ class Leopold(drnb.embed.base.Embedder):
             x, params.get("metric", "euclidean"), n_neighbors + 1, ctx=ctx
         )
         params["knn_idx"] = precomputed_knn.idx[:, 1:]
-        params["knn_dist"] = precomputed_knn.dist[:, 1:]
+        params["knn_dist"] = precomputed_knn.require_distances()[:, 1:]
 
         log.info("Running LEOPOLD")
         params["X"] = x

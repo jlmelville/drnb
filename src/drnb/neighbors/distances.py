@@ -1,8 +1,10 @@
-import numpy as np
-from numba import jit, prange
+from collections.abc import Callable
 
+import numpy as np
+from numba import jit
+
+from drnb._numba import prange
 from drnb.distances import distance_function
-from drnb.types import Callable
 
 
 def neighbor_distances(
@@ -23,7 +25,6 @@ def _neighbor_distances(
     n_items = data.shape[0]
     n_neighbors = idx.shape[1]
     distances = np.empty(idx.shape, dtype=np.float32)
-    # pylint: disable=not-an-iterable
     for i in prange(n_items):
         idxi = idx[i]
         di = data[i]

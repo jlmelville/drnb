@@ -8,6 +8,7 @@ from umap.utils import tau_rand_int
 import drnb.embed
 import drnb.embed.base
 import drnb.optim
+from drnb._numba import prange
 from drnb.embed.context import EmbedContext, get_neighbors_with_ctx
 from drnb.embed.umap.utils import euclidean
 from drnb.log import is_progress_report_iter, log
@@ -40,7 +41,7 @@ def ivhd(
     learning_rate: float | None = None,
     opt: str = "adam",
     optargs: dict | None = None,
-    sample_strategy: str = "unif",
+    sample_strategy: Literal["unif", "inc", "dec"] = "unif",
     symmetrize: Literal["or", "and", "mean"] | None = "or",
     eps: float = 1e-5,
     random_state: int = 42,
@@ -151,8 +152,7 @@ def _ivhd_nbrs(
     clip_grad: float,
 ):
     ndim = Y.shape[1]
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(len(ptr) - 1):
+    for i in prange(len(ptr) - 1):
         Yi = Y[i]
         for edge in range(ptr[i], ptr[i + 1]):
             j = knn_j[edge]
@@ -180,8 +180,7 @@ def _ivhd_inner_nnbr(
     clip_grad: float,
 ):
     nobs, ndim = Y.shape
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         Yi = Y[i]
         # number of edges in i is ptr[i + 1] - ptr[i]
         for _ in range((ptr[i + 1] - ptr[i]) * n_samples):
@@ -251,7 +250,7 @@ def xvhd(
     learning_rate: float | None = None,
     opt: str = "adam",
     optargs: dict | None = None,
-    sample_strategy: str = "unif",
+    sample_strategy: Literal["unif", "inc", "dec"] = "unif",
     symmetrize: Literal["or", "and", "mean"] | None = "or",
     eps: float = 1e-5,
     random_state: int = 42,
@@ -363,8 +362,7 @@ def _xvhd_nbrs(
     radii: np.ndarray,
 ):
     ndim = Y.shape[1]
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(len(ptr) - 1):
+    for i in prange(len(ptr) - 1):
         Yi = Y[i]
         for edge in range(ptr[i], ptr[i + 1]):
             j = knn_j[edge]
@@ -393,8 +391,7 @@ def _xvhd_non_nbrs(
     grads: np.ndarray,
 ):
     nobs, ndim = Y.shape
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         Yi = Y[i]
         # number of edges in i is ptr[i + 1] - ptr[i]
         for _ in range((ptr[i + 1] - ptr[i]) * n_samples):

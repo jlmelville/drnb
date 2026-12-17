@@ -3,8 +3,9 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
-from numba import njit, prange
+from numba import njit
 
+from drnb._numba import prange
 from drnb.embed.context import EmbedContext
 from drnb.eval.base import EmbeddingEval, EvalResult
 from drnb.io.dataset import read_target
@@ -78,7 +79,7 @@ def _label_pres_impl(
     counts: np.ndarray | None = None,
 ) -> np.ndarray:
     if n_nbrs > nbr_idxs.shape[1]:
-        return [np.nan] * len(labels)
+        return np.full(len(labels), np.nan)
     predicted_labels = labels[nbr_idxs[:, :n_nbrs]]
     return majority_vote(labels, predicted_labels, counts)
 
@@ -107,7 +108,6 @@ def majority_vote_impl(
     top-voted part of the dataset that has the same label as the true label."""
     num_samples = true_labels.shape[0]
     result = np.zeros(num_samples, dtype=np.float64)
-    # pylint: disable=not-an-iterable
     for i in prange(num_samples):
         votes = {}
         for label in predicted_labels[i]:
@@ -172,7 +172,7 @@ def get_nbr_idxs(
     return nbrs.idx[:, 1:n_calc_nbrs]
 
 
-def get_counts(labels: np.ndarray) -> np.ndarray:
+def get_counts(labels: np.ndarray | list[int]) -> np.ndarray:
     """Get the number of occurrences of each label in a list. The return value is an
     array where the ith element is the number of occurrences over the entire list of
     the label at position i in the input `labels` list. This provides a quick look up
@@ -181,7 +181,7 @@ def get_counts(labels: np.ndarray) -> np.ndarray:
     return np.array([counts[label] for label in labels])
 
 
-def count_integers(lst: np.ndarray) -> np.ndarray:
+def count_integers(lst: np.ndarray | list[int]) -> np.ndarray:
     """Count the number of occurrences of non-negative integers in a list.
     The return value is an array where the ith element is the number of
     occurrences of the integer i in the input list."""
@@ -209,13 +209,12 @@ def label_encode(arr: np.ndarray) -> np.ndarray:
 
 def get_labels(
     target: np.ndarray | pd.DataFrame | range, label_id: int | str = -1
-) -> np.ndarray:
+) -> np.ndarray | None:
     """Get the labels from a target array or DataFrame. If the target is an array, the
     label_id must be an integer indicating the column index of the labels. If the target
     is a DataFrame, the label_id can be an integer or a string indicating the column
-    name of the labels. If the target is a range, the labels are assumed to be the
-    integers in the range. Returns an array of integer labels, one for each sample in
-    the target."""
+    name of the labels. Returns an array of integer labels, one per sample, or None
+    for a range without class labels."""
     if isinstance(target, np.ndarray):
         if not isinstance(label_id, int):
             raise ValueError("label_id must be an integer when target is an array")
@@ -286,10 +285,9 @@ class LabelPreservationEval(EmbeddingEval):
         return labels, nbr_idxs
 
     def evaluatev(
-        self, _, coords: np.ndarray, ctx: EmbedContext | None = None
-    ) -> list[np.ndarray]:
-        """Evaluate the per-item label preservation. Return a list of arrays
-        of accuracies, one per value of n_neighbors in the evaluation."""
+        self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
+    ) -> np.ndarray:
+        """Return one row of label preservation scores per neighborhood size."""
         labels, nbr_idxs = self._evaluate_setup(coords, ctx)
 
         return label_presv(
@@ -299,8 +297,8 @@ class LabelPreservationEval(EmbeddingEval):
         )
 
     def evaluate(
-        self, _, coords: np.ndarray, ctx: EmbedContext | None = None
-    ) -> EvalResult:
+        self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
+    ) -> list[EvalResult]:
         labels, nbr_idxs = self._evaluate_setup(coords, ctx)
 
         lps = label_pres(
@@ -316,10 +314,10 @@ class LabelPreservationEval(EmbeddingEval):
                 info={"metric": self.metric, "n_neighbors": n_nbrs},
                 value=lp,
             )
-            for n_nbrs, lp in zip(self.n_neighbors, lps)
+            for n_nbrs, lp in zip(self.n_neighbors, lps, strict=True)
         ]
 
-    def to_str(self, n_neighbors: int) -> str:
+    def to_str(self, n_neighbors: int | list[int]) -> str:
         """Create a string representation of the evaluation for a given number of
         neighbors."""
         if self.balanced:

@@ -33,7 +33,7 @@ class ColorBySo:
         ctx: EmbedContext | None = None,
     ) -> np.ndarray:
         if ctx is None:
-            return []
+            return np.empty(0)
         res = np.array(hub.fetch_nbr_stats(ctx.dataset_name, self.n_neighbors)["so"])
         if self.normalize:
             res = res / self.n_neighbors

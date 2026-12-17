@@ -27,8 +27,7 @@ def test_get_embedder_version_info_prefers_metadata(monkeypatch) -> None:
     )
 
     info = get_embedder_version_info(Pca(), "pca")
-    assert info["package"] == "scikit-learn"
-    assert info["version"] == "1.2.3"
+    assert info == {"package": "scikit-learn", "version": "1.2.3"}
     assert "scikit-learn" in calls
 
 

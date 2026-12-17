@@ -8,12 +8,13 @@ from umap.utils import tau_rand_int
 
 import drnb.embed
 import drnb.embed.base
+from drnb._numba import prange
 from drnb.dimension import mle_global
 from drnb.embed.context import EmbedContext, get_neighbors_with_ctx
 from drnb.embed.umap.utils import clip, rdist
 from drnb.log import log
 from drnb.neighbors.hubness import nn_to_sparse
-from drnb.optim import create_opt
+from drnb.optim import OptimizerProtocol, create_opt
 from drnb.rng import setup_rngn
 from drnb.sampling import create_sample_plan
 from drnb.types import EmbedResult
@@ -27,14 +28,14 @@ def spacemap(
     n_epochs: int = 500,
     init: np.ndarray | Literal["pca", "rand", "spectral", "gspectral"] = "spectral",
     n_samples: int = 5,
-    sample_strategy: str | None = None,
+    sample_strategy: Literal["unif", "inc", "dec"] | None = None,
     random_state: int = 42,
     learning_rate: float | None = 1.0,
     opt: str = "adam",
     optargs: dict | None = None,
     symmetrize: Literal["or", "and", "mean"] | None = "or",
     init_scale: float = 10.0,
-    dglobal: str = "auto",
+    dglobal: float | Literal["auto"] = "auto",
 ) -> np.ndarray:
     """Run the SpaceMAP embedding algorithm."""
     if optargs is None:
@@ -98,7 +99,7 @@ def spacemap(
 def _spacemap(
     Y: np.ndarray,
     n_epochs: int,
-    opt: drnb.optim.OptimizerProtocol,
+    opt: OptimizerProtocol,
     samples: np.ndarray,
     rng_state: np.ndarray,
     ptr: np.ndarray,
@@ -150,8 +151,7 @@ def _spacemap_nbrs(
 ):
     ndim = Y.shape[1]
     twoddof = 2.0 / dof
-    # pylint:disable=not-an-iterable
-    for p in numba.prange(len(ptr) - 1):
+    for p in prange(len(ptr) - 1):
         for edge in range(ptr[p], ptr[p + 1]):
             i = knn_i[edge]
             Yi = Y[i]
@@ -177,8 +177,7 @@ def _spacemap_non_nbrs(
 ):
     nobs, ndim = Y.shape
     twoddof = 2.0 / dof
-    # pylint:disable=not-an-iterable
-    for i in numba.prange(nobs):
+    for i in prange(nobs):
         Yi = Y[i]
         for _ in range(degrees[i] * n_samples):
             j = tau_rand_int(rng_state[i]) % nobs
@@ -222,7 +221,7 @@ class Spacemap(drnb.embed.base.Embedder):
             x, params.get("metric", "euclidean"), n_neighbors + 1, ctx=ctx
         )
         params["knn_idx"] = precomputed_knn.idx[:, 1:]
-        params["knn_dist"] = precomputed_knn.dist[:, 1:]
+        params["knn_dist"] = precomputed_knn.require_distances()[:, 1:]
 
         log.info("Running SpaceMAP")
         params["X"] = x

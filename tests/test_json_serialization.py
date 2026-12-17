@@ -1,108 +1,74 @@
-"""Tests for JSON serialization of dataclasses, verifying behavior before and after removing Jsonizable mixin."""
+import numpy as np
+import pandas as pd
+import pytest
 
-import json
-from dataclasses import asdict, is_dataclass
-from pathlib import Path
-
-from drnb.eval.globalscore import GlobalScore
-from drnb.io import write_json
-from drnb.io.pipeline import DatasetPipeline, DatasetPipelineResult
-from drnb.neighbors.compute import NeighborsRequest
-from drnb.triplets import TripletsRequest
+from drnb.embed.pipeline import create_pipeline
+from drnb.io import read_json, write_json
+from drnb.io.dataset import read_data_pipeline, read_dataset
+from drnb.io.pipeline import create_data_pipeline
+from drnb.triplets import find_precomputed_triplets
 
 
-def test_neighbors_request_json_serialization():
-    """Test that NeighborsRequest can be serialized to JSON."""
-    req = NeighborsRequest(n_neighbors=[10, 20], method="exact", metric="euclidean")
-    # Serialize using asdict (what we'll use after removing Jsonizable)
-    data = asdict(req)
-    json_str = json.dumps(data, indent=2, ensure_ascii=False)
-    # Verify it's valid JSON and contains expected fields
-    parsed = json.loads(json_str)
-    assert parsed["n_neighbors"] == [10, 20]
-    assert parsed["method"] == "exact"
-    assert is_dataclass(req)
+def test_pipeline_filters_targets_by_position_without_neighbors(tmp_path):
+    frame = pd.DataFrame(
+        {"value": [0.0, np.nan, 2.0], "label": ["a", "b", "c"]}, index=[4, 4, 9]
+    )
+    pipeline = create_data_pipeline(
+        ("npy", {}), target_export="feather", drnb_home=tmp_path
+    )
+    pipeline.run("toy", frame, data_cols=["value"], target_cols=["label"])
+
+    data, target = read_dataset("toy", drnb_home=tmp_path)
+    np.testing.assert_array_equal(data, [[0.0], [2.0]])
+    assert isinstance(target, pd.DataFrame)
+    assert target["label"].tolist() == ["a", "c"]
+    assert target["index"].tolist() == [4, 9]
+    assert not (tmp_path / "nn").exists()
 
 
-def test_triplets_request_json_serialization():
-    """Test that TripletsRequest can be serialized to JSON."""
-    req = TripletsRequest(n_triplets_per_point=5, seed=42)
-    data = asdict(req)
-    json_str = json.dumps(data, indent=2, ensure_ascii=False)
-    parsed = json.loads(json_str)
-    assert parsed["n_triplets_per_point"] == 5
-    assert parsed["seed"] == 42
+def test_dataset_and_embedding_exports_use_selected_home(tmp_path, monkeypatch):
+    default = tmp_path / "default"
+    default.mkdir()
+    monkeypatch.setenv("DRNB_HOME", str(default))
+    selected = tmp_path / "selected"
+    selected.mkdir()
+    data = np.array([[0, 0], [2, 1], [5, 4], [12, 0]], dtype=np.float32)
+    pipeline = create_data_pipeline(
+        "npy",
+        drnb_home=selected,
+        neighbors={"method": "sklearn", "n_neighbors": [2]},
+        triplets={"n_triplets_per_point": 2, "seed": 17, "file_types": ["npy", "csv"]},
+    )
+    pipeline.run("toy", data)
+    saved = read_data_pipeline("toy", drnb_home=selected)
+    assert saved["data_shape"] == [4, 2]
+    assert saved["pipeline"]["drnb_home"] == str(selected)
+    assert saved["pipeline"]["neighbors_request"]["n_neighbors"] == [3]
+    assert saved["pipeline"]["triplets_request"]["seed"] == 17
+    assert (selected / "triplets/toy.2.17.idx.csv").is_file()
+
+    embedding = create_pipeline(
+        "pca",
+        data_config={"drnb_home": selected},
+        plot=False,
+        export=True,
+        eval_metrics=[("rte", {"n_triplets_per_point": 2, "random_state": 17})],
+    )
+    embedding.pipeline_name = "trial"
+    embedding.run("toy")
+    metadata = read_json("toy", suffix="pca", drnb_home=selected, sub_dir="trial")
+    assert metadata["triplets"][0]["request"]["seed"] == 17
+    assert metadata["evaluations"][0]["eval_type"] == "RTE"
+    for name, folder in [("toy", "triplets"), ("toy-pca-triplets", "trial")]:
+        idx, dist = find_precomputed_triplets(name, folder, 2, drnb_home=selected)
+        assert idx is not None and dist is not None
+        assert idx.shape == dist.shape == (4, 2, 2)
+    assert not list(default.iterdir())
 
 
-def test_global_score_json_serialization():
-    """Test that GlobalScore can be serialized to JSON."""
-    score = GlobalScore()
-    data = asdict(score)
-    json_str = json.dumps(data, indent=2, ensure_ascii=False)
-    parsed = json.loads(json_str)
-    # GlobalScore has no fields, but should serialize to empty dict
-    assert isinstance(parsed, dict)
-
-
-def test_dataset_pipeline_json_serialization():
-    """Test that DatasetPipeline can be serialized to JSON."""
-    pipeline = DatasetPipeline(verbose=True, check_for_duplicates=True)
-    data = asdict(pipeline)
-    json_str = json.dumps(data, indent=2, ensure_ascii=False)
-    parsed = json.loads(json_str)
-    assert parsed["verbose"] is True
-    assert parsed["check_for_duplicates"] is True
-
-
-def test_dataset_pipeline_result_nested_serialization():
-    """Test that DatasetPipelineResult with nested DatasetPipeline serializes correctly."""
-    pipeline = DatasetPipeline(verbose=True)
-    result = DatasetPipelineResult(pipeline=pipeline, started_on="2024-01-01")
-    data = asdict(result)
-    # Verify nested dataclass is converted to dict
-    assert isinstance(data["pipeline"], dict)
-    assert data["pipeline"]["verbose"] is True
-    assert data["started_on"] == "2024-01-01"
-    # Verify it can be serialized to JSON
-    json_str = json.dumps(data, indent=2, ensure_ascii=False)
-    parsed = json.loads(json_str)
-    assert "pipeline" in parsed
-    assert parsed["pipeline"]["verbose"] is True
-
-
-def test_write_json_with_dataclass(tmp_path: Path):
-    """Test that write_json() works with dataclass instances using tmp_path."""
-    pipeline = DatasetPipeline(verbose=True)
-    # Use tmp_path (pytest fixture that auto-cleans)
-    output_path = write_json(pipeline, "test-pipeline", drnb_home=tmp_path)
-    # Verify file was created
-    assert output_path.exists()
-    # Verify it's valid JSON
-    with open(output_path) as f:
-        data = json.load(f)
-    assert data["verbose"] is True
-    # Clean up is automatic via tmp_path fixture
-
-
-def test_write_json_with_dict(tmp_path: Path):
-    """Test that write_json() still works with plain dictionaries."""
-    data = {"key": "value", "number": 42}
-    output_path = write_json(data, "test-dict", drnb_home=tmp_path)
-    assert output_path.exists()
-    with open(output_path) as f:
-        loaded = json.load(f)
-    assert loaded == data
-
-
-def test_write_json_nested_dataclass(tmp_path: Path):
-    """Test write_json() with nested dataclass (DatasetPipelineResult)."""
-    pipeline = DatasetPipeline(verbose=True)
-    result = DatasetPipelineResult(pipeline=pipeline, started_on="2024-01-01")
-    output_path = write_json(result, "test-result", drnb_home=tmp_path)
-    assert output_path.exists()
-    with open(output_path) as f:
-        data = json.load(f)
-    assert "pipeline" in data
-    assert isinstance(data["pipeline"], dict)
-    assert data["pipeline"]["verbose"] is True
-    assert data["started_on"] == "2024-01-01"
+def test_invalid_metadata_does_not_truncate_previous_json(tmp_path):
+    original = {"key": "value", "number": 42}
+    write_json(original, "toy", drnb_home=tmp_path)
+    with pytest.raises(TypeError):
+        write_json({"unknown": object()}, "toy", drnb_home=tmp_path)
+    assert read_json("toy", drnb_home=tmp_path) == original

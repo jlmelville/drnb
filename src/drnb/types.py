@@ -1,5 +1,6 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -9,7 +10,7 @@ import pandas as pd
 # or data export: "csv", ("csv", {"create_sub_dir": False})
 # some actions may be optional (e.g. scaling) in which case None should be used
 ActionConfig = str | tuple[str, dict]
-DataSet = tuple[np.ndarray, pd.DataFrame]
+DataSet = tuple[np.ndarray | pd.DataFrame, pd.DataFrame | np.ndarray]
 DistanceFunc = Callable[[np.ndarray, np.ndarray], np.float32]
 EmbedResult = tuple | dict | np.ndarray
 

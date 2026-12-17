@@ -1,16 +1,18 @@
 import logging
+from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Any, Generator
+from typing import Any
 
-import rich
+import rich.jupyter
 from drnb_plugin_sdk import env_flag
 from rich.console import Console
 from rich.logging import RichHandler
 
 # https://github.com/Textualize/rich/issues/3335
+# ty infers Rich’s default template as a literal. Keep the placeholder, remove the margins.
 rich.jupyter.JUPYTER_HTML_FORMAT = """\
 <pre style="white-space:pre;overflow-x:auto;line-height:normal;font-family:Menlo,'DejaVu Sans Mono',consolas,'Courier New',monospace;margin-bottom:0px;margin-top:0px">{code}</pre>
-"""
+"""  # ty: ignore[invalid-assignment]
 FORMAT = "%(message)s"
 
 # we need to not emit any fancy formatting if we are reading from a pipe -- the main
@@ -44,7 +46,7 @@ def set_verbosity(verbose: bool = False) -> int:
 
 
 @contextmanager
-def log_verbosity(verbose: bool = False) -> Generator[None, Any, None]:
+def log_verbosity(verbose: bool = False) -> Generator[None, Any]:
     """Context manager to temporarily set the verbosity of the logger."""
     old_log_level = set_verbosity(verbose=verbose)
     try:

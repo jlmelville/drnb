@@ -26,7 +26,7 @@ def read_target(
     target_suffix: str = "target",
     data: np.ndarray | pd.DataFrame | None = None,
     data_suffix: str = "",
-) -> pd.DataFrame:
+) -> pd.DataFrame | np.ndarray:
     """Read the target data for the given dataset with the specified `target_suffix`.
     If not found, the target is assumed to be the range of the number of items in the
     data. If the data is not provided, it is read from the data repository using the
@@ -125,7 +125,7 @@ class DatasetReader:
         """Create a new object from the given keyword arguments."""
         return cls(**kwargs)
 
-    def read_data(self, name: str) -> DataSet:
+    def read_data(self, name: str) -> tuple[np.ndarray, pd.DataFrame | np.ndarray]:
         """Read the data and target for the given dataset name."""
         data, target = read_dataset(
             name,
@@ -134,14 +134,14 @@ class DatasetReader:
             data_suffix=self.data_suffix,
             target_suffix=self.target_suffix,
         )
-        return data, target
+        return np.asarray(data), target
 
 
 def create_dataset_exporter(export_config: ActionConfig) -> FileExporter:
     """Create a dataset exporter from the given configuration. The configuration is
     either a string representing the export method (e.g. "csv") or a tuple with the
     first element being the export method and the second element being keyword
-    arguments to controlt he export (e.g. suffix)."""
+    arguments to control the export (e.g. suffix)."""
     export, export_kwargs = get_method_and_args(
         export_config, {"suffix": None, "create_sub_dir": True, "verbose": False}
     )
@@ -162,8 +162,12 @@ def create_dataset_exporters(
     configuration, or None. If None, an empty list is returned."""
     if export_configs is None:
         return []
-    if not isinstance(export_configs, (list, tuple)):
-        export_configs = [export_configs]
+    if isinstance(export_configs, str) or (
+        isinstance(export_configs, tuple)
+        and len(export_configs) == 2
+        and isinstance(export_configs[1], dict)
+    ):
+        return [create_dataset_exporter(export_configs)]
     return [create_dataset_exporter(export_config) for export_config in export_configs]
 
 

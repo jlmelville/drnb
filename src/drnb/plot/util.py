@@ -1,5 +1,6 @@
+from typing import TypeGuard
+
 import matplotlib
-import numpy as np
 import pandas as pd
 
 
@@ -13,10 +14,10 @@ def hex_to_rgb(
 ) -> tuple[float, float, float] | tuple[int, int, int]:
     """Convert a hex code to an RGB tuple in (0.0, 1.0) if scale is True or (0, 255)
     otherwise."""
-    result = tuple(int(hexcode[i : i + 2], 16) for i in (1, 3, 5))
+    r, g, b = (int(hexcode[i : i + 2], 16) for i in (1, 3, 5))
     if scale:
-        result = tuple(x / 255 for x in result)
-    return result
+        return r / 255, g / 255, b / 255
+    return r, g, b
 
 
 # https://stackoverflow.com/a/67001213
@@ -31,7 +32,7 @@ def is_string_series(s: pd.Series) -> bool:
     return False
 
 
-def is_hex(col: list | pd.Series | range | None) -> bool:
+def is_hex(col: object) -> TypeGuard[pd.Series | list[str] | tuple[str, ...]]:
     """Check if a column is a hex color column."""
     if isinstance(col, (list, tuple)):
         col = pd.Series(col)
@@ -39,8 +40,4 @@ def is_hex(col: list | pd.Series | range | None) -> bool:
         return False
     if not is_string_series(col):
         return False
-    return np.all(
-        col.str.startswith("#")
-        & (col.str.len() == 7)
-        & (col.str.slice(1).str.match(r"[A-Fa-f0-9]"))
-    )
+    return bool(col.str.fullmatch(r"#[A-Fa-f0-9]{6}", na=False).all())

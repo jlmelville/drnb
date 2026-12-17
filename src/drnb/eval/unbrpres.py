@@ -222,7 +222,7 @@ class UndirectedNbrPreservationEval(_NeighborEval):
                 info={"metric": self.metric, "n_neighbors": n_nbrs},
                 value=nnp,
             )
-            for n_nbrs, nnp in zip(self._sizes, nnps)
+            for n_nbrs, nnp in zip(self._sizes, nnps, strict=True)
         ]
 
     def to_str(self, n_neighbors: int) -> str:

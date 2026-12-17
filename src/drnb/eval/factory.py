@@ -1,10 +1,13 @@
+from collections.abc import Sequence
+
+from drnb.types import ActionConfig
 from drnb.util import get_method_and_args
 
 from .base import EmbeddingEval
 
 
 def create_evaluators(
-    eval_metrics: str | list[str] | None = None,
+    eval_metrics: str | Sequence[ActionConfig] | None = None,
 ) -> list[EmbeddingEval]:
     """Create a list of embedding evaluators based on the given list of evaluation
     metrics. If eval_metrics is None, return an empty list.
@@ -24,7 +27,7 @@ def create_evaluators(
     if eval_metrics is None:
         return []
 
-    if not isinstance(eval_metrics, (list, tuple)):
+    if isinstance(eval_metrics, str):
         eval_metrics = [eval_metrics]
 
     evaluators = []
