@@ -21,14 +21,21 @@ def nn_accv(
     result = np.zeros(approx_indices.shape[0])
     for i in range(approx_indices.shape[0]):
         n_correct = np.intersect1d(approx_indices[i], true_indices[i]).shape[0]
-        if normalize:
-            result[i] = n_correct / true_indices.shape[1]
+        result[i] = n_correct / true_indices.shape[1] if normalize else n_correct
     return result
 
 
 def nn_acc(approx_indices: np.ndarray, true_indices: np.ndarray) -> float:
     """Calculate the mean nearest neighbor accuracy for the dataset."""
     return np.mean(nn_accv(approx_indices, true_indices))
+
+
+def _search_width(sizes: list[int], n_items: int, include_self: bool) -> int:
+    """Width of a self-first graph covering the feasible neighborhood sizes."""
+    if len(sizes) == 0 or min(sizes) < 1:
+        raise ValueError("Request at least one positive neighborhood size")
+    offset = int(not include_self)
+    return max((k + offset for k in sizes if k + offset <= n_items), default=0)
 
 
 def get_xy_nbr_idxs(
@@ -50,42 +57,23 @@ def get_xy_nbr_idxs(
     sub_dir: str = "nn",
     fail_on_recalc: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Get the nearest neighbor indices for X and Y, calculating them if necessary.
-    The returned indices will be of shape (n_items, max_n_nbrs) where max_n_nbrs is
-    large enough to accommodate the largest value in n_nbrs. If include_self is True,
-    the first column of the indices will be the index of the item itself. Note that in
-    this case the number of neighbors requested will be increased by 1, which could
-    trigger a recalculation of the neighbors. In the case of X-neighbors, this could be
-    both slow and surprising, so by default this will raise an error. Set
-    fail_on_recalc to False to allow the recalculation. It is expected that the Y
-    neighbors will be recalculated in this case, so no error will be raised.
+    """Return neighbor indices through the largest feasible requested size.
+
+    Graphs store self first. Excluding self requires one extra column. Missing
+    Y neighbors are calculated on demand. Recomputing X can be expensive and
+    requires opting in with fail_on_recalc=False.
     """
     if isinstance(n_nbrs, int):
         n_nbrs = [n_nbrs]
 
-    start_idx = 0
-    if not include_self:
-        n_nbrs = [n + 1 for n in n_nbrs]
-        start_idx = 1
-
-    max_n_nbrs = int(np.max(n_nbrs))
-
     n_items = Y.shape[0]
-    if n_items < max_n_nbrs:
-        log.warning(
-            "%d nearest neighbors requested but only %d items are available",
-            max_n_nbrs,
-            n_items,
-        )
-        max_n_nbrs = n_items
+    max_n_nbrs = _search_width(n_nbrs, n_items, include_self)
+    if not max_n_nbrs:
+        return np.empty((n_items, 0), dtype=int), np.empty((n_items, 0), dtype=int)
 
     if verbose:
         log.info("Getting Y neighbors")
-    calc_y_nbrs = True
-    if y_nbrs is not None:
-        calc_y_nbrs = max_n_nbrs > y_nbrs.idx.shape[1]
-
-    if calc_y_nbrs:
+    if y_nbrs is None or max_n_nbrs > y_nbrs.idx.shape[1]:
         y_nbrs = calculate_neighbors(
             data=Y,
             n_neighbors=max_n_nbrs,
@@ -99,11 +87,7 @@ def get_xy_nbr_idxs(
 
     if verbose:
         log.info("Getting X neighbors")
-    calc_x_nbrs = True
-    if x_nbrs is not None:
-        calc_x_nbrs = max_n_nbrs > x_nbrs.idx.shape[1]
-
-    if calc_x_nbrs:
+    if x_nbrs is None or max_n_nbrs > x_nbrs.idx.shape[1]:
         if fail_on_recalc:
             raise ValueError("Recalculation of X neighbors required")
         cache = name is not None
@@ -121,6 +105,7 @@ def get_xy_nbr_idxs(
             cache=cache,
         )
 
+    start_idx = int(not include_self)
     return x_nbrs.idx[:, start_idx:max_n_nbrs], y_nbrs.idx[:, start_idx:max_n_nbrs]
 
 
@@ -154,10 +139,10 @@ def nbr_pres(
     item itself: this is normal for the definition of nearest neighbor, but reduces
     the useful range of the metric.
 
-    If there are no precomputed neighbors available, they will be calculated and saved.
+    Supply precomputed X neighbors. Missing Y neighbors are calculated on demand.
     """
 
-    x_nbrs, y_nbrs = get_xy_nbr_idxs(
+    x_idx, y_idx = get_xy_nbr_idxs(
         X,
         Y,
         n_nbrs=n_nbrs,
@@ -179,23 +164,10 @@ def nbr_pres(
     if isinstance(n_nbrs, int):
         n_nbrs = [n_nbrs]
 
-    max_n_nbrs = x_nbrs.shape[1]
-
-    # contents of n_nbrs may still be larger than the number of neighbors that can be
-    # sensibly calculated so check and use NaN for those cases. This is not an error
-    # because we could have a mix of small and large datasets we are comparing.
-    nn_accs = []
-    for nbrs in n_nbrs:
-        if nbrs <= max_n_nbrs:
-            nn_accs.append(
-                nn_acc(
-                    approx_indices=y_nbrs[:, :nbrs],
-                    true_indices=x_nbrs[:, :nbrs],
-                )
-            )
-        else:
-            nn_accs.append(np.nan)
-    return nn_accs
+    return [
+        nn_acc(y_idx[:, :k], x_idx[:, :k]) if k <= x_idx.shape[1] else np.nan
+        for k in n_nbrs
+    ]
 
 
 def nbr_presv(
@@ -223,18 +195,18 @@ def nbr_presv(
     for each value in the list and the results are returned in a list.
 
     If the number of neighbors requested is larger than the number of neighbors that
-    can be calculated, NaN is returned for that value.
+    can be calculated, an array of NaNs is returned for that value.
 
     If include_self is True, the first column of the indices will be the index of the
     item itself: this is normal for the definition of nearest neighbor, but reduces the
     useful range of the metric.
 
-    If normalize is True, the accuracy is normalized by the number of neighbors.
+    Return fractions by default or counts of shared neighbors if normalize is False.
 
-    If there are no precomputed neighbors available, they will be calculated and saved.
+    Supply precomputed X neighbors. Missing Y neighbors are calculated on demand.
     """
 
-    x_nbrs, y_nbrs = get_xy_nbr_idxs(
+    x_idx, y_idx = get_xy_nbr_idxs(
         X,
         Y,
         n_nbrs=n_nbrs,
@@ -256,19 +228,12 @@ def nbr_presv(
     if isinstance(n_nbrs, int):
         n_nbrs = [n_nbrs]
 
-    max_n_nbrs = x_nbrs.shape[1]
-
-    # contents of n_nbrs may still be larger than the number of neighbors that can be
-    # sensibly calculated so check and use NaN for those cases
-    nn_accvs = []
-    for nbrs in n_nbrs:
-        if nbrs <= max_n_nbrs:
-            nn_accvs.append(
-                nn_accv(approx_indices=y_nbrs, true_indices=x_nbrs, normalize=normalize)
-            )
-        else:
-            nn_accvs.append([])
-    return nn_accvs
+    return [
+        nn_accv(y_idx[:, :k], x_idx[:, :k], normalize=normalize)
+        if k <= x_idx.shape[1]
+        else np.full(Y.shape[0], np.nan)
+        for k in n_nbrs
+    ]
 
 
 @dataclass

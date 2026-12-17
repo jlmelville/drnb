@@ -12,6 +12,15 @@ from drnb.neighbors.store import read_neighbors
 from .nbrpres import get_xy_nbr_idxs
 
 
+def _indices(neighbors: np.ndarray | tuple | NearestNeighbors) -> np.ndarray:
+    """Use edge membership even when two different points have distance zero."""
+    if isinstance(neighbors, NearestNeighbors):
+        return neighbors.idx
+    if isinstance(neighbors, tuple):
+        return neighbors[0]
+    return neighbors
+
+
 def unn_accv(
     approx_indices: np.ndarray | tuple | NearestNeighbors,
     true_indices: np.ndarray | tuple | NearestNeighbors,
@@ -20,23 +29,11 @@ def unn_accv(
     The accuracy is the Jaccard similarity between the sets of neighbors of the point in
     the approximate and true nearest neighbor indices. Neighbors are symmetrized before
     calculating the Jaccard similarity."""
-    amat = nn_to_sparse(approx_indices, symmetrize="or")
-    amat.eliminate_zeros()
-    aptr = amat.tocsr().indptr
-    aidx = amat.col
-
-    tmat = nn_to_sparse(true_indices, symmetrize="or")
-    tmat.eliminate_zeros()
-    tptr = tmat.tocsr().indptr
-    tidx = tmat.col
-
-    result = np.zeros(approx_indices.shape[0])
-    for i in range(approx_indices.shape[0]):
-        aidxi = set(list(aidx[aptr[i] : aptr[i + 1]]))
-        tidxi = set(list(tidx[tptr[i] : tptr[i + 1]]))
-
-        result[i] = float(len(aidxi.intersection(tidxi)) / len(aidxi.union(tidxi)))
-    return result
+    approx = nn_to_sparse(_indices(approx_indices), symmetrize="or").tocsr()
+    true = nn_to_sparse(_indices(true_indices), symmetrize="or").tocsr()
+    intersection = approx.multiply(true).getnnz(axis=1)
+    union = approx.getnnz(axis=1) + true.getnnz(axis=1) - intersection
+    return intersection / union
 
 
 def unn_acc(
@@ -80,9 +77,9 @@ def unbr_pres(
     item itself: this is normal for the definition of nearest neighbor, but reduces
     the useful range of the metric.
 
-    If there are no precomputed neighbors available, they will be calculated and saved.
+    Supply precomputed X neighbors. Missing Y neighbors are calculated on demand.
     """
-    x_nbrs, y_nbrs = get_xy_nbr_idxs(
+    x_idx, y_idx = get_xy_nbr_idxs(
         X,
         Y,
         n_nbrs=n_nbrs,
@@ -104,22 +101,10 @@ def unbr_pres(
     if isinstance(n_nbrs, int):
         n_nbrs = [n_nbrs]
 
-    max_n_nbrs = x_nbrs.shape[1]
-
-    # contents of n_nbrs may still be larger than the number of neighbors that can be
-    # sensibly calculated so check and use NaN for those cases
-    unn_accs = []
-    for nbrs in n_nbrs:
-        if nbrs <= max_n_nbrs:
-            unn_accs.append(
-                unn_acc(
-                    approx_indices=y_nbrs[:, :nbrs],
-                    true_indices=x_nbrs[:, :nbrs],
-                )
-            )
-        else:
-            unn_accs.append(np.nan)
-    return unn_accs
+    return [
+        unn_acc(y_idx[:, :k], x_idx[:, :k]) if k <= x_idx.shape[1] else np.nan
+        for k in n_nbrs
+    ]
 
 
 def unbr_presv(
@@ -146,15 +131,15 @@ def unbr_presv(
     is calculated for each value in the list and the results are returned in a list.
 
     If the number of neighbors requested is larger than the number of neighbors that
-    can be calculated, NaN is returned for that value.
+    can be calculated, an array of NaNs is returned for that value.
 
     If include_self is True, the first column of the indices will be the index of the
     item itself: this is normal for the definition of nearest neighbor, but reduces the
     useful range of the metric.
 
-    If there are no precomputed neighbors available, they will be calculated and saved.
+    Supply precomputed X neighbors. Missing Y neighbors are calculated on demand.
     """
-    x_nbrs, y_nbrs = get_xy_nbr_idxs(
+    x_idx, y_idx = get_xy_nbr_idxs(
         X,
         Y,
         n_nbrs=n_nbrs,
@@ -176,17 +161,12 @@ def unbr_presv(
     if isinstance(n_nbrs, int):
         n_nbrs = [n_nbrs]
 
-    max_n_nbrs = x_nbrs.shape[1]
-
-    # contents of n_nbrs may still be larger than the number of neighbors that can be
-    # sensibly calculated so check and use NaN for those cases
-    unn_accvs = []
-    for nbrs in n_nbrs:
-        if nbrs <= max_n_nbrs:
-            unn_accvs.append(unn_accv(approx_indices=y_nbrs, true_indices=x_nbrs))
-        else:
-            unn_accvs.append([])
-    return unn_accvs
+    return [
+        unn_accv(y_idx[:, :k], x_idx[:, :k])
+        if k <= x_idx.shape[1]
+        else np.full(Y.shape[0], np.nan)
+        for k in n_nbrs
+    ]
 
 
 @dataclass
