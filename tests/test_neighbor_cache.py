@@ -10,6 +10,7 @@ from drnb.eval.soccur import SOccurrenceEval
 from drnb.eval.unbrpres import UndirectedNbrPreservationEval
 from drnb.io.pipeline import DatasetPipeline
 from drnb.neighbors import compute, nbrinfo
+from drnb.neighbors.pcaoverlap import create_overlap_curve
 from drnb.nnplugins import registry
 
 X = np.array([[0.0], [0.0], [2.0], [5.0]])
@@ -163,3 +164,19 @@ def test_embedding_cache_uses_the_same_metric_as_uncached_evaluation(
     assert cached.info is not None
     assert cached.info.metric == "euclidean"
     assert evaluation.evaluate(x, x, ctx)[0].value == pytest.approx(cold)
+
+
+def test_unnamed_search_ignores_cache_named_none(tmp_path):
+    data = np.array([[0.0], [2.0], [5.0], [12.0]])
+    compute.get_exact_neighbors("None", 2, data=data[::-1], drnb_home=tmp_path)
+    result = compute.get_exact_neighbors(data=data, n_neighbors=2, drnb_home=tmp_path)
+    assert result.dist is not None
+    np.testing.assert_allclose(result.dist[:, 1], [2, 2, 3, 7])
+
+
+def test_overlap_curve_defaults_to_supplied_neighbor_width():
+    raw_idx = np.array([[0, 1], [1, 0], [2, 1], [3, 0]])
+    scores = np.array([[0.0], [2.0], [5.0], [12.0]])
+    curve = create_overlap_curve(raw_idx, scores, components=[1])
+    # The last row shares only self. The other three match both neighbors.
+    assert curve["overlap_big_big"].tolist() == [7 / 8]
