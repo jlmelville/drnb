@@ -1,0 +1,176 @@
+"""Check individual points as well as averages at each neighborhood size."""
+
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose
+
+from drnb.embed.context import EmbedContext
+from drnb.eval.nbrpres import NbrPreservationEval, nbr_pres, nbr_presv
+from drnb.eval.soccur import SOccurrenceEval
+from drnb.eval.unbrpres import (
+    UndirectedNbrPreservationEval,
+    unbr_pres,
+    unbr_presv,
+    unn_accv,
+)
+from drnb.neighbors.compute import get_exact_neighbors
+from drnb.neighbors.nbrinfo import NearestNeighbors
+from drnb.nnplugins import registry
+
+X = np.array([[0.0], [1.0], [3.0], [7.0], [15.0]])
+Y = np.roll(X, -1, axis=0)
+
+
+def neighbors(points):
+    # Only the two nearest other points and self are available.
+    return NearestNeighbors(idx=np.argsort(np.abs(points - points.T), axis=1)[:, :3])
+
+
+@pytest.mark.parametrize(
+    ("pointwise", "scalar", "one", "two"),
+    [
+        # Both directed means are 0.6, although the first two points change.
+        (nbr_presv, nbr_pres, [0, 1, 1, 1, 0], [0.5, 0.5, 1, 1, 0]),
+        (unbr_presv, unbr_pres, [0.5, 1, 1, 0.5, 0], [2 / 3, 3 / 4, 3 / 4, 2 / 3, 0]),
+    ],
+)
+def test_each_scale_uses_its_own_neighbors(pointwise, scalar, one, two):
+    args = (X, Y, [2, 1, 2], neighbors(X), neighbors(Y))
+    values = pointwise(*args)
+    assert_allclose(values, [two, one, two])
+    assert_allclose(np.mean(values, axis=1), scalar(*args))
+
+
+def test_raw_overlaps_and_self_inclusion():
+    args = (X, Y, [1, 2], neighbors(X), neighbors(Y))
+    assert_allclose(
+        nbr_presv(*args, normalize=False), [[0, 1, 1, 1, 0], [1, 1, 2, 2, 0]]
+    )
+    assert_allclose(nbr_presv(*args, include_self=True), [[1] * 5, [0.5, 1, 1, 1, 0.5]])
+
+
+@pytest.mark.parametrize(
+    ("pointwise", "scalar"), [(nbr_presv, nbr_pres), (unbr_presv, unbr_pres)]
+)
+def test_impossible_scales_keep_one_nan_per_point(pointwise, scalar):
+    args = (X, Y, [5, 6])
+    assert_allclose(pointwise(*args), np.full((2, len(Y)), np.nan))
+    assert_allclose(scalar(*args), [np.nan, np.nan])
+
+
+@pytest.mark.parametrize("sizes", [[], [0], [-1, 1]])
+def test_invalid_sizes_raise(sizes):
+    with pytest.raises(ValueError, match="positive"):
+        nbr_presv(X, Y, sizes, neighbors(X), neighbors(Y))
+
+
+def test_undirected_overlap_counts_zero_distance_edges():
+    # The common edge 0-1 connects two coincident points.
+    distances = np.array([[0.0], [0.0], [1.0]])
+    a = (np.array([[1], [0], [0]]), distances)
+    b = NearestNeighbors(idx=np.array([[1], [0], [1]]), dist=distances)
+    assert_allclose(unn_accv(a, b), [0.5, 0.5, 0])
+
+
+@pytest.fixture
+def context(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    monkeypatch.setenv("DRNB_NN_PLUGINS_ROOT", str(tmp_path / "absent"))
+    monkeypatch.setattr(registry, "_registry", None)
+    return EmbedContext("toy", "demo", drnb_home=tmp_path, experiment_name="run")
+
+
+@pytest.mark.parametrize(
+    "evaluator", [NbrPreservationEval, UndirectedNbrPreservationEval, SOccurrenceEval]
+)
+def test_only_feasible_sizes_need_a_cached_graph(context, evaluator):
+    get_exact_neighbors("toy", 2, data=X)
+    evaluation = evaluator(n_neighbors=[1, len(X)])
+    scores = evaluation.evaluate(X, X, context)
+    assert_allclose([s.value for s in scores], [1, np.nan])
+    assert [s.info["n_neighbors"] for s in scores] == [1, len(X)]
+    with pytest.raises(ValueError, match="Recalculation of X"):
+        evaluator(n_neighbors=2).evaluate(X, X, context)
+
+
+@pytest.mark.parametrize(
+    "evaluator", [NbrPreservationEval, UndirectedNbrPreservationEval, SOccurrenceEval]
+)
+def test_cache_opt_out_uses_supplied_data(context, evaluator):
+    # A cache hit would compare Y to X and give less than perfect agreement.
+    get_exact_neighbors("toy", 2, data=Y)
+    evaluation = evaluator(n_neighbors=1, use_precomputed_knn=False)
+    assert evaluation.evaluate(X, X, context)[0].value == pytest.approx(1)
+    assert evaluation.evaluate(X, X)[0].value == pytest.approx(1)
+    assert not evaluation.requires()
+    assert evaluator(n_neighbors=1).evaluate(X, X, context)[0].value < 1
+
+
+def test_graphs_must_match_the_number_of_points():
+    for a, b in [(X, X[:-1]), (X[:-1], X)]:
+        with pytest.raises(ValueError, match="one neighbor row"):
+            nbr_presv(X[:-1], X[:-1], 1, neighbors(a), neighbors(b))
+
+
+def test_approximate_input_is_only_a_fallback_for_directed_overlap(context):
+    cache = context.drnb_home / "nn"
+    cache.mkdir()
+    np.save(cache / "toy.3.euclidean.approximate.hnsw.idx.npy", neighbors(X).idx)
+    evaluation = NbrPreservationEval(n_neighbors=[2, 1, len(X)])
+    assert_allclose(
+        evaluation.evaluatev(None, Y, context),
+        [[0.5, 0.5, 1, 1, 0], [0, 1, 1, 1, 0], [np.nan] * 5],
+    )
+    for evaluator in [UndirectedNbrPreservationEval, SOccurrenceEval]:
+        with pytest.raises(ValueError, match="Recalculation of X"):
+            evaluator(n_neighbors=1).evaluate(X, Y, context)
+
+    np.save(cache / "toy.3.euclidean.exact.sklearn.idx.npy", neighbors(Y).idx)
+    assert_allclose(evaluation.evaluatev(None, Y, context)[:2], np.ones((2, 5)))
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_color_and_histogram_use_the_requested_units(context, monkeypatch, normalize):
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Rectangle
+
+    from drnb.plot.colorby import color_by_nbr_pres
+    from drnb.plot.nphistogram import NbrPreservationHistogram
+
+    get_exact_neighbors("toy", 3, data=X)
+    colors = color_by_nbr_pres(n_neighbors=2, normalize=normalize)
+    counts = np.array([1, 1, 2, 2, 0])
+    assert_allclose(colors(X, None, Y, context), counts / 2 if normalize else counts)
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+    fig, ax = plt.subplots()
+    try:
+        histogram = NbrPreservationHistogram(n_neighbors=2, normalize=normalize)
+        histogram.plot({"coords": Y}, ctx=context)
+        heights = [bar.get_height() for bar in ax.patches if isinstance(bar, Rectangle)]
+        assert_allclose(heights, [1, 2, 2])
+        assert ax.dataLim.xmax == pytest.approx(1 if normalize else 2)
+        assert ax.get_xlabel() == (
+            "neighbor preservation" if normalize else "preserved neighbors"
+        )
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize("include_self", [False, True])
+def test_export_uses_largest_feasible_size(context, include_self):
+    from drnb.embed.pipeline import EmbedPipelineExporter
+
+    width = 2 if include_self else 3
+    get_exact_neighbors("toy", width, data=X)
+    evaluation = NbrPreservationEval(n_neighbors=[2, 6, 1], include_self=include_self)
+    cold = evaluation.evaluatev(X, Y, context)
+    exporter = EmbedPipelineExporter()
+    exporter.cache_neighbors(evaluation.requires(), Y, context)
+    assert "neighbors" in exporter.export_dict
+    cached = get_exact_neighbors(context.embed_nn_name, width, sub_dir="run")
+    assert_allclose(cached.idx, neighbors(Y).idx[:, :width])
+    assert_allclose(evaluation.evaluatev(X, Y, context), cold)
+    again = EmbedPipelineExporter()
+    again.cache_neighbors(evaluation.requires(), Y, context)
+    assert not again.export_dict

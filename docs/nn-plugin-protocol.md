@@ -37,7 +37,16 @@ See `docs/maintenance.md` for the current workspace matrix, Python policy, and l
 
 ## Host expectations
 
-The host will launch each plugin with `uv run --quiet --color never drnb-nn-plugin-run.py --method <name> --request <path>` from the plugin directory, stripping `VIRTUAL_ENV` so the plugin's own `.venv` is used. After the process exits, the host reads `output.response_path` and loads the JSON payload. If the file is missing or invalid, the run is treated as a fatal error. The host also checks that the result `.npz` stays inside the workspace and then loads `idx`/`dist` to build a `NearestNeighbors` object before writing canonical cache files.
+Automatic searches (`exact` and `approximate`) use the Python interpreter in each plugin's
+existing `.venv`. They skip uninstalled plugins and can try the next backend if a runner fails.
+Run `uv sync --locked` in the plugin directory to prepare or update that environment.
+An explicitly named plugin uses `uv run --locked` and reports a failure to the caller.
+A custom runner in `plugins.toml` takes precedence in either case.
+
+The host launches the runner in the plugin directory with `--method <name> --request <path>`.
+It reads `output.response_path` and loads the result arrays from the returned `result_npz` path.
+The cache records the backend that produced the result. The brute-force `pynndescentbf`
+backend is exact. The graph search `pynndescent` is approximate.
 
 ## Sample request (zero-copy)
 

@@ -21,8 +21,7 @@ def nn_accv(
     result = np.zeros(approx_indices.shape[0])
     for i in range(approx_indices.shape[0]):
         n_correct = np.intersect1d(approx_indices[i], true_indices[i]).shape[0]
-        if normalize:
-            result[i] = n_correct / true_indices.shape[1]
+        result[i] = n_correct / true_indices.shape[1] if normalize else n_correct
     return result
 
 
@@ -31,8 +30,16 @@ def nn_acc(approx_indices: np.ndarray, true_indices: np.ndarray) -> float:
     return np.mean(nn_accv(approx_indices, true_indices))
 
 
+def neighbor_search_width(sizes: list[int], n_items: int, include_self: bool) -> int:
+    """Width of a self-first graph covering the feasible neighborhood sizes."""
+    if len(sizes) == 0 or min(sizes) < 1:
+        raise ValueError("Request at least one positive neighborhood size")
+    offset = int(not include_self)
+    return max((k + offset for k in sizes if k + offset <= n_items), default=0)
+
+
 def get_xy_nbr_idxs(
-    X: np.ndarray,
+    X: np.ndarray | None,
     Y: np.ndarray,
     n_nbrs: int | list[int] = 15,
     x_nbrs: NearestNeighbors | None = None,
@@ -50,60 +57,29 @@ def get_xy_nbr_idxs(
     sub_dir: str = "nn",
     fail_on_recalc: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Get the nearest neighbor indices for X and Y, calculating them if necessary.
-    The returned indices will be of shape (n_items, max_n_nbrs) where max_n_nbrs is
-    large enough to accommodate the largest value in n_nbrs. If include_self is True,
-    the first column of the indices will be the index of the item itself. Note that in
-    this case the number of neighbors requested will be increased by 1, which could
-    trigger a recalculation of the neighbors. In the case of X-neighbors, this could be
-    both slow and surprising, so by default this will raise an error. Set
-    fail_on_recalc to False to allow the recalculation. It is expected that the Y
-    neighbors will be recalculated in this case, so no error will be raised.
+    """Return neighbor indices through the largest feasible requested size.
+
+    Graphs store self first. Excluding self requires one extra column. Missing
+    Y neighbors are calculated on demand. Recomputing X can be expensive and
+    requires opting in with fail_on_recalc=False.
     """
     if isinstance(n_nbrs, int):
         n_nbrs = [n_nbrs]
 
-    start_idx = 0
-    if not include_self:
-        n_nbrs = [n + 1 for n in n_nbrs]
-        start_idx = 1
-
-    max_n_nbrs = int(np.max(n_nbrs))
-
     n_items = Y.shape[0]
-    if n_items < max_n_nbrs:
-        log.warning(
-            "%d nearest neighbors requested but only %d items are available",
-            max_n_nbrs,
-            n_items,
-        )
-        max_n_nbrs = n_items
+    if X is not None and X.shape[0] != n_items:
+        raise ValueError("Input and embedding must have the same number of rows")
+    for graph in (x_nbrs, y_nbrs):
+        if graph is not None and graph.idx.shape[0] != n_items:
+            raise ValueError("Expected one neighbor row per embedded point")
 
-    if verbose:
-        log.info("Getting Y neighbors")
-    calc_y_nbrs = True
-    if y_nbrs is not None:
-        calc_y_nbrs = max_n_nbrs > y_nbrs.idx.shape[1]
-
-    if calc_y_nbrs:
-        y_nbrs = calculate_neighbors(
-            data=Y,
-            n_neighbors=max_n_nbrs,
-            metric=y_metric,
-            method=y_method,
-            return_distance=False,
-            method_kwds=y_method_kwds,
-            verbose=verbose,
-            quiet_plugin_failures=True,
-        )
+    max_n_nbrs = neighbor_search_width(n_nbrs, n_items, include_self)
+    if not max_n_nbrs:
+        return np.empty((n_items, 0), dtype=int), np.empty((n_items, 0), dtype=int)
 
     if verbose:
         log.info("Getting X neighbors")
-    calc_x_nbrs = True
-    if x_nbrs is not None:
-        calc_x_nbrs = max_n_nbrs > x_nbrs.idx.shape[1]
-
-    if calc_x_nbrs:
+    if x_nbrs is None or max_n_nbrs > x_nbrs.idx.shape[1]:
         if fail_on_recalc:
             raise ValueError("Recalculation of X neighbors required")
         cache = name is not None
@@ -121,11 +97,26 @@ def get_xy_nbr_idxs(
             cache=cache,
         )
 
+    if verbose:
+        log.info("Getting Y neighbors")
+    if y_nbrs is None or max_n_nbrs > y_nbrs.idx.shape[1]:
+        y_nbrs = calculate_neighbors(
+            data=Y,
+            n_neighbors=max_n_nbrs,
+            metric=y_metric,
+            method=y_method,
+            return_distance=False,
+            method_kwds=y_method_kwds,
+            verbose=verbose,
+            quiet_plugin_failures=True,
+        )
+
+    start_idx = int(not include_self)
     return x_nbrs.idx[:, start_idx:max_n_nbrs], y_nbrs.idx[:, start_idx:max_n_nbrs]
 
 
 def nbr_pres(
-    X: np.ndarray,
+    X: np.ndarray | None,
     Y: np.ndarray,
     n_nbrs: int | list[int] = 15,
     x_nbrs: NearestNeighbors | None = None,
@@ -154,10 +145,10 @@ def nbr_pres(
     item itself: this is normal for the definition of nearest neighbor, but reduces
     the useful range of the metric.
 
-    If there are no precomputed neighbors available, they will be calculated and saved.
+    Supply precomputed X neighbors. Missing Y neighbors are calculated on demand.
     """
 
-    x_nbrs, y_nbrs = get_xy_nbr_idxs(
+    x_idx, y_idx = get_xy_nbr_idxs(
         X,
         Y,
         n_nbrs=n_nbrs,
@@ -179,27 +170,14 @@ def nbr_pres(
     if isinstance(n_nbrs, int):
         n_nbrs = [n_nbrs]
 
-    max_n_nbrs = x_nbrs.shape[1]
-
-    # contents of n_nbrs may still be larger than the number of neighbors that can be
-    # sensibly calculated so check and use NaN for those cases. This is not an error
-    # because we could have a mix of small and large datasets we are comparing.
-    nn_accs = []
-    for nbrs in n_nbrs:
-        if nbrs <= max_n_nbrs:
-            nn_accs.append(
-                nn_acc(
-                    approx_indices=y_nbrs[:, :nbrs],
-                    true_indices=x_nbrs[:, :nbrs],
-                )
-            )
-        else:
-            nn_accs.append(np.nan)
-    return nn_accs
+    return [
+        nn_acc(y_idx[:, :k], x_idx[:, :k]) if k <= x_idx.shape[1] else np.nan
+        for k in n_nbrs
+    ]
 
 
 def nbr_presv(
-    X: np.ndarray,
+    X: np.ndarray | None,
     Y: np.ndarray,
     n_nbrs: int | list[int] = 15,
     x_nbrs: NearestNeighbors | None = None,
@@ -223,18 +201,18 @@ def nbr_presv(
     for each value in the list and the results are returned in a list.
 
     If the number of neighbors requested is larger than the number of neighbors that
-    can be calculated, NaN is returned for that value.
+    can be calculated, an array of NaNs is returned for that value.
 
     If include_self is True, the first column of the indices will be the index of the
     item itself: this is normal for the definition of nearest neighbor, but reduces the
     useful range of the metric.
 
-    If normalize is True, the accuracy is normalized by the number of neighbors.
+    Return fractions by default or counts of shared neighbors if normalize is False.
 
-    If there are no precomputed neighbors available, they will be calculated and saved.
+    Supply precomputed X neighbors. Missing Y neighbors are calculated on demand.
     """
 
-    x_nbrs, y_nbrs = get_xy_nbr_idxs(
+    x_idx, y_idx = get_xy_nbr_idxs(
         X,
         Y,
         n_nbrs=n_nbrs,
@@ -256,135 +234,133 @@ def nbr_presv(
     if isinstance(n_nbrs, int):
         n_nbrs = [n_nbrs]
 
-    max_n_nbrs = x_nbrs.shape[1]
-
-    # contents of n_nbrs may still be larger than the number of neighbors that can be
-    # sensibly calculated so check and use NaN for those cases
-    nn_accvs = []
-    for nbrs in n_nbrs:
-        if nbrs <= max_n_nbrs:
-            nn_accvs.append(
-                nn_accv(approx_indices=y_nbrs, true_indices=x_nbrs, normalize=normalize)
-            )
-        else:
-            nn_accvs.append([])
-    return nn_accvs
+    return [
+        nn_accv(y_idx[:, :k], x_idx[:, :k], normalize=normalize)
+        if k <= x_idx.shape[1]
+        else np.full(Y.shape[0], np.nan)
+        for k in n_nbrs
+    ]
 
 
 @dataclass
-class NbrPreservationEval(EmbeddingEval):
+class _NeighborEval(EmbeddingEval):
+    """Shared graph selection for comparisons between input and embedding."""
+
+    use_precomputed_knn: bool = True
+    metric: str = "euclidean"
+    n_neighbors: int | list[int] = 15
+    include_self: bool = False
+    verbose: bool = False
+
+    @property
+    def _sizes(self) -> list[int]:
+        sizes = self.n_neighbors
+        return [sizes] if isinstance(sizes, int) else sizes
+
+    def requires(self) -> dict:
+        if not self.use_precomputed_knn:
+            return {}
+        return {
+            "name": "neighbors",
+            "metric": self.metric,
+            "embedding_metric": "euclidean",
+            "n_neighbors": max(self._sizes),
+            "neighbor_sizes": self._sizes,
+            "include_self": self.include_self,
+        }
+
+    def _evaluate_setup(
+        self,
+        X: np.ndarray | None,
+        coords: np.ndarray,
+        ctx: EmbedContext | None,
+        *,
+        x_exact: bool | None,
+    ) -> tuple[NearestNeighbors | None, NearestNeighbors | None]:
+        """Read indices for feasible sizes. Only directed overlap allows an
+        approximate input graph when an exact one is unavailable (x_exact=None).
+        """
+        width = neighbor_search_width(self._sizes, coords.shape[0], self.include_self)
+        if not width:
+            return None, None
+
+        if not self.use_precomputed_knn:
+            if X is None:
+                raise ValueError("Input data required to calculate neighbors")
+            return calculate_neighbors(
+                X,
+                width,
+                method="exact",
+                metric=self.metric,
+                return_distance=False,
+                verbose=self.verbose,
+            ), None
+
+        if ctx is None:
+            return None, None
+
+        x_nbrs = read_neighbors(
+            name=ctx.dataset_name,
+            n_neighbors=width,
+            metric=self.metric,
+            exact=x_exact,
+            drnb_home=ctx.drnb_home,
+            sub_dir=ctx.nn_sub_dir,
+            return_distance=False,
+        )
+        y_nbrs = None
+        if ctx.experiment_name:
+            y_nbrs = read_neighbors(
+                name=ctx.embed_nn_name,
+                n_neighbors=width,
+                metric="euclidean",
+                exact=True,
+                drnb_home=ctx.drnb_home,
+                sub_dir=ctx.experiment_name,
+                return_distance=False,
+            )
+        return x_nbrs, y_nbrs
+
+
+@dataclass
+class NbrPreservationEval(_NeighborEval):
     """Evaluate the preservation of nearest neighbors in the embedding.
 
     Attributes:
-    use_precomputed_knn: bool - use precomputed nearest neighbors if available
-    metric: str - metric to use for nearest neighbor calculation
+    use_precomputed_knn: bool - require cached X neighbors unless False
+    metric: str - input metric. Embedding neighbors use Euclidean distance
     n_neighbors: int | list[int] - number of neighbors to consider
     include_self: bool - include the item itself in the nearest neighbors
     verbose: bool - print verbose output
     """
 
-    use_precomputed_knn: bool = True
-    # this translates to the x-metric in the nbr_pres
-    metric: str = "euclidean"
-    n_neighbors: int | list[int] = 15  # can also be a list
-    include_self: bool = False
-    verbose: bool = False
-
-    def _listify_n_neighbors(self):
-        """Ensure that n_neighbors is a list."""
-        if not isinstance(self.n_neighbors, (list, tuple)):
-            self.n_neighbors = [self.n_neighbors]
-
-    def requires(self) -> dict:
-        self._listify_n_neighbors()
-        return {
-            "name": "neighbors",
-            "metric": self.metric,
-            "n_neighbors": int(np.max(self.n_neighbors)),
-        }
-
-    def _evaluate_setup(
-        self, ctx: EmbedContext | None = None
-    ) -> tuple[NearestNeighbors | None, NearestNeighbors | None, dict]:
-        """Setup the evaluation of nearest neighbor preservation.
-
-        Returns:
-            x_nbrs: NearestNeighbors | None - precomputed X neighbors. Exact neighbors
-              are used if available, otherwise approximate neighbors are used. If
-              approximate neighbors are not available, then None is returned, but it
-              is likely that this will lead to an error in the evaluation.
-            y_nbrs: NearestNeighbors | None - precomputed Y neighbors. If exact
-              neighbors are not available, then approximate neighbors are not searched
-              for. Unlike with X neighbors, it is expected and not an error if
-              neighbors are not available.
-            nnp_kwargs: dict - keyword arguments for the evaluation
-
-
-        """
-        self._listify_n_neighbors()
-
-        if ctx is not None:
-            nnp_kwargs = {
-                "drnb_home": ctx.drnb_home,
-                "sub_dir": ctx.nn_sub_dir,
-                "name": ctx.dataset_name,
-            }
-        else:
-            nnp_kwargs = {}
-
-        x_nbrs = None
-        y_nbrs = None
-        if self.use_precomputed_knn and ctx is not None:
-            n_nbrs = int(np.max(self.n_neighbors))
-            if not self.include_self:
-                n_nbrs += 1
-            # exact=None will search for exact and then approximate neighbors of X
-            x_nbrs = read_neighbors(
-                name=ctx.dataset_name,
-                n_neighbors=n_nbrs,
-                metric=self.metric,
-                exact=None,
-                drnb_home=ctx.drnb_home,
-                sub_dir=ctx.nn_sub_dir,
-                return_distance=True,
-            )
-            # we only want exact neighbors for Y and we will recalculate downstream if
-            # necessary
-            y_nbrs = read_neighbors(
-                name=ctx.embed_nn_name,
-                n_neighbors=n_nbrs,
-                metric=self.metric,
-                exact=True,
-                drnb_home=ctx.drnb_home,
-                sub_dir=ctx.experiment_name,
-                return_distance=True,
-            )
-
-        return x_nbrs, y_nbrs, nnp_kwargs
-
     def evaluatev(
-        self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
+        self,
+        X: np.ndarray | None,
+        coords: np.ndarray,
+        ctx: EmbedContext | None = None,
+        *,
+        normalize: bool = True,
     ) -> list[np.ndarray]:
-        """Evaluate the per-item nearest neighbor preservation. Return a list of arrays
-        of accuracies, one per value of n_neighbors in the evaluation."""
-        x_nbrs, y_nbrs, nnp_kwargs = self._evaluate_setup(ctx)
+        """Return per-point fractions or raw overlap counts at each size."""
+        x_nbrs, y_nbrs = self._evaluate_setup(X, coords, ctx, x_exact=None)
 
         return nbr_presv(
             X,
             coords,
+            normalize=normalize,
             n_nbrs=self.n_neighbors,
             x_metric=self.metric,
             include_self=self.include_self,
             verbose=self.verbose,
             x_nbrs=x_nbrs,
             y_nbrs=y_nbrs,
-            **nnp_kwargs,
         )
 
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
-    ) -> EvalResult:
-        x_nbrs, y_nbrs, nnp_kwargs = self._evaluate_setup(ctx)
+    ) -> list[EvalResult]:
+        x_nbrs, y_nbrs = self._evaluate_setup(X, coords, ctx, x_exact=None)
 
         nnps = nbr_pres(
             X,
@@ -395,7 +371,6 @@ class NbrPreservationEval(EmbeddingEval):
             verbose=self.verbose,
             x_nbrs=x_nbrs,
             y_nbrs=y_nbrs,
-            **nnp_kwargs,
         )
 
         return [
@@ -405,7 +380,7 @@ class NbrPreservationEval(EmbeddingEval):
                 info={"metric": self.metric, "n_neighbors": n_nbrs},
                 value=nnp,
             )
-            for n_nbrs, nnp in zip(self.n_neighbors, nnps)
+            for n_nbrs, nnp in zip(self._sizes, nnps)
         ]
 
     def to_str(self, n_neighbors: int) -> str:

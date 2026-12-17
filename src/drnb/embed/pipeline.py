@@ -112,13 +112,22 @@ class EmbedPipelineExporter:
         self, require: dict, embed_coords: np.ndarray, ctx: EmbedContext
     ):
         """Cache the nearest neighbors if needed."""
+        from drnb.eval.nbrpres import neighbor_search_width
         from drnb.neighbors.compute import create_neighbors_request
         from drnb.neighbors.store import find_candidate_neighbors_info
 
+        width = neighbor_search_width(
+            require.get("neighbor_sizes", [require["n_neighbors"]]),
+            embed_coords.shape[0],
+            require.get("include_self", False),
+        )
+        if not width:
+            return
+        embedding_metric = require.get("embedding_metric", require["metric"])
         neighbors_info = find_candidate_neighbors_info(
             name=ctx.embed_nn_name,
-            n_neighbors=require["n_neighbors"],
-            metric=require["metric"],
+            n_neighbors=width,
+            metric=embedding_metric,
             exact=True,
             return_distance=True,
             drnb_home=ctx.drnb_home,
@@ -130,7 +139,7 @@ class EmbedPipelineExporter:
 
         neighbors_info = find_candidate_neighbors_info(
             name=ctx.dataset_name,
-            n_neighbors=require["n_neighbors"],
+            n_neighbors=width,
             metric=require["metric"],
             exact=True,
             return_distance=False,
@@ -140,8 +149,9 @@ class EmbedPipelineExporter:
         if not neighbors_info:
             return
 
+        # create_neighbors_request adds a column for self.
         neighbors_request = create_neighbors_request(
-            {"n_neighbors": require["n_neighbors"], "metric": require["metric"]}
+            {"n_neighbors": width - 1, "metric": embedding_metric}
         )
         if neighbors_request is None:
             return
@@ -149,6 +159,7 @@ class EmbedPipelineExporter:
             embed_coords,
             dataset_name=ctx.embed_nn_name,
             nbr_dir=ctx.experiment_name,
+            drnb_home=ctx.drnb_home,
         )
         if not neighbors_output_paths:
             return

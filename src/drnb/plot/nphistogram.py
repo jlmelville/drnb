@@ -6,6 +6,7 @@ import pandas as pd
 import seaborn as sns
 from matplotlib.axes import Axes
 
+from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.eval.nbrpres import NbrPreservationEval
 from drnb.types import EmbedResult
@@ -43,10 +44,14 @@ class NbrPreservationHistogram:
     ) -> Axes | None:
         """Plot a histogram of the neighbor preservation evaluation for the embedded
         data."""
-        vec = self.npe().evaluatev(data, embedding_result["coords"], ctx=ctx)[0]
+        vec = self.npe().evaluatev(
+            data, get_coords(embedding_result), ctx=ctx, normalize=self.normalize
+        )[0]
         plot = sns.histplot(x=vec, bins=self.n_neighbors + 1)
         plot.set(title=str(self))
-        plot.set_xlabel("neighbor preservation")
+        plot.set_xlabel(
+            "neighbor preservation" if self.normalize else "preserved neighbors"
+        )
         plt.show()
 
     def requires(self) -> dict:

@@ -1,0 +1,161 @@
+"""Check neighbor identities and distances across fresh searches and cache reads."""
+
+import numpy as np
+import pytest
+
+from drnb.embed.context import EmbedContext
+from drnb.embed.pipeline import EmbedPipelineExporter
+from drnb.eval.nbrpres import NbrPreservationEval
+from drnb.eval.soccur import SOccurrenceEval
+from drnb.eval.unbrpres import UndirectedNbrPreservationEval
+from drnb.io.pipeline import DatasetPipeline
+from drnb.neighbors import compute, nbrinfo
+from drnb.nnplugins import registry
+
+X = np.array([[0.0], [0.0], [2.0], [5.0]])
+
+
+def test_exact_preference_applies_only_to_usable_files(tmp_path):
+    for suffix in ("2.euclidean.exact.sklearn", "4.euclidean.approximate.hnsw"):
+        (tmp_path / f"toy.{suffix}.idx.npy").touch()
+        (tmp_path / f"toy.{suffix}.dist.npy").touch()
+
+    def lookup(**kwargs):
+        return nbrinfo.find_candidate_neighbors_info(
+            tmp_path, "toy", metric="euclidean", **kwargs
+        )
+
+    assert lookup(n_neighbors=2).method == "sklearn"
+    assert lookup(n_neighbors=3).method == "hnsw"
+    assert lookup(n_neighbors=3, exact=True) is None
+    assert lookup(method="hnsw").method == "hnsw"
+    assert lookup(method="annoy") is None
+    (tmp_path / "toy.2.euclidean.exact.sklearn.dist.npy").unlink()
+    assert lookup(n_neighbors=2).method == "hnsw"
+    assert lookup(n_neighbors=2, require_distance=False).method == "sklearn"
+
+
+def test_request_does_not_publish_an_impossible_width(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    request = compute.NeighborsRequest(
+        method="sklearn", n_neighbors=[2, 5], file_types=["npy"]
+    )
+    paths = request.create_neighbors(X, "toy")
+    assert {p.name for p in paths} == {
+        "toy.2.euclidean.exact.sklearn.idx.npy",
+        "toy.2.euclidean.exact.sklearn.dist.npy",
+    }
+    assert len(list((tmp_path / "nn").iterdir())) == 2
+
+
+def test_short_legacy_file_is_a_cache_miss(tmp_path):
+    np.save(tmp_path / "toy.5.euclidean.exact.sklearn.idx.npy", np.zeros((4, 4)))
+    assert (
+        nbrinfo.read_neighbors(
+            tmp_path, "toy", n_neighbors=5, metric="euclidean", require_distance=False
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize("distances", [True, False])
+def test_self_is_identified_by_row_even_when_distances_tie(distances):
+    nearest = compute.calculate_neighbors(
+        X, 1, method="sklearn", include_self=False, return_distance=distances
+    )
+    assert nearest.idx[0, 0] == 1
+    assert nearest.idx[1, 0] == 0
+    if distances:
+        np.testing.assert_allclose(nearest.dist[:, 0], [0, 0, 2, 3])
+    else:
+        assert nearest.dist is None
+    for k in (1, 10):
+        result = compute.calculate_neighbors(X, k, method="sklearn")
+        assert result.info.n_nbrs == result.idx.shape[1] == min(k, len(X))
+        np.testing.assert_array_equal(result.idx[:, 0], np.arange(len(X)))
+        np.testing.assert_allclose(result.dist, np.abs(X - X[result.idx, 0]))
+
+
+def test_legacy_ties_match_fresh_self_queries_without_rewriting_files(tmp_path):
+    path = tmp_path / "toy.2.euclidean.exact.sklearn.idx.npy"
+    np.save(path, [[0, 1], [0, 1], [2, 0], [3, 2]])
+    np.save(nbrinfo.idx_to_dist(path), [[0, 0], [0, 0], [0, 2], [0, 3]])
+    cached = nbrinfo.read_neighbors(tmp_path, "toy", n_neighbors=2, metric="euclidean")
+    np.testing.assert_array_equal(cached.idx[1], [1, 0])
+    np.testing.assert_allclose(cached.dist, np.abs(X - X[cached.idx, 0]))
+    np.testing.assert_array_equal(np.load(path)[1], [0, 1])
+
+
+def test_dataset_neighbors_stay_in_the_selected_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    selected = tmp_path / "selected"
+    selected.mkdir()
+    pipeline = DatasetPipeline(
+        drnb_home=str(selected),
+        neighbors_request=compute.NeighborsRequest(method="sklearn", n_neighbors=[2]),
+    )
+    pipeline.calculate_neighbors(X, "toy")
+    assert not (tmp_path / "nn").exists()
+    result = compute.get_exact_neighbors("toy", n_neighbors=2, drnb_home=selected)
+    assert result.idx.shape == (4, 2)
+
+
+@pytest.mark.parametrize("narrow_cache", [False, True])
+def test_embedding_cache_reopens_with_room_for_self(
+    tmp_path, monkeypatch, narrow_cache
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    selected = tmp_path / "selected"
+    selected.mkdir()
+    ctx = EmbedContext("toy", "demo", drnb_home=selected, experiment_name="run")
+    require = {"n_neighbors": 2, "metric": "manhattan"}
+    compute.get_exact_neighbors(
+        "toy", 3, metric="manhattan", data=X, drnb_home=selected
+    )
+    if narrow_cache:
+        compute.get_exact_neighbors(
+            ctx.embed_nn_name,
+            2,
+            metric="manhattan",
+            data=X,
+            drnb_home=selected,
+            sub_dir="run",
+        )
+    first = EmbedPipelineExporter()
+    first.cache_neighbors(require, X, ctx)
+    assert "neighbors" in first.export_dict
+    assert not (tmp_path / "run").exists()
+    cached = compute.get_exact_neighbors(
+        ctx.embed_nn_name, 3, metric="manhattan", drnb_home=selected, sub_dir="run"
+    )
+    assert cached.idx.shape == (4, 3)
+    second = EmbedPipelineExporter()
+    second.cache_neighbors(require, X, ctx)
+    assert not second.export_dict
+
+
+@pytest.mark.parametrize(
+    "evaluator", [NbrPreservationEval, UndirectedNbrPreservationEval, SOccurrenceEval]
+)
+def test_embedding_cache_uses_the_same_metric_as_uncached_evaluation(
+    tmp_path, monkeypatch, evaluator
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    monkeypatch.setenv("DRNB_NN_PLUGINS_ROOT", str(tmp_path / "absent"))
+    monkeypatch.setattr(registry, "_registry", None)
+    x = np.random.default_rng(123).normal(size=(24, 3))
+    ctx = EmbedContext("toy", "identity", drnb_home=tmp_path, experiment_name="run")
+    evaluation = evaluator(n_neighbors=3, metric="manhattan")
+    compute.get_exact_neighbors("toy", 4, metric="manhattan", data=x)
+    cold = evaluation.evaluate(x, x, ctx)[0].value
+    assert cold < 1.0
+
+    # Even identical coordinates have different rankings under these two metrics.
+    compute.get_exact_neighbors(
+        ctx.embed_nn_name, 4, metric="manhattan", data=x, sub_dir="run"
+    )
+    assert evaluation.evaluate(x, x, ctx)[0].value == pytest.approx(cold)
+    EmbedPipelineExporter().cache_neighbors(evaluation.requires(), x, ctx)
+    cached = compute.get_exact_neighbors(ctx.embed_nn_name, 4, sub_dir="run")
+    assert cached.info.metric == "euclidean"
+    assert evaluation.evaluate(x, x, ctx)[0].value == pytest.approx(cold)
