@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.13.*"
 
 [options]
@@ -35,7 +35,7 @@ dependencies = [
 requires-dist = [
     { name = "drnb-plugin-sdk-313", directory = "../../plugin-sdks/drnb-plugin-sdk-313" },
     { name = "numpy" },
-    { name = "opentsne" },
+    { name = "opentsne", specifier = ">=1.0.4" },
 ]
 
 [[package]]
