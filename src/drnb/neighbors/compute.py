@@ -459,6 +459,8 @@ def calculate_exact_neighbors(
     quiet_plugin_logs: bool = False,
 ) -> NearestNeighbors:
     """Convenience wrapper for exact neighbors."""
+    if data is None:
+        raise ValueError("Exact neighbor calculation requires data")
     return calculate_neighbors(
         data,
         n_neighbors=n_neighbors,
@@ -578,7 +580,8 @@ class NeighborsRequest(FromDict):
 
         metrics = [self.metric] if isinstance(self.metric, str) else self.metric
         # Existing callers can override the default via params["method"].
-        params = {"method": self.method} | self.params
+        params = self.params.copy()
+        params.setdefault("method", self.method)
 
         neighbors_output_paths: list[Path] = []
         for metric in metrics:

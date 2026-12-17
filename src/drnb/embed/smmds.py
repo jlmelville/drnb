@@ -35,10 +35,10 @@ def mmds_init(
             raise ValueError("Initialization array has incorrect shape")
         log.info("Using pre-supplied initialization coordinates")
         Y = init
-    elif init == "pca":
-        Y = pca_init(X)
-    elif init == "pcaw":
-        Y = pca_init(X, whiten=True)
+    elif init in ("pca", "pcaw"):
+        if X is None:
+            raise ValueError("PCA initialization requires data")
+        Y = pca_init(X, whiten=init == "pcaw")
     elif init == "rand":
         Y = umap_random_init(nobs, random_state)
     else:

@@ -33,7 +33,7 @@ def initialize_coords(
     graph: scipy.sparse.coo_matrix,
     n_components: int,
     init: Literal["random", "pca", "spectral"] | np.ndarray,
-    random_state: int | RandomState | None,
+    random_state: RandomState,
     metric: str,
     metric_kwds: dict | None,
 ) -> np.ndarray:
@@ -487,7 +487,9 @@ class CustomUmap(drnb.embed.umap.Umap):
         return fit_transform_embed(x, params, self.ctor, self.embedder_name)
 
 
-def custom_umap(ctor: Any, embedder_name: str = "CustomUmap") -> CustomUmap:
+def custom_umap(
+    ctor: Any, embedder_name: str = "CustomUmap"
+) -> Callable[..., CustomUmap]:
     """Adapts custom umap classes without having to add them to `embed.factory`.
     Pass `method=custom_umap(HTUMAP, "HT-UMAP")` instead of `method="htumap"` in
     e.g. `drnb.embed.pipeline.standard_eval`"""

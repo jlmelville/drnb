@@ -28,14 +28,14 @@ def spacemap(
     n_epochs: int = 500,
     init: np.ndarray | Literal["pca", "rand", "spectral", "gspectral"] = "spectral",
     n_samples: int = 5,
-    sample_strategy: str | None = None,
+    sample_strategy: Literal["unif", "inc", "dec"] | None = None,
     random_state: int = 42,
     learning_rate: float | None = 1.0,
     opt: str = "adam",
     optargs: dict | None = None,
     symmetrize: Literal["or", "and", "mean"] | None = "or",
     init_scale: float = 10.0,
-    dglobal: str = "auto",
+    dglobal: float | Literal["auto"] = "auto",
 ) -> np.ndarray:
     """Run the SpaceMAP embedding algorithm."""
     if optargs is None:
@@ -221,7 +221,7 @@ class Spacemap(drnb.embed.base.Embedder):
             x, params.get("metric", "euclidean"), n_neighbors + 1, ctx=ctx
         )
         params["knn_idx"] = precomputed_knn.idx[:, 1:]
-        params["knn_dist"] = precomputed_knn.dist[:, 1:]
+        params["knn_dist"] = precomputed_knn.require_distances()[:, 1:]
 
         log.info("Running SpaceMAP")
         params["X"] = x

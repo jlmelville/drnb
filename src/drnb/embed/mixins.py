@@ -52,8 +52,6 @@ class KNNMixin:
         if self.precomputed_knn is not None:
             log.info("Using directly-provided precomputed knn")
             precomputed_knn = self.precomputed_knn
-            if precomputed_knn.dist is None:
-                raise ValueError("Must provide neighbor distance in precomputed knn")
         else:
             log.info("Looking up precomputed knn")
             precomputed_knn = get_neighbors_with_ctx(
@@ -61,6 +59,6 @@ class KNNMixin:
             )
 
         params["knn_idx"] = precomputed_knn.idx[:, 1:]
-        params["knn_dist"] = precomputed_knn.dist[:, 1:]
+        params["knn_dist"] = precomputed_knn.require_distances()[:, 1:]
 
         return params

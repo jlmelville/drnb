@@ -30,6 +30,9 @@ from drnb.sampling import create_sample_plan
 from drnb.types import EmbedResult
 from drnb.yinit import standard_neighbor_init
 
+# The legacy dynamic and fixed options both leave sampled distances unchanged.
+type NonNeighborStrategy = Literal["dynamic", "fixed", "localmean", "mean", "raw"]
+
 
 @numba.njit(fastmath=True)
 def l2dist(x: np.ndarray, y: np.ndarray) -> float:
@@ -106,7 +109,7 @@ def knn_pca(
             pca_nn = nbrs.calculate_exact_neighbors(
                 data=X, metric="euclidean", n_neighbors=n_neighbors + 1
             )
-            knn_idx, knn_dist = pca_nn.idx, pca_nn.dist
+            knn_idx, knn_dist = pca_nn.idx, pca_nn.require_distances()
         else:
             log.info(
                 "Requested PCA with n_components=%d is not possible, skipping",
@@ -146,7 +149,7 @@ def symmetrize_nn(
     symmetrize: Literal["or", "and", "mean"] | None = "or",
 ) -> csr_matrix:
     """Symmetrize the nearest neighbor graph."""
-    dmat = nn_to_sparse([nbr_idx, nbr_dist], symmetrize=symmetrize)
+    dmat = nn_to_sparse((nbr_idx, nbr_dist), symmetrize=symmetrize)
     dmat.eliminate_zeros()
     return dmat.tocsr()
 
@@ -154,7 +157,7 @@ def symmetrize_nn(
 def symmetrized_random_neighbors(
     X: np.ndarray,
     n_samples: int,
-    nnbr_dist_strategy: Literal["localmean", "mean", "raw"] | None,
+    nnbr_dist_strategy: NonNeighborStrategy | None,
     symmetrize: Literal["or", "and", "mean"] | None = "or",
 ) -> csr_matrix:
     """Create a symmetrized random non-neighbors graph. If nnbr_dist_strategy is
@@ -166,7 +169,7 @@ def symmetrized_random_neighbors(
         X, n_neighbors=n_samples, distance="euclidean", random_state=42
     )
     rnbrs_idx = rnbrs.idx
-    rnbrs_dist = rnbrs.dist
+    rnbrs_dist = rnbrs.require_distances()
     if nnbr_dist_strategy is not None:
         if nnbr_dist_strategy == "localmean":
             rnbrs_dist = np.mean(rnbrs_dist, axis=1)[:, np.newaxis].repeat(
@@ -181,7 +184,7 @@ def symmetrized_random_neighbors(
 def random_neighbors_init(
     X: np.ndarray,
     n_random_neighbors: int,
-    nnbr_dist_strategy: Literal["localmean", "mean", "raw"] | None,
+    nnbr_dist_strategy: NonNeighborStrategy | None,
     symmetrize: Literal["or", "and", "mean"] | None = "or",
 ) -> csr_matrix:
     """Create a random non-neighbors graph. If nnbr_dist_strategy is "localmean", the
@@ -215,7 +218,7 @@ def lcmmds(
     pca: int | None = None,
     eps: float = 1e-10,
     n_random_neighbors: int = 0,
-    nnbr_dist_strategy: Literal["dynamic", "fixed", "localmean", "mean"] = "dynamic",
+    nnbr_dist_strategy: NonNeighborStrategy = "dynamic",
     nbr_dist_strategy: Literal["localmean", "mean", "raw"] | None = None,
     tnbr: float = 1.0,
     tnnbr: float = 1.0,
@@ -432,7 +435,7 @@ def skmmds(
     pca: int | None = None,
     eps: float = 1e-10,
     n_random_neighbors: int = 0,
-    nnbr_dist_strategy: Literal["dynamic", "fixed", "localmean", "mean"] = "dynamic",
+    nnbr_dist_strategy: NonNeighborStrategy = "dynamic",
     nbr_dist_strategy: Literal["localmean", "mean", "raw"] | None = None,
 ) -> np.ndarray:
     """Stochastic k-Metric Multidimensional Scaling"""
@@ -640,7 +643,7 @@ def sikmmds(
     pca: int | None = None,
     eps: float = 1e-10,
     n_random_neighbors: int = 0,
-    nnbr_dist_strategy: Literal["dynamic", "fixed", "localmean", "mean"] = "dynamic",
+    nnbr_dist_strategy: NonNeighborStrategy = "dynamic",
     nbr_dist_strategy: Literal["localmean", "mean", "raw"] | None = None,
 ) -> np.ndarray:
     """Stochastic Isometric k-Metric Multidimensional Scaling"""
@@ -855,15 +858,12 @@ def rsikmmds(
 
     Y = knn_init(X, knn_idx, knn_dist, init, random_state, init_scale)
 
-    axes = []
     if plot_high:
-        ncols = 1
-        if local_pca:
-            ncols = 3
-
-        _, axes = plt.subplots(nrows=1, ncols=ncols, figsize=(4 * ncols, 4))
-        if ncols == 1:
-            axes = (axes,)
+        ncols = 3 if local_pca else 1
+        _, grid = plt.subplots(
+            nrows=1, ncols=ncols, figsize=(4 * ncols, 4), squeeze=False
+        )
+        axes = grid[0]
         sns.histplot(
             knn_dist.flatten(),
             ax=axes[0],
@@ -940,7 +940,7 @@ def rsikmmds(
 
         sns.histplot(
             calculate_exact_neighbors(Y, n_neighbors=knn_dist.shape[1] + 1)
-            .dist[:, 1:]
+            .require_distances()[:, 1:]
             .flatten(),
             ax=axes[2],
         )
@@ -1386,7 +1386,7 @@ def mrsikmmds(
     samples = create_sample_plan(n_samples, n_epochs, strategy=sample_strategy)
 
     rnbrs = random_neighbors(X, n_neighbors=knn_idx.shape[1], distance="euclidean")
-    radii = np.mean(rnbrs.dist, axis=1)
+    radii = np.mean(rnbrs.require_distances(), axis=1)
     # radii = np.mean(rnbrs.dist)
 
     Y = _mrsikmmds(Y, n_epochs, optimizer, samples, rng_state, nbr_graph, radii, eps)

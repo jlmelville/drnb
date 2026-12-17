@@ -152,13 +152,16 @@ error checks. The root targets Python 3.13. Older workspaces have their own Ruff
 targets, and the SDK copies keep their existing typing imports. When changing a
 plugin's Python floor, check the per-file targets in the root `pyproject.toml`.
 
-The root ty check covers tests, integration cases, scripts, experiment storage and
-selected host interfaces. Plugin runners have separate dependencies.
+The root ty check covers tests, integration cases, scripts, experiments, embedders,
+neighbor search, host plugin interfaces, preprocessing, initialization and shared
+types. Plugin runners have separate dependencies.
 
 Run the same checks as CI from the repository root.
 
 ```bash
-uv run --locked ty check --error-on-warning src/drnb/experiment src/drnb/nnplugins src/drnb/types.py src/drnb/embed/context.py src/drnb/neighbors/nbrinfo.py scripts tests integration
+uv run --locked ty check --error-on-warning \
+  src/drnb/{embed,experiment,neighbors,nnplugins,plugins} \
+  src/drnb/{preprocess,types,yinit}.py scripts tests integration
 ```
 
 Use `uv run --locked ty check src/drnb` to investigate the rest of the package.

@@ -57,6 +57,12 @@ class NearestNeighbors:
     info: NbrInfo | None = None
     dist: np.ndarray | None = None
 
+    def require_distances(self) -> np.ndarray:
+        """Return distances for operations that cannot use indices alone."""
+        if self.dist is None:
+            raise ValueError("Neighbor distances are required")
+        return self.dist
+
 
 def idx_to_dist(idx_path: Path) -> Path:
     dist_stem = idx_path.stem[:-3] + "dist"

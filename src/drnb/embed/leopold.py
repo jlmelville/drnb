@@ -28,7 +28,7 @@ def leopold(
     n_epochs: int = 500,
     init: np.ndarray | Literal["pca", "rand", "spectral", "gspectral"] = "spectral",
     n_samples: int = 5,
-    sample_strategy: str | None = None,
+    sample_strategy: Literal["unif", "inc", "dec"] | None = None,
     random_state: int = 42,
     learning_rate: float | None = 1.0,
     opt: str = "adam",
@@ -289,7 +289,7 @@ class Leopold(drnb.embed.base.Embedder):
             x, params.get("metric", "euclidean"), n_neighbors + 1, ctx=ctx
         )
         params["knn_idx"] = precomputed_knn.idx[:, 1:]
-        params["knn_dist"] = precomputed_knn.dist[:, 1:]
+        params["knn_dist"] = precomputed_knn.require_distances()[:, 1:]
 
         log.info("Running LEOPOLD")
         params["X"] = x

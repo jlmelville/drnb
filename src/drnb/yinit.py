@@ -1,4 +1,4 @@
-from typing import Literal, cast
+from typing import Literal
 
 import numpy as np
 import scipy.sparse
@@ -88,7 +88,7 @@ def spca(data: NDArray[np.float32], stdev: float | None = None) -> NDArray[np.fl
     return coords
 
 
-def pca(data: NDArray[np.float32], whiten: bool = False) -> NDArray[np.float32]:
+def pca(data: np.ndarray, whiten: bool = False) -> np.ndarray:
     """Initialize the embedding using PCA. If `whiten` is True, the data is whitened."""
     log.info("Initializing via (unscaled) PCA")
     return sklearn.decomposition.PCA(n_components=2, whiten=whiten).fit_transform(data)
@@ -126,11 +126,9 @@ def umap_graph_spectral_init(
     combined with the kNN graph using one of the following operations: intersection,
     union, difference, or linear combination. The resulting graph is then embedded using
     a spectral layout."""
-    if x is None and knn is None:
-        raise ValueError("One of x or knn must be provided")
-    if x is None and global_neighbors is not None:
-        raise ValueError("x may not be None if global neighbors are used")
     if knn is None:
+        if x is None:
+            raise ValueError("One of x or knn must be provided")
         knn = nbrs.calculate_neighbors(
             x,
             n_neighbors=n_neighbors,
@@ -140,9 +138,7 @@ def umap_graph_spectral_init(
             method_kwds={"random_state": random_state},
         )
     if isinstance(knn, NearestNeighbors):
-        knn.dist = cast(np.ndarray, knn.dist)
-        knn = [knn.idx, knn.dist]
-    knn = cast(list[np.ndarray], knn)
+        knn = (knn.idx, knn.require_distances())
 
     knn_fss, _, _ = umap.umap_.fuzzy_simplicial_set(
         X=x,
@@ -155,7 +151,8 @@ def umap_graph_spectral_init(
     )
 
     if global_neighbors is not None:
-        x = cast(np.ndarray, x)
+        if x is None:
+            raise ValueError("x may not be None if global neighbors are used")
         if n_global_neighbors is None:
             n_global_neighbors = logn_neighbors(x.shape[0])
 
@@ -225,7 +222,11 @@ def umap_graph_spectral_init(
 
 def binary_graph_spectral_init(
     x: np.ndarray | None = None,
-    knn: list[np.ndarray] | tuple[np.ndarray, ...] | NearestNeighbors | None = None,
+    knn: np.ndarray
+    | list[np.ndarray]
+    | tuple[np.ndarray, ...]
+    | NearestNeighbors
+    | None = None,
     metric: str = "euclidean",
     n_neighbors: int = 15,
     global_neighbors: Literal["random", "mid"] | None = None,
@@ -241,12 +242,10 @@ def binary_graph_spectral_init(
     edges. The global graph is constructed using either random or mid-nearest neighbors.
     The global graph is then combined with the kNN graph using a linear combination.
     The resulting graph is then embedded using a spectral layout."""
-    if x is None and knn is None:
-        raise ValueError("One of x or knn must be provided")
-    if x is None and global_neighbors is not None:
-        raise ValueError("x may not be None if global neighbors are used")
     if knn is None:
-        nbr_data = nbrs.calculate_neighbors(
+        if x is None:
+            raise ValueError("One of x or knn must be provided")
+        knn = nbrs.calculate_neighbors(
             x,
             n_neighbors=n_neighbors,
             metric=metric,
@@ -254,11 +253,11 @@ def binary_graph_spectral_init(
             return_distance=True,
             method_kwds={"random_state": random_state},
         )
-        knn = [nbr_data.idx, nbr_data.dist]
     knn_graph = umap_graph_binary(knn)
 
     if global_neighbors is not None:
-        x = cast(np.ndarray, x)
+        if x is None:
+            raise ValueError("x may not be None if global neighbors are used")
         if n_global_neighbors is None:
             n_global_neighbors = logn_neighbors(x.shape[0])
 
@@ -379,8 +378,12 @@ def standard_neighbor_init(
     init: Literal["pca", "rand", "spectral", "gspectral"] | np.ndarray,
     nobs: int,
     random_state: int = 42,
-    knn_idx: list[np.ndarray] | tuple[np.ndarray, ...] | NearestNeighbors | None = None,
-    X: NDArray[np.float32] | None = None,
+    knn_idx: np.ndarray
+    | list[np.ndarray]
+    | tuple[np.ndarray, ...]
+    | NearestNeighbors
+    | None = None,
+    X: np.ndarray | None = None,
     init_scale: float | None = None,
 ):
     """Initialize the embedding using a standard method based on the `init` parameter.

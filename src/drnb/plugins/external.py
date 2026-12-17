@@ -254,6 +254,9 @@ class ExternalEmbedder(Embedder):
         request: PluginRequest,
         req_path: Path,
     ) -> dict[str, Any]:
+        response_path = request.output.response_path
+        if response_path is None:
+            raise ValueError("Plugin request has no response path")
         cmd = list(spec.runner or _default_runner(spec))
         cmd += ["--method", self.method, "--request", str(req_path)]
 
@@ -264,7 +267,7 @@ class ExternalEmbedder(Embedder):
             cmd, cwd=spec.plugin_dir, env=env, workspace=workspace, method=self.method
         )
 
-        return _load_response(request.output.response_path)
+        return _load_response(response_path)
 
     def decode_plugin_result(
         self,
