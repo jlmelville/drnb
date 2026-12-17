@@ -38,8 +38,8 @@ def get_drnb_home() -> Path:
 
 def data_relative_path(path: Path) -> Path:
     """Return the relative path of a file or directory within the data repository."""
-    drnb_home = get_drnb_home()
-    if not DEBUG and path.is_relative_to(drnb_home):
+    drnb_home = get_drnb_home_maybe()
+    if drnb_home is not None and not DEBUG and path.is_relative_to(drnb_home):
         return path.relative_to(drnb_home)
     return path
 
@@ -68,9 +68,9 @@ def get_path(
             )
         if not drnb_home.is_dir():
             raise ValueError(f"Data root is not a directory: {str(drnb_home)}")
-    data_path = drnb_home
+    data_path = Path(drnb_home)
     if sub_dir is not None:
-        data_path = drnb_home / sub_dir
+        data_path = data_path / sub_dir
     if not data_path.exists():
         if create_sub_dir:
             if verbose:

@@ -1,14 +1,17 @@
+from collections.abc import Callable
 from dataclasses import fields as dataclass_fields
-from typing import Callable
 
 import drnb.embed.base
 from drnb.plugins.external import ExternalEmbedder
 from drnb.plugins.registry import get_registry
 from drnb.types import ActionConfig, EmbedConfig
 
+type EmbedderFactory = Callable[..., drnb.embed.base.Embedder]
+
 
 def create_single_embedder(
-    embed_config: EmbedConfig | ActionConfig | Callable, embed_kwds: dict | None = None
+    embed_config: EmbedConfig | ActionConfig | EmbedderFactory,
+    embed_kwds: dict | None = None,
 ) -> drnb.embed.base.Embedder:
     """Create a single embedder from an EmbedConfig, action configuration, or callable.
 
@@ -33,6 +36,8 @@ def create_single_embedder(
         if len(embed_config) != 2:
             raise ValueError("Unexpected format for method")
         final_kwds = embed_config[1].copy()
+        if isinstance(final_kwds.get("params"), dict):
+            final_kwds["params"] = final_kwds["params"].copy()
         if embed_kwds is not None:
             # Merge embed_kwds
             if "params" in embed_kwds:
@@ -40,16 +45,14 @@ def create_single_embedder(
             final_kwds.update({k: v for k, v in embed_kwds.items() if k != "params"})
         method_name = embed_config[0]
     # Handle callable
-    elif callable(embed_config):
-        if embed_kwds is None:
-            embed_kwds = {"params": {}}
+    elif not isinstance(embed_config, str):
+        embed_kwds = dict(embed_kwds or {})
         if "params" not in embed_kwds or embed_kwds["params"] is None:
             embed_kwds["params"] = {}
         return embed_config(**embed_kwds)
     # Handle string
     else:
-        if embed_kwds is None:
-            embed_kwds = {"params": {}}
+        embed_kwds = dict(embed_kwds or {})
         if "params" not in embed_kwds or embed_kwds["params"] is None:
             embed_kwds["params"] = {}
         final_kwds = embed_kwds
@@ -61,7 +64,8 @@ def create_single_embedder(
 
 
 def create_embedder(
-    method: EmbedConfig | ActionConfig | list | Callable, embed_kwds: dict | None = None
+    method: EmbedConfig | ActionConfig | list | EmbedderFactory,
+    embed_kwds: dict | None = None,
 ) -> drnb.embed.base.Embedder | list[drnb.embed.base.Embedder]:
     """Create an embedder from an EmbedConfig, action configuration, a list of configurations,
     or a callable embedder factory/constructor.
@@ -76,12 +80,12 @@ def create_embedder(
 
 
 # pylint: disable=import-outside-toplevel,too-many-statements
-def _str_to_ctor(method: str | Callable) -> drnb.embed.base.Embedder:
+def _str_to_ctor(method: str | EmbedderFactory) -> EmbedderFactory:
     """In most cases, `method` is a string that is intended to be a registered
     embedder name handled by this factory module, but due to undisiplined behavior by
     the author, it can be a function that returns a factory function. See for example
     `drnb.embed.umap.custom.custom_umap`."""
-    if callable(method):
+    if not isinstance(method, str):
         return method
 
     method = method.lower()
@@ -169,6 +173,7 @@ def _normalize_external_kwds(embed_kwds: dict | None, allowed: set[str]) -> dict
         embed_kwds["params"] = params
     if not isinstance(params, dict):
         raise ValueError("External embedder params must be a dict")
+    params = embed_kwds["params"] = params.copy()
     for key in list(embed_kwds.keys()):
         if key == "params":
             continue

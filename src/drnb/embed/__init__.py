@@ -61,16 +61,11 @@ def _normalize_to_embed_config(
         if len(method) != 2:
             raise ValueError("Unexpected format for method")
         name, config_dict = method
-        # Extract params from config_dict if present
-        config_params = config_dict.pop("params", None) or {}
-        # Merge with params argument (params argument takes precedence)
-        if params is not None:
-            merged_params = config_params | params
-        else:
-            merged_params = config_params
-        # Remaining items in config_dict are wrapper_kwds
+        # A tuple can be reused, e.g. when merging experiments.
+        wrapper_kwds = config_dict.copy()
+        config_params = wrapper_kwds.pop("params", None) or {}
         return EmbedConfig(
-            name=name, params=merged_params, wrapper_kwds=config_dict.copy()
+            name=name, params=config_params | (params or {}), wrapper_kwds=wrapper_kwds
         )
 
     # String input

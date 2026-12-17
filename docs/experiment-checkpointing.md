@@ -9,6 +9,15 @@ All files live under `DRNB_HOME/experiments/<name>/`:
 - `results/<method>/<dataset>/result.json` – shard metadata listing stored fields and how to load them.
 - `results/<method>/<dataset>/*.npz` – arrays (e.g., `coords.npz`) stored alongside `result.json`.
 
+If you copy or rename an experiment directory, open it with its new name.
+For example, `archive = read_experiment("archive")` loads results from
+`experiments/archive/` even if the copied manifest still names the original run.
+Calling `archive.clear_storage()` deletes only the archive.
+
+Once an experiment writes or loads a manifest, it keeps the absolute path to
+its home. Changing `DRNB_HOME` or the working directory later leaves that
+experiment's checkpoints and cleanup in the same location.
+
 ## Manifest (v2)
 
 `manifest.json` contains:
@@ -42,10 +51,33 @@ Each shard directory holds:
 - `status()` reports a DataFrame; partial evals render as `evals_partial(x/y)`.
 - `run_info` is rewritten to `manifest.json` after each dataset; shards are written immediately when produced.
 
+## Comparing metrics
+
+Keep both distance metrics in one experiment. For example, with input neighbors
+available for both distances, add the following before running the experiment.
+
+```python
+exp.add_evaluations(
+    [
+        ("nnp", {"n_neighbors": [15], "metric": "euclidean"}),
+        ("nnp", {"n_neighbors": [15], "metric": "cosine"}),
+    ]
+)
+exp.run()
+scores = exp.to_df()
+```
+
+Checkpoints and resume checks use the full evaluation labels. The table uses
+short headings such as `nnp-15` when they identify a single score. Here the
+headings are `nnp-15-noself-euclidean` and `nnp-15-noself-cosine`. To select
+one, use `exp.to_df(metrics=["nnp-15-noself-cosine"])`. Duplicate full labels
+within a task are an error.
+
 ## Merge Behavior
 
 - `merge_experiments(exp1, exp2, name, overwrite=False)`:
   - Copies shards into the destination experiment directory (overwriting shard paths when `overwrite=True`).
+  - For the same method and dataset, combines distinct scores only when the coordinates match exactly. Use distinct method names to compare different embeddings. The second experiment retains precedence for a repeated full label.
   - Recomputes status/eval counts against the merged evaluation set; partial evals stay partial until rerun.
   - Errors if the destination experiment directory already exists and `overwrite` is `False`.
   - Raises a `ValueError` when the same method name exists in both sources with different configurations; rename the method or align configs before merging.

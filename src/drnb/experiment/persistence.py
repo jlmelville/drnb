@@ -25,7 +25,9 @@ def experiment_dir(
     name: str, drnb_home: Path | str | None, *, create: bool = True
 ) -> Path:
     base = get_path(drnb_home, sub_dir="experiments", create_sub_dir=create)
-    exp_dir = base / name
+    exp_dir = base / safe_component(name)
+    if exp_dir.is_symlink():
+        raise ValueError(f"Experiment directory cannot be a symlink: {exp_dir}")
     if create:
         exp_dir.mkdir(parents=True, exist_ok=True)
     return exp_dir
@@ -42,10 +44,9 @@ def experiment_storage_state(
 ) -> tuple[Path | None, Path | None]:
     """Return existing experiment dir and manifest if present without creating them."""
     try:
-        base = get_path(drnb_home, sub_dir="experiments", create_sub_dir=False)
+        exp_dir = experiment_dir(name, drnb_home, create=False)
     except (FileNotFoundError, ValueError):
         return None, None
-    exp_dir = base / name
     if not exp_dir.exists():
         return None, None
     manifest = exp_dir / MANIFEST_JSON
@@ -63,9 +64,13 @@ def shard_dir(
 ) -> Path:
     exp_dir = experiment_dir(exp_name, drnb_home, create=create)
     shard_rel = run_record.get("shard") if run_record else None
-    if shard_rel:
-        return exp_dir / shard_rel
-    return exp_dir / "results" / safe_component(method_name) / safe_component(dataset)
+    expected = Path("results") / safe_component(method_name) / safe_component(dataset)
+    if shard_rel and Path(shard_rel) != expected:
+        raise ValueError(f"Unexpected shard path {shard_rel!r}, expected {expected}")
+    path = exp_dir / expected
+    if path.resolve() != exp_dir.resolve() / expected:
+        raise ValueError(f"Shard path follows a symlink: {path}")
+    return path
 
 
 class LazyResult:

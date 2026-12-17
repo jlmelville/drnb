@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -115,7 +115,7 @@ def read_palette(
 class DatasetReader:
     """Class to read datasets from the data repository."""
 
-    drnb_home: Path = get_drnb_home()
+    drnb_home: Path = field(default_factory=get_drnb_home)
     sub_dir: str = "data"
     data_suffix: str = "data"
     target_suffix: str = "target"

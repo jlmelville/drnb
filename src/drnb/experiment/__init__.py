@@ -42,6 +42,7 @@ from drnb.experiment.report import (
     to_df as to_df_report,
 )
 from drnb.experiment.runner import result_progress, run_missing_evaluations
+from drnb.io import get_path
 from drnb.log import log
 from drnb.util import dts_to_str
 
@@ -153,6 +154,7 @@ class Experiment:
 
         self.name = ensure_experiment_name(self.name)
         self._ensure_unique()
+        expected_labels = expected_eval_labels(self.evaluations)
         exp_existing, manifest_existing = experiment_storage_state(
             self.name, self.drnb_home
         )
@@ -168,11 +170,13 @@ class Experiment:
                 exp_dir,
             )
         log.info("Experiment %s writing to %s", self.name, exp_dir)
-        expected_labels = expected_eval_labels(self.evaluations)
         run_info_updates: dict[str, dict[str, dict[str, Any]]] = {}
         for method, method_name in self.methods:
             pipeline = pl.create_pipeline(
                 method=method,
+                data_config={"drnb_home": Path(self.drnb_home)}
+                if self.drnb_home is not None
+                else None,
                 eval_metrics=self.evaluations,
                 plot=False,
                 verbose=self.verbose,
@@ -299,6 +303,8 @@ class Experiment:
                 if method_name not in self.run_info:
                     self.run_info[method_name] = {}
                 self.run_info[method_name].update(datasets)
+        # Keep subsequent writes and cleanup in the same home, even after a chdir.
+        self.drnb_home = get_path(self.drnb_home).absolute()
         exp_dir = experiment_dir(self.name, self.drnb_home, create=True)
         manifest = {
             "format_version": EXPERIMENT_FORMAT_VERSION,
@@ -338,39 +344,35 @@ class Experiment:
 
     def reset(self):
         """Delete all shards and metadata for this experiment (destructive)."""
-        try:
-            exp_dir = experiment_dir(self.name, self.drnb_home, create=False)
-        except FileNotFoundError:
-            exp_dir = None
-        if exp_dir and exp_dir.exists():
-            shutil.rmtree(exp_dir)
-        self.results.clear()
-        self.run_info.clear()
+        self.clear_storage()
         self.datasets = []
         self.methods = []
         self.evaluations = []
 
     def clear_storage(self):
         """Delete on-disk data for this experiment but keep the in-memory setup."""
-        try:
-            exp_dir = experiment_dir(self.name, self.drnb_home, create=False)
-        except FileNotFoundError:
-            exp_dir = None
-        if exp_dir and exp_dir.exists():
-            log.warning("Deleting experiment storage at %s", exp_dir)
-            shutil.rmtree(exp_dir)
+        # An unnamed experiment has no directory of its own yet.
+        if self.name:
+            try:
+                exp_dir = experiment_dir(self.name, self.drnb_home, create=False)
+            except FileNotFoundError:
+                exp_dir = None
+            if exp_dir and exp_dir.exists():
+                log.warning("Deleting experiment storage at %s", exp_dir)
+                shutil.rmtree(exp_dir)
         self.results.clear()
         self.run_info.clear()
 
     def save(self, name: str | None = None):
-        """Save the experiment to the repository. If `name` is provided, the experiment will be renamed."""
-        if name is not None:
-            self.name = name
-            log.info("Renaming experiment to %s", self.name)
-        self.name = ensure_experiment_name(self.name)
+        """Save this experiment. A new name makes an independent copy on disk."""
+        target = ensure_experiment_name(self.name if name is None else name)
         self._ensure_unique()
-        experiment_dir(self.name, self.drnb_home, create=True)
+        expected_labels = expected_eval_labels(self.evaluations)
+        if target != self.name and experiment_storage_state(target, self.drnb_home)[0]:
+            raise ValueError(f"Destination experiment already exists: {target}")
+        experiment_dir(target, self.drnb_home, create=True)
         run_info_updates: dict[str, dict[str, dict[str, Any]]] = {}
+        copies: list[tuple[LazyResult, Path]] = []
         for method, method_name in self.methods:
             method_results = self.results.get(method_name, {})
             signature = param_signature(method, self.evaluations)
@@ -378,10 +380,17 @@ class Experiment:
                 run_record = self.run_info.get(method_name, {}).get(dataset)
                 if isinstance(result, LazyResult):
                     if run_record is not None:
+                        # Keep the original run signature and avoid loading large arrays.
+                        dest = shard_dir(
+                            target, self.drnb_home, method_name, dataset, run_record
+                        )
+                        if dest != result.shard_dir:
+                            shutil.copytree(result.shard_dir, dest)
+                            copies.append((result, dest))
                         continue
                     result = result.materialize()
                 shard_path = write_result_shard(
-                    self.name,
+                    target,
                     self.drnb_home,
                     method_name,
                     dataset,
@@ -389,7 +398,7 @@ class Experiment:
                     run_record,
                 )
                 status_update, completed_update, expected_update, _ = result_progress(
-                    result, expected_eval_labels(self.evaluations)
+                    result, expected_labels
                 )
                 self._update_run_info(
                     method_name,
@@ -404,7 +413,10 @@ class Experiment:
                         result.get("version_info") if isinstance(result, dict) else None
                     ),
                 )
+        self.name = target
         self._write_manifest(run_info_updates)
+        for result, dest in copies:
+            result.shard_dir = dest
 
     def status(self):
         return status_report(self)
@@ -546,8 +558,9 @@ class Experiment:
         version = manifest.get("format_version")
         if version != EXPERIMENT_FORMAT_VERSION:
             raise ValueError(f"Unsupported experiment format version {version}")
-        exp.name = manifest.get("name") or manifest_path.parent.name
-        exp.drnb_home = manifest_path.parent.parent.parent
+        # A copied or renamed directory can still have the original name in its manifest.
+        exp.name = manifest_path.parent.name
+        exp.drnb_home = manifest_path.absolute().parents[2]
         exp.datasets = manifest.get("datasets", [])
         exp.evaluations = manifest.get("evaluations", [])
         # convert e.g. ["nnp", dict(n_neighbors=[15, 50, 150])] to a tuple

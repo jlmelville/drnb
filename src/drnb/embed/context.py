@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -31,7 +31,7 @@ class EmbedContext:
     dataset_name: str
     embed_method_name: str
     embed_method_variant: str = ""
-    drnb_home: Path | None = nbio.get_drnb_home_maybe()
+    drnb_home: Path | None = field(default_factory=nbio.get_drnb_home_maybe)
     data_sub_dir: str = "data"
     nn_sub_dir: str = "nn"
     triplet_sub_dir: str = "triplets"

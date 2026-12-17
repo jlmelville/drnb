@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from dataclasses import asdict, is_dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,7 +36,10 @@ def short_col(colname: str, sep: str = "-") -> str:
 
 
 def safe_component(name: str) -> str:
-    return name.replace(os.sep, "_")
+    """Require a single directory name so two tasks cannot share a storage path."""
+    if not name or name in (".", "..") or Path(name).name != name:
+        raise ValueError(f"Expected a single directory name, got {name!r}")
+    return name
 
 
 def json_safe(value: Any) -> Any:
@@ -150,10 +152,10 @@ def labels_for_evaluator(evaluator: Any) -> list[str]:
         if not isinstance(neighbors, (list, tuple)):
             neighbors = [neighbors]
         try:
-            return [short_col(to_str(n)) for n in neighbors]
+            return [to_str(n) for n in neighbors]
         except TypeError:
             pass
-    return [short_col(str(evaluator))]
+    return [str(evaluator)]
 
 
 def expected_eval_labels(evaluations: list[Any]) -> list[str]:
@@ -165,20 +167,31 @@ def expected_eval_labels_from_evaluators(evaluators: list[Any]) -> list[str]:
     labels: list[str] = []
     for evaluator in evaluators:
         labels.extend(labels_for_evaluator(evaluator))
+    _check_unique_labels(labels)
     return labels
+
+
+def _check_unique_labels(labels: list[str]) -> None:
+    seen = set()
+    for label in labels:
+        if label in seen:
+            raise ValueError(f"Duplicate evaluation label {label!r}")
+        seen.add(label)
+
+
+def results_by_label(evaluations: list) -> dict[str, Any]:
+    """Index scores by the full labels stored in the result shard."""
+    labels = [ev.label for ev in evaluations]
+    _check_unique_labels(labels)
+    return dict(zip(labels, evaluations, strict=True))
 
 
 def merge_eval_results_by_label(
     existing: list, new: list, expected_labels: list[str]
 ) -> list:
-    label_map: dict[str, Any] = {}
-    for ev in existing or []:
-        label_map[short_col(ev.label)] = ev
-    for ev in new or []:
-        label_map[short_col(ev.label)] = ev
+    label_map = results_by_label(existing or []) | results_by_label(new or [])
     merged: list[Any] = []
-    expected_set = [short_col(lbl) for lbl in expected_labels]
-    for lbl in expected_set:
+    for lbl in expected_labels:
         if lbl in label_map:
             merged.append(label_map.pop(lbl))
     merged.extend(label_map.values())
@@ -212,4 +225,4 @@ def normalize_evaluations(evaluations: Any | list[Any]) -> list[Any]:
 def eval_label_set(res: dict | None) -> set[str]:
     if not res or "evaluations" not in res:
         return set()
-    return {short_col(ev.label) for ev in res["evaluations"]}
+    return set(results_by_label(res["evaluations"]))
