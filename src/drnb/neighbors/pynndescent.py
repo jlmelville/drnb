@@ -86,6 +86,8 @@ def pynndescent_exact_neighbors(
     neighbors."""
     if metric == "euclidean":
         dist_fun = distance_function("squared_euclidean")
+    elif metric in PYNNDESCENT_METRICS:
+        dist_fun = PYNNDESCENT_METRICS[metric]
     else:
         dist_fun = distance_function(metric)
     nbrs = _brute_force_knn(data, n_neighbors, dist_fun)

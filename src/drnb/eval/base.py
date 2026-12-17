@@ -29,7 +29,7 @@ class EmbeddingEval(abc.ABC):
     """Base class for embedding evaluators. Subclasses must implement the evaluate
     method and may optionally implement the requires method.
 
-    The evaluate method should return an EvalResult object."""
+    The evaluate method returns one EvalResult or a list of results."""
 
     def requires(self) -> dict:
         """Return a dictionary of requirements for this evaluator. Used when exporting
@@ -38,8 +38,8 @@ class EmbeddingEval(abc.ABC):
 
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
-    ) -> EvalResult:
-        """Evaluate the embedding. Return an EvalResult object."""
+    ) -> EvalResult | list[EvalResult]:
+        """Return one or more results for the embedding."""
         raise NotImplementedError
 
 

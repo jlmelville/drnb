@@ -1,7 +1,8 @@
 import os
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Self
 
 _NN_PLUGINS_ROOT_ENV = "DRNB_NN_PLUGINS_ROOT"
 _DEFAULT_NN_PLUGINS_ROOT = "nn-plugins"
@@ -21,6 +22,16 @@ class NNPluginSpec:
     method: str
     plugin_dir: Path
     runner: list[str] | None = None
+
+    def for_automatic_search(self) -> Self | None:
+        """Use an existing runner without provisioning an optional environment."""
+        if self.runner:
+            return self
+        executable = "Scripts/python.exe" if os.name == "nt" else "bin/python"
+        python = self.plugin_dir / ".venv" / executable
+        if not python.is_file():
+            return None
+        return replace(self, runner=[str(python), "drnb-nn-plugin-run.py"])
 
 
 class NNRegistry:

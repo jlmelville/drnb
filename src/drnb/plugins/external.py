@@ -29,6 +29,7 @@ from drnb.embed.context import EmbedContext
 from drnb.embed.version import UNKNOWN_VALUE
 from drnb.log import log
 from drnb.neighbors.store import find_candidate_neighbors_info
+from drnb.plugins._env import plugin_environment
 from drnb.plugins.protocol import (
     context_to_payload,
 )
@@ -258,7 +259,7 @@ class ExternalEmbedder(Embedder):
 
         log.info(f"{workspace.prefix} launching: {' '.join(cmd)}")
 
-        env = _build_subprocess_env()
+        env = plugin_environment()
         _run_plugin_process(
             cmd, cwd=spec.plugin_dir, env=env, workspace=workspace, method=self.method
         )
@@ -295,20 +296,6 @@ class ExternalEmbedder(Embedder):
         if version_info is not None:
             result["version_info"] = version_info
         return result
-
-
-def _build_subprocess_env() -> dict[str, str]:
-    """Prepare environment for plugin subprocesses."""
-    env = {
-        **os.environ,
-        "PYTHONUNBUFFERED": "1",
-        "DRNB_LOG_PLAIN": "1",
-    }
-    # Avoid leaking host virtualenv into plugin runs.
-    env.pop("VIRTUAL_ENV", None)
-    # Avoid matplotlib inline backend issues (e.g., pymde in notebooks).
-    env.pop("MPLBACKEND", None)
-    return env
 
 
 def _run_plugin_process(

@@ -25,6 +25,7 @@ from drnb_nn_plugin_sdk import (
 from drnb.log import log
 from drnb.neighbors.nbrinfo import NbrInfo, NearestNeighbors
 from drnb.nnplugins.registry import NNPluginSpec
+from drnb.plugins._env import plugin_environment
 from drnb.util import FromDict
 
 
@@ -195,7 +196,7 @@ def _launch_plugin(
     cmd += ["--method", workspace.method, "--request", str(req_path)]
     if not quiet_plugin_logs:
         log.info("%s launching: %s", workspace.prefix, " ".join(cmd))
-    env = _build_subprocess_env()
+    env = plugin_environment()
     _run_plugin_process(
         cmd,
         cwd=spec.plugin_dir,
@@ -243,17 +244,6 @@ def _decode_result(
     )
 
 
-def _build_subprocess_env() -> dict[str, str]:
-    env = {
-        **os.environ,
-        "PYTHONUNBUFFERED": "1",
-        "DRNB_LOG_PLAIN": "1",
-    }
-    env.pop("VIRTUAL_ENV", None)
-    env.pop("MPLBACKEND", None)
-    return env
-
-
 def _run_plugin_process(
     cmd: list[str],
     *,
@@ -263,14 +253,17 @@ def _run_plugin_process(
     stderr_level: int = logging.WARNING,
     quiet_plugin_logs: bool = False,
 ) -> None:
-    proc = subprocess.Popen(  # noqa: S603
-        cmd,
-        cwd=cwd,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        env=env,
-    )
+    try:
+        proc = subprocess.Popen(  # noqa: S603
+            cmd,
+            cwd=cwd,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+        )
+    except OSError as exc:
+        workspace.fail(f"Cannot launch {cmd[0]}: {exc}")
     assert proc.stdout and proc.stderr
     stdout_logger = (
         log.getChild(f"nn_plugin.{workspace.method}.stdout")
@@ -355,7 +348,15 @@ def _default_runner(spec: NNPluginSpec) -> list[str]:
     uv_var = os.environ.get("UV", "uv")
     uv_path = shutil.which(uv_var)
     if uv_path:
-        return [uv_path, "run", "--color", "never", "--quiet", "drnb-nn-plugin-run.py"]
+        return [
+            uv_path,
+            "run",
+            "--locked",
+            "--color",
+            "never",
+            "--quiet",
+            "drnb-nn-plugin-run.py",
+        ]
     raise NNPluginWorkspaceError(
         f"[nn-plugin:{spec.method}] uv executable '{uv_var}' not found in PATH; set UV to override"
     )

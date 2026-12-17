@@ -10,8 +10,8 @@ from drnb.plot.scale import ColorScale
 
 @dataclass
 class ColorByNbrPres:
-    """Color by the neighbor preservation of each point. The neighbor preservation is
-    the fraction of a point's neighbors that are also neighbors in the embedded space.
+    """Color each point by the fraction or count of its neighbors preserved
+    in the embedding.
 
     Attributes:
         n_neighbors: The number of neighbors to consider (default 15).
@@ -40,7 +40,7 @@ class ColorByNbrPres:
         coords: np.ndarray,
         ctx: EmbedContext | None = None,
     ) -> np.ndarray:
-        return self.npe().evaluatev(data, coords, ctx=ctx)[0]
+        return self.npe().evaluatev(data, coords, ctx=ctx, normalize=self.normalize)[0]
 
     def __str__(self):
         return str(self.npe()) + f"{' norm' if self.normalize else ''}"
