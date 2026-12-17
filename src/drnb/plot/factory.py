@@ -25,14 +25,11 @@ def create_plotters(
 
     plotter_cls_factory: Callable[[], type] = _load_seaborn_plotter
 
-    if plot_kwargs is None:
-        plot_kwargs = {}
     if isinstance(plot, dict):
         plot_kwargs = plot
         plot = True
-    if "backend" in plot_kwargs:
-        backend = plot_kwargs["backend"]
-        del plot_kwargs["backend"]
+    plot_kwargs = dict(plot_kwargs or {})
+    backend = plot_kwargs.pop("backend", backend)
 
     if isinstance(plot, str):
         backend = plot
@@ -51,22 +48,16 @@ def create_plotters(
     plotters = []
     plotter_cls = plotter_cls_factory()
 
-    color_by = []
-    if "color_by" in plot_kwargs:
-        color_by = plot_kwargs["color_by"]
-        if not isinstance(color_by, (list, tuple)):
-            color_by = [color_by]
-        del plot_kwargs["color_by"]
+    color_by = plot_kwargs.pop("color_by", [])
+    if not isinstance(color_by, (list, tuple)):
+        color_by = [color_by]
 
     if color_by:
         from drnb.plot.colorby import create_color_by
 
         color_by = [create_color_by(cby) for cby in color_by]
 
-    extras = []
-    if "extras" in plot_kwargs:
-        extras = plot_kwargs["extras"]
-        del plot_kwargs["extras"]
+    extras = plot_kwargs.pop("extras", [])
     plotters.append(plotter_cls.new(**plot_kwargs))
     for cby in color_by:
         pkwargs1 = dict(plot_kwargs)

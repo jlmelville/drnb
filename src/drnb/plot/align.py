@@ -22,13 +22,10 @@ def kabsch(fixed: np.ndarray, moving: np.ndarray) -> np.ndarray:
     H = np.dot(moving_centered.T, fixed_centered)
     U, _, Vt = np.linalg.svd(H)
 
-    # Compute the optimal rotation matrix
-    d = np.sign(np.linalg.det(np.dot(Vt.T, U.T)))
-    Vt[-1, :] *= d
-    U[:, -1] *= d
-    rotation = np.dot(Vt.T, U.T)
-
-    return rotation
+    # Points are row vectors. Correct a reflection on just one singular vector.
+    if np.linalg.det(U @ Vt) < 0:
+        U[:, -1] *= -1
+    return U @ Vt
 
 
 def rmsd(fixed: np.ndarray, transformed: np.ndarray) -> float:

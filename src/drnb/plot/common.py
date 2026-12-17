@@ -3,7 +3,6 @@ from typing import Literal
 import numpy as np
 from matplotlib.axes import Axes
 
-from drnb.embed import get_coords, set_coords
 from drnb.plot.align import kabsch_best_align
 from drnb.plot.plotly import plotly_result_plot
 from drnb.plot.seaborn import sns_result_plot
@@ -30,18 +29,12 @@ def result_plot(
         The matplotlib axes if using sns plot type, None for plotly.
     """
     if fixed is not None:
-        coords = get_coords(embed_result)
-        align_coords = kabsch_best_align(fixed, coords)
-        embed_result = set_coords(embed_result, align_coords)
+        aligned = kabsch_best_align(fixed, embed_result["coords"])
+        embed_result = {**embed_result, "coords": aligned}
 
     if plot_type == "sns":
-        sns_result_plot(embed_result, ax=ax, **kwargs)
-    elif plot_type == "plotly":
+        return sns_result_plot(embed_result, ax=ax, **kwargs)
+    if plot_type == "plotly":
         plotly_result_plot(embed_result, **kwargs)
-    else:
-        raise ValueError(f"Unknown plot_type {plot_type}")
-
-    if fixed is not None:
-        embed_result = set_coords(embed_result, coords)
-
-    return ax if plot_type == "sns" else None
+        return None
+    raise ValueError(f"Unknown plot_type {plot_type}")

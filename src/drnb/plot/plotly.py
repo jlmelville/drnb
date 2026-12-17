@@ -18,7 +18,6 @@ from drnb.embed.context import (
 )
 from drnb.io.dataset import read_palette
 from drnb.log import log
-from drnb.neighbors.nbrinfo import NearestNeighbors
 from drnb.plot.color_helpers import (
     FixedVectorColorBy,
     get_ctx_from_embed_result,
@@ -108,7 +107,7 @@ def plotly_embed_plot(
         color_col_name = str(color_col.name)
 
     if isinstance(color_col, pd.Series):
-        if pd.api.types.is_categorical_dtype(color_col):
+        if isinstance(color_col.dtype, pd.CategoricalDtype):
             # Use the categories in the order they appear in the data, but remove
             # categories that are not present in the data
             color_col = color_col.cat.remove_unused_categories()
@@ -116,12 +115,8 @@ def plotly_embed_plot(
         color_col = color_col.values
 
     color_array = np.asarray(color_col)
-    try:
-        color_is_categorical = pd.api.types.is_categorical_dtype(color_col)
-    except TypeError:
-        color_is_categorical = False
-    color_is_numeric = np.issubdtype(color_array.dtype, np.number) and not (
-        color_is_categorical
+    color_is_numeric = np.issubdtype(color_array.dtype, np.number) and not isinstance(
+        color_col, pd.Categorical
     )
 
     if color_is_numeric:
@@ -143,10 +138,6 @@ def plotly_embed_plot(
 
     if pc_axes:
         coords = sklearn.decomposition.PCA(n_components=2).fit_transform(coords)
-    if flipx:
-        coords[:, 0] *= -1
-    if flipy:
-        coords[:, 1] *= -1
 
     if figsize is None:
         figsize = (6.5, 5)
@@ -157,12 +148,8 @@ def plotly_embed_plot(
         scatter_kwargs["labels"] = {"color": color_col_name}
 
     # use any category ordering rather than data ordering for the legend/colors
-    if color_is_categorical:
-        if isinstance(color_col, pd.Categorical):
-            cats = color_col.categories
-        else:
-            cats = color_col.cat.categories
-        scatter_kwargs["category_orders"] = {"color": cats.tolist()}
+    if isinstance(color_col, pd.Categorical):
+        scatter_kwargs["category_orders"] = {"color": color_col.categories.tolist()}
 
     if title is None:
         title = ""
@@ -174,8 +161,8 @@ def plotly_embed_plot(
     # so we must bind everything into a dataframe
     df = pd.DataFrame(
         {
-            "x": coords[:, 0],
-            "y": coords[:, 1],
+            "x": -coords[:, 0] if flipx else coords[:, 0],
+            "y": -coords[:, 1] if flipy else coords[:, 1],
             "color": color_col,
             "idx": pd.Series(list(range(coords.shape[0])), name="idx"),
         }
@@ -492,7 +479,7 @@ class PlotlyPlotter:
 # for each point. Then a dict is built mapping from that original index to a tuple of
 # the trace index and then index within that trace of the point. This allows to find
 # the location of a point based on its original index into the plot data location
-def clickable_neighbors(plot: go.Figure, nn: NearestNeighbors) -> go.FigureWidget:
+def clickable_neighbors(plot: go.Figure, nn: np.ndarray) -> go.FigureWidget:
     """Make a Plotly plot display the nearest neighbors when clicked."""
     f = go.FigureWidget(plot)
 
@@ -550,7 +537,8 @@ def clickable_neighbors(plot: go.Figure, nn: NearestNeighbors) -> go.FigureWidge
         idx = points.point_inds[0]
         # again, the 0 index is assuming that the first element of the custom data is
         # the old index
-        old_idx = f.data[trace_index].customdata[idx][0]
+        # Numeric hover columns can promote the entire customdata array to float.
+        old_idx = int(f.data[trace_index].customdata[idx][0])
         idx_nbrs = nn[old_idx]
 
         # toggle off if the same point is clicked again

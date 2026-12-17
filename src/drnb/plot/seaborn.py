@@ -83,8 +83,8 @@ def sns_embed_plot(
     # this simplifies the dataset interface (target data is always a pandas dataframe)
     # and plain integers are treated as a basic index
     # Add hue_order if categorical
-    if isinstance(color_col, pd.Series) and pd.api.types.is_categorical_dtype(
-        color_col
+    if isinstance(color_col, pd.Series) and isinstance(
+        color_col.dtype, pd.CategoricalDtype
     ):
         # Use the categories in the order they appear in the data, but remove categories
         # that are not present in the data
@@ -100,7 +100,7 @@ def sns_embed_plot(
         legend = False
         palette = None
     else:
-        scatter_kwargs = {"hue": color_col}
+        scatter_kwargs["hue"] = color_col
         if hue_norm is not None:
             scatter_kwargs["hue_norm"] = hue_norm
 
@@ -144,14 +144,10 @@ def sns_embed_plot(
 
     if pc_axes:
         coords = sklearn.decomposition.PCA(n_components=2).fit_transform(coords)
-    if flipx:
-        coords[:, 0] *= -1
-    if flipy:
-        coords[:, 1] *= -1
 
     plot = sns.scatterplot(
-        x=coords[:, 0],
-        y=coords[:, 1],
+        x=-coords[:, 0] if flipx else coords[:, 0],
+        y=-coords[:, 1] if flipy else coords[:, 1],
         s=cex,
         alpha=alpha_scale,
         legend=legend,
