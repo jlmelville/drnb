@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Callable
+from collections.abc import Callable
 
 from drnb.plot.protocol import PlotterProtocol
 from drnb.util import get_method_and_args

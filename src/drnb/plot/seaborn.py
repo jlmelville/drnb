@@ -1,6 +1,7 @@
 import math
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Callable, Self, Sequence
+from typing import Any, Self
 
 import matplotlib.pyplot as plt
 import numpy as np

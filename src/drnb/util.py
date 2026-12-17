@@ -54,7 +54,7 @@ def dt_now() -> datetime.datetime:
     Returns:
         datetime.datetime: Current datetime object with UTC timezone.
     """
-    return datetime.datetime.now(datetime.timezone.utc)
+    return datetime.datetime.now(datetime.UTC)
 
 
 def dts_to_str(dts: float | None = None, fmt: str = DATETIME_FMT) -> str:
@@ -81,7 +81,7 @@ def dts_to_dt(dts: float) -> datetime.datetime:
     Returns:
         datetime.datetime: Datetime object with UTC timezone.
     """
-    return datetime.datetime.fromtimestamp(dts, tz=datetime.timezone.utc)
+    return datetime.datetime.fromtimestamp(dts, tz=datetime.UTC)
 
 
 def categorize(df: pd.DataFrame, colname: str):

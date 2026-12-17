@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import itertools
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable
 
 import numpy as np
 import scipy.sparse
@@ -476,7 +475,7 @@ def calculate_exact_neighbors(
 
 
 def _zip_algs(metrics, method_name):
-    return list(zip(metrics, itertools.cycle((method_name,))))
+    return [(metric, method_name) for metric in metrics]
 
 
 def _is_exact_method(method):

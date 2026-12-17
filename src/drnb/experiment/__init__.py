@@ -489,7 +489,7 @@ class Experiment:
             condensed: dict[str, Any] = {}
             for method, ds_versions in version_map.items():
                 unique: dict[str, Any] = {}
-                for ds, info in ds_versions.items():
+                for info in ds_versions.values():
                     serialized = json.dumps(info, sort_keys=True, default=str)
                     unique.setdefault(serialized, info)
                 if len(unique) == 1:
@@ -550,8 +550,8 @@ class Experiment:
         )
 
     @classmethod
-    def _from_manifest(cls, manifest_path: Path) -> "Experiment":
-        with open(manifest_path, "r", encoding="utf-8") as f:
+    def _from_manifest(cls, manifest_path: Path) -> Experiment:
+        with open(manifest_path, encoding="utf-8") as f:
             manifest = json.load(f)
 
         exp = cls(warn_on_existing=False)

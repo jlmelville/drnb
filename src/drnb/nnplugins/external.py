@@ -59,7 +59,7 @@ class NNPluginWorkspace:
             f"{self.prefix} {message} (workspace: {self.path})"
         )
 
-    def __enter__(self) -> "NNPluginWorkspace":
+    def __enter__(self) -> NNPluginWorkspace:
         return self
 
     def __exit__(self, exc_type, exc, tb) -> None:

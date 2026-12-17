@@ -5,9 +5,10 @@ import gzip
 import json
 import os
 import pickle
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, is_dataclass
 from pathlib import Path
-from typing import Any, Iterable, Literal
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -328,7 +329,7 @@ def read_json(
 
     if verbose:
         log.info("Reading %s", data_relative_path(data_file_path))
-    with open(data_file_path, "r", encoding="utf-8") as f:
+    with open(data_file_path, encoding="utf-8") as f:
         return json.load(f)
 
 

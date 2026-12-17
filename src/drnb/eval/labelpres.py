@@ -316,7 +316,7 @@ class LabelPreservationEval(EmbeddingEval):
                 info={"metric": self.metric, "n_neighbors": n_nbrs},
                 value=lp,
             )
-            for n_nbrs, lp in zip(self.n_neighbors, lps)
+            for n_nbrs, lp in zip(self.n_neighbors, lps, strict=True)
         ]
 
     def to_str(self, n_neighbors: int) -> str:

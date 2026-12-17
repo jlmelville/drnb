@@ -109,7 +109,8 @@ def permute_csc_data_indices(
 
         # Generate a permutation of all possible indices and use the first
         # len(column_indices) as the new indices
-        new_indices = np.random.permutation(nrows)[: len(column_indices)]
+        # Keep random draws inside the parallel Numba kernel.
+        new_indices = np.random.permutation(nrows)[: len(column_indices)]  # noqa: NPY002
 
         sort_mask = np.argsort(new_indices)
         data[start_idx:end_idx] = column_data[sort_mask]
@@ -120,5 +121,6 @@ def shuffle_array(data: np.ndarray) -> np.ndarray:
     """Shuffle the columns of a 2D numpy array"""
     data_shuffled = np.empty(data.shape)
     for i in range(data.shape[1]):
-        data_shuffled[:, i] = np.random.permutation(data[:, i])
+        # Follow the caller's NumPy seed across successive columns.
+        data_shuffled[:, i] = np.random.permutation(data[:, i])  # noqa: NPY002
     return data_shuffled

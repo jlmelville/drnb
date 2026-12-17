@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, is_dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any
 
 import numpy as np
 
@@ -151,7 +152,7 @@ def write_result_shard(
 
 def load_result_shard(shard_dir_path: Path) -> dict:
     meta_path = shard_dir_path / RESULT_JSON
-    with open(meta_path, "r", encoding="utf-8") as f:
+    with open(meta_path, encoding="utf-8") as f:
         meta = json.load(f)
     version = meta.get("version")
     if version not in (None, RESULT_FORMAT_VERSION):

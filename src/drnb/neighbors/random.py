@@ -95,8 +95,12 @@ def random_sample_nbrs(
     Returns:
         A NearestNeighbors object with the sampled neighbors.
     """
+    # Preserve the sequence for callers that seed NumPy before sampling.
     mask = np.array(
-        [np.random.permutation(idx.shape[1]) < n_neighbors for _ in range(idx.shape[0])]
+        [
+            np.random.permutation(idx.shape[1]) < n_neighbors  # noqa: NPY002
+            for _ in range(idx.shape[0])
+        ]
     )
     rand_idx = idx[mask.reshape(idx.shape[0], -1)].reshape(idx.shape[0], n_neighbors)
     rand_dist = (

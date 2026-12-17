@@ -1,6 +1,7 @@
 import logging
+from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Any, Generator
+from typing import Any
 
 import rich
 from drnb_plugin_sdk import env_flag
@@ -44,7 +45,7 @@ def set_verbosity(verbose: bool = False) -> int:
 
 
 @contextmanager
-def log_verbosity(verbose: bool = False) -> Generator[None, Any, None]:
+def log_verbosity(verbose: bool = False) -> Generator[None, Any]:
     """Context manager to temporarily set the verbosity of the logger."""
     old_log_level = set_verbosity(verbose=verbose)
     try:

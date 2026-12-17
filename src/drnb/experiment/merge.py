@@ -27,12 +27,12 @@ if TYPE_CHECKING:
 
 
 def merge_experiments(
-    exp1: "Experiment",
-    exp2: "Experiment",
+    exp1: Experiment,
+    exp2: Experiment,
     name: str | None = None,
     *,
     overwrite: bool = False,
-) -> "Experiment":
+) -> Experiment:
     """Merge two experiments, allowing holes when datasets are missing in one side."""
     merged_name = name or f"merged-{exp1.name}-{exp2.name}"
     merged_home = exp1.drnb_home or exp2.drnb_home
