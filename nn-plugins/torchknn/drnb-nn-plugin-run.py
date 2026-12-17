@@ -148,7 +148,7 @@ def _handler(req: NNPluginRequest) -> dict:
         raise ValueError(f"Unsupported metric '{metric}' for torchknn")
 
     indices, distances = exact_knn_pytorch_batched(
-        X, k=n_neighbors + 1, batch_size=batch_size, metric=metric
+        X, k=n_neighbors, batch_size=batch_size, metric=metric
     )
 
     result = save_neighbors_npz(req.output.result_path, indices, distances)  # type: ignore[arg-type]

@@ -18,7 +18,10 @@ See `docs/maintenance.md` for the current workspace matrix, Python policy, and l
 - `protocol_version`: currently `1`. Plugins must validate this integer before doing any work.
 - `method`: registry key for the NN method (e.g., `annoy`). No `-plugin` suffix in steady state.
 - `metric`: distance metric string. Must match the core/in-process naming (e.g., `euclidean`, `cosine`).
-- `n_neighbors`: maximum number of neighbors the plugin should compute. The host may later slice down when writing cache files.
+- `n_neighbors`: exact number of columns to return, including the self slot. The host
+  already reserves that slot and removes it for callers requesting only other points.
+  Return distances in the requested units. Both `euclidean` and `l2` mean Euclidean
+  distance, so take the square root if the backend returns squared distances.
 - `params`: method parameters (JSON primitives only) using the same names/defaults as the in-process implementation.
 - `input.x_path`: required feature matrix path. Absolute paths are provided. No other inputs are required for NN plugins.
 - `options`: flags such as `use_sandbox_copies` (default: false) and `keep_temps`.

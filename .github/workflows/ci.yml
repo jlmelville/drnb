@@ -152,7 +152,7 @@ jobs:
           - name: pacmap
             workspace: plugins/pacmap
             python: "3.13.14"
-            kind: embedder
+            kind: host
           - name: trimap
             workspace: plugins/trimap
             python: "3.13.14"
@@ -172,7 +172,7 @@ jobs:
           - name: hnsw
             workspace: nn-plugins/hnsw
             python: "3.13.14"
-            kind: nearest-neighbor
+            kind: host
 
     env:
       PYTHON_VERSION: ${{ matrix.python }}
@@ -200,6 +200,16 @@ jobs:
       - name: Sync plugin environment
         working-directory: ${{ matrix.workspace }}
         run: uv sync --locked --python "${PYTHON_VERSION}"
+
+      - name: Run plugin through the host
+        if: matrix.kind == 'host'
+        env:
+          PLUGIN: ${{ matrix.name }}
+          DRNB_HOME: ${{ runner.temp }}/drnb-home
+          UV_LOCKED: "1"
+          NUMBA_NUM_THREADS: "1"
+          OMP_NUM_THREADS: "1"
+        run: uv run --locked pytest "integration/test_${PLUGIN}.py"
 
       - name: Embedder runner import smoke
         if: matrix.kind == 'embedder'

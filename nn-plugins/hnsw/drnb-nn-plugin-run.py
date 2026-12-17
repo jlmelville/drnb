@@ -48,10 +48,8 @@ def _handler(req: NNPluginRequest) -> dict:
     index.add_items(X, num_threads=n_jobs)
     index.set_ef(min(2 * n_neighbors, index.get_current_count()))
 
-    # Match legacy behavior: request n_neighbors+1 to include self, caller may slice.
-    k = n_neighbors + 1
-    indices, distances = index.knn_query(X, k=k, num_threads=n_jobs)
-    if metric == "euclidean":
+    indices, distances = index.knn_query(X, k=n_neighbors, num_threads=n_jobs)
+    if hnsw_space == "l2":
         distances = np.sqrt(distances)
 
     result = save_neighbors_npz(req.output.result_path, indices, distances)  # type: ignore[arg-type]
