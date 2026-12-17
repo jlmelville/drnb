@@ -15,6 +15,10 @@ class PlotterProtocol(Protocol):
     a scatterplot of the embedded data, but it could be a histogram or other plot."""
 
     @abstractmethod
+    def requires(self) -> dict:
+        """Return data needed for plotting when exporting the embedding."""
+
+    @abstractmethod
     def plot(
         self,
         embedding_result: EmbedResult,
@@ -35,6 +39,9 @@ class PlotterProtocol(Protocol):
 
 class NoPlotter:
     """A do-nothing plotter object."""
+
+    def requires(self) -> dict:
+        return {}
 
     @classmethod
     def new(cls, **kwargs):

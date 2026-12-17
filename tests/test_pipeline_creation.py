@@ -5,6 +5,7 @@ from scipy.spatial.distance import pdist
 from drnb.embed import check_embed_method, embedder, get_coords, get_embedder_name
 from drnb.embed.pipeline import create_pipeline, standard_pipeline
 from drnb.embed.umap import Umap
+from drnb.eval.globalscore import GlobalScore
 from drnb.eval.nbrpres import NbrPreservationEval
 from drnb.eval.rpc import RandomPairCorrelEval
 from drnb.eval.rte import RandomTripletEval
@@ -56,6 +57,13 @@ def test_mixed_chain_keeps_wrapper_and_plugin_options_separate(tmp_path, monkeyp
     assert isinstance(umap, Umap) and not umap.use_precomputed_knn
     assert isinstance(tsne, ExternalEmbedder) and tsne.method == "tsne"
     assert tsne.params == {"perplexity": 7}
+
+
+@pytest.mark.parametrize("extra", ["gs", ["gs"]])
+def test_extra_evaluator_appends_to_standard_metrics(extra):
+    pipeline = standard_pipeline("pca", extra_eval=extra, extra_plot=False)
+    assert pipeline.evaluators[-1] == GlobalScore()
+    assert len(pipeline.evaluators) == 4
 
 
 def test_invalid_method_tuple():

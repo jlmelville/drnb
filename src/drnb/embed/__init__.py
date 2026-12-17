@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from copy import replace
 from typing import Any
 
@@ -110,7 +111,7 @@ def check_embed_method(
     return (normalized.name, {**normalized.wrapper_kwds, "params": normalized.params})
 
 
-def get_embedder_name(method: list[str] | tuple | str | EmbedConfig) -> str:
+def get_embedder_name(method: list | tuple | str | EmbedConfig | Callable) -> str:
     """Get the name of the embedder."""
     # chained embedder is a list of embedder names
     if isinstance(method, list):
