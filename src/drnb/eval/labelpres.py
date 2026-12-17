@@ -79,7 +79,7 @@ def _label_pres_impl(
     counts: np.ndarray | None = None,
 ) -> np.ndarray:
     if n_nbrs > nbr_idxs.shape[1]:
-        return [np.nan] * len(labels)
+        return np.full(len(labels), np.nan)
     predicted_labels = labels[nbr_idxs[:, :n_nbrs]]
     return majority_vote(labels, predicted_labels, counts)
 
@@ -209,13 +209,12 @@ def label_encode(arr: np.ndarray) -> np.ndarray:
 
 def get_labels(
     target: np.ndarray | pd.DataFrame | range, label_id: int | str = -1
-) -> np.ndarray:
+) -> np.ndarray | None:
     """Get the labels from a target array or DataFrame. If the target is an array, the
     label_id must be an integer indicating the column index of the labels. If the target
     is a DataFrame, the label_id can be an integer or a string indicating the column
-    name of the labels. If the target is a range, the labels are assumed to be the
-    integers in the range. Returns an array of integer labels, one for each sample in
-    the target."""
+    name of the labels. Returns an array of integer labels, one per sample, or None
+    for a range without class labels."""
     if isinstance(target, np.ndarray):
         if not isinstance(label_id, int):
             raise ValueError("label_id must be an integer when target is an array")
@@ -287,9 +286,8 @@ class LabelPreservationEval(EmbeddingEval):
 
     def evaluatev(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
-    ) -> list[np.ndarray]:
-        """Evaluate the per-item label preservation. Return a list of arrays
-        of accuracies, one per value of n_neighbors in the evaluation."""
+    ) -> np.ndarray:
+        """Return one row of label preservation scores per neighborhood size."""
         labels, nbr_idxs = self._evaluate_setup(coords, ctx)
 
         return label_presv(
@@ -319,7 +317,7 @@ class LabelPreservationEval(EmbeddingEval):
             for n_nbrs, lp in zip(self.n_neighbors, lps, strict=True)
         ]
 
-    def to_str(self, n_neighbors: int) -> str:
+    def to_str(self, n_neighbors: int | list[int]) -> str:
         """Create a string representation of the evaluation for a given number of
         neighbors."""
         if self.balanced:

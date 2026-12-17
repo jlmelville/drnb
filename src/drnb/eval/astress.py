@@ -18,7 +18,7 @@ def approx_stress(
     coords: np.ndarray,
     metric: str = "euclidean",
     n_samples: int = 3,
-    random_state: int = 42,
+    random_state: int | None = 42,
 ) -> float:
     """Compute the approximate stress of an embedding: the sum of squared differences
     between pairwise distances in the original space and the embedding space, based

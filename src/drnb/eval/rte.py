@@ -70,24 +70,13 @@ class RandomTripletEval(EmbeddingEval):
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> EvalResult:
-        idx, X_dist, Xnew_dist = self._evaluate_setup(ctx=ctx)
-
-        rte_result = random_triplet_eval(
-            X,
-            coords,
-            random_state=self.random_state,
-            n_triplets_per_point=self.n_triplets_per_point,
-            triplets=idx,
-            X_dist=X_dist,
-            metric=self.metric,
-            Xnew_dist=Xnew_dist,
-        )
+        scores = self.evaluatev(X, coords, ctx)
 
         return EvalResult(
             eval_type="RTE",
             label=str(self),
             info={"metric": self.metric, "ntpp": self.n_triplets_per_point},
-            value=rte_result,
+            value=np.mean(scores),
         )
 
     def evaluatev(
@@ -100,7 +89,7 @@ class RandomTripletEval(EmbeddingEval):
         anchor and the negative point."""
         idx, X_dist, Xnew_dist = self._evaluate_setup(ctx=ctx)
 
-        return random_triplet_evalv(
+        scores = random_triplet_evalv(
             X,
             coords,
             random_state=self.random_state,
@@ -110,6 +99,8 @@ class RandomTripletEval(EmbeddingEval):
             metric=self.metric,
             Xnew_dist=Xnew_dist,
         )
+        assert isinstance(scores, np.ndarray)
+        return scores
 
     def __str__(self):
         return f"rte-{self.n_triplets_per_point}-{self.metric}"
@@ -128,13 +119,13 @@ def random_triplet_evalv(
     normalize: bool = True,
     metric: str = "euclidean",
     Xnew_dist: np.ndarray | None = None,
-) -> tuple[float, np.ndarray, int] | float:
+) -> tuple[np.ndarray, np.ndarray, int] | np.ndarray:
     """Calculate the Random Triplet Evaluation (RTE) score. The RTE score is the
     fraction of triplets that are correctly ordered in the new embedding. A triplet
     is correctly ordered if the distance between the anchor and the positive point
     is smaller than the distance between the anchor and the negative point.
-    If return_triplets is True, the function will return the accuracy for each
-    triplet and the number of triplets per point.
+    If return_triplets is True, also return the original distances and the
+    number of triplets per point.
     If normalize is True, the accuracy will be normalized by the number of triplets
     per point.
     """
@@ -189,8 +180,8 @@ def random_triplet_eval(
     in the new embedding. A triplet is correctly ordered if the distance between the
     anchor and the positive point is smaller than the distance between the anchor and
     the negative point.
-    If return_triplets is True, the function will additionally return the accuracy for
-    each triplet and the number of triplets per point.
+    If return_triplets is True, also return the original distances and the
+    number of triplets per point.
     If normalize is True, the accuracy will be normalized by the number of triplets
     per point.
     """
@@ -206,12 +197,7 @@ def random_triplet_eval(
         metric=metric,
         Xnew_dist=Xnew_dist,
     )
-    if return_triplets:
-        accv = res[0]
-    else:
-        accv = res
-    acc = np.mean(accv)
-
-    if return_triplets:
-        return acc, res[1], res[2]
-    return acc
+    if isinstance(res, tuple):
+        scores, distances, count = res
+        return np.mean(scores), distances, count
+    return np.mean(res)
