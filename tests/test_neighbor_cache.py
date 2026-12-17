@@ -3,6 +3,10 @@
 import numpy as np
 import pytest
 
+from drnb.embed.context import EmbedContext
+from drnb.embed.pipeline import EmbedPipelineExporter
+from drnb.eval.nbrpres import NbrPreservationEval
+from drnb.io.pipeline import DatasetPipeline
 from drnb.neighbors import compute, nbrinfo
 
 X = np.array([[0.0], [0.0], [2.0], [5.0]])
@@ -77,3 +81,51 @@ def test_legacy_ties_match_fresh_self_queries_without_rewriting_files(tmp_path):
     np.testing.assert_array_equal(cached.idx[1], [1, 0])
     np.testing.assert_allclose(cached.dist, np.abs(X - X[cached.idx, 0]))
     np.testing.assert_array_equal(np.load(path)[1], [0, 1])
+
+
+def test_dataset_neighbors_stay_in_the_selected_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    selected = tmp_path / "selected"
+    selected.mkdir()
+    pipeline = DatasetPipeline(
+        drnb_home=str(selected),
+        neighbors_request=compute.NeighborsRequest(method="sklearn", n_neighbors=[2]),
+    )
+    pipeline.calculate_neighbors(X, "toy")
+    assert not (tmp_path / "nn").exists()
+    result = compute.get_exact_neighbors("toy", n_neighbors=2, drnb_home=selected)
+    assert result.idx.shape == (4, 2)
+
+
+@pytest.mark.parametrize("narrow_cache", [False, True])
+def test_embedding_cache_reopens_with_room_for_self(
+    tmp_path, monkeypatch, narrow_cache
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    selected = tmp_path / "selected"
+    selected.mkdir()
+    ctx = EmbedContext("toy", "demo", drnb_home=selected, experiment_name="run")
+    evaluation = NbrPreservationEval(n_neighbors=2, metric="manhattan")
+    compute.get_exact_neighbors(
+        "toy", 3, metric="manhattan", data=X, drnb_home=selected
+    )
+    if narrow_cache:
+        compute.get_exact_neighbors(
+            ctx.embed_nn_name,
+            2,
+            metric="manhattan",
+            data=X,
+            drnb_home=selected,
+            sub_dir="run",
+        )
+    first = EmbedPipelineExporter()
+    first.cache_neighbors(evaluation.requires(), X, ctx)
+    assert "neighbors" in first.export_dict
+    assert not (tmp_path / "run").exists()
+    cached = compute.get_exact_neighbors(
+        ctx.embed_nn_name, 3, metric="manhattan", drnb_home=selected, sub_dir="run"
+    )
+    assert cached.idx.shape == (4, 3)
+    second = EmbedPipelineExporter()
+    second.cache_neighbors(evaluation.requires(), X, ctx)
+    assert not second.export_dict

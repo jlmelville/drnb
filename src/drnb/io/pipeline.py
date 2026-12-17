@@ -317,7 +317,7 @@ class DatasetPipeline:
         log.info("Calculating nearest neighbors")
 
         neighbors_output_paths = self.neighbors_request.create_neighbors(
-            data, dataset_name=name, nbr_dir="nn"
+            data, dataset_name=name, nbr_dir="nn", drnb_home=self.drnb_home
         )
 
         return stringify_paths(neighbors_output_paths)

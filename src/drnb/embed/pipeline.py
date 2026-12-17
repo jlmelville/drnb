@@ -115,9 +115,11 @@ class EmbedPipelineExporter:
         from drnb.neighbors.compute import create_neighbors_request
         from drnb.neighbors.store import find_candidate_neighbors_info
 
+        # Match the extra self column stored by create_neighbors_request.
+        width = require["n_neighbors"] + 1
         neighbors_info = find_candidate_neighbors_info(
             name=ctx.embed_nn_name,
-            n_neighbors=require["n_neighbors"],
+            n_neighbors=width,
             metric=require["metric"],
             exact=True,
             return_distance=True,
@@ -130,7 +132,7 @@ class EmbedPipelineExporter:
 
         neighbors_info = find_candidate_neighbors_info(
             name=ctx.dataset_name,
-            n_neighbors=require["n_neighbors"],
+            n_neighbors=width,
             metric=require["metric"],
             exact=True,
             return_distance=False,
@@ -149,6 +151,7 @@ class EmbedPipelineExporter:
             embed_coords,
             dataset_name=ctx.embed_nn_name,
             nbr_dir=ctx.experiment_name,
+            drnb_home=ctx.drnb_home,
         )
         if not neighbors_output_paths:
             return

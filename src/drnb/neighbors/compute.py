@@ -565,6 +565,7 @@ class NeighborsRequest(FromDict):
         dataset_name: str,
         nbr_dir: str = "nn",
         suffix: str | None = None,
+        drnb_home: Path | str | None = None,
     ) -> list[Path]:
         """Create neighbors for a given dataset."""
         if not self.n_neighbors:
@@ -599,6 +600,7 @@ class NeighborsRequest(FromDict):
                     sliced_neighbors = _slice_neighbors(neighbors_data, n_neighbors)
                     idx_paths, dist_paths = write_neighbors(
                         neighbor_data=sliced_neighbors,
+                        drnb_home=Path(drnb_home) if drnb_home is not None else None,
                         sub_dir=nbr_dir,
                         create_sub_dir=True,
                         file_type=self.file_types,
