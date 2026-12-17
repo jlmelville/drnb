@@ -218,6 +218,7 @@ class UndirectedNbrPreservationEval(EmbeddingEval):
         return {
             "name": "neighbors",
             "metric": self.metric,
+            "embedding_metric": "euclidean",
             "n_neighbors": int(np.max(self.n_neighbors)),
         }
 
@@ -253,7 +254,7 @@ class UndirectedNbrPreservationEval(EmbeddingEval):
             y_nbrs = read_neighbors(
                 name=ctx.embed_nn_name,
                 n_neighbors=n_nbrs,
-                metric=self.metric,
+                metric="euclidean",
                 exact=True,
                 drnb_home=ctx.drnb_home,
                 sub_dir=ctx.experiment_name,

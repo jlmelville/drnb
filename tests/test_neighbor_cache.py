@@ -6,8 +6,11 @@ import pytest
 from drnb.embed.context import EmbedContext
 from drnb.embed.pipeline import EmbedPipelineExporter
 from drnb.eval.nbrpres import NbrPreservationEval
+from drnb.eval.soccur import SOccurrenceEval
+from drnb.eval.unbrpres import UndirectedNbrPreservationEval
 from drnb.io.pipeline import DatasetPipeline
 from drnb.neighbors import compute, nbrinfo
+from drnb.nnplugins import registry
 
 X = np.array([[0.0], [0.0], [2.0], [5.0]])
 
@@ -105,7 +108,7 @@ def test_embedding_cache_reopens_with_room_for_self(
     selected = tmp_path / "selected"
     selected.mkdir()
     ctx = EmbedContext("toy", "demo", drnb_home=selected, experiment_name="run")
-    evaluation = NbrPreservationEval(n_neighbors=2, metric="manhattan")
+    require = {"n_neighbors": 2, "metric": "manhattan"}
     compute.get_exact_neighbors(
         "toy", 3, metric="manhattan", data=X, drnb_home=selected
     )
@@ -119,7 +122,7 @@ def test_embedding_cache_reopens_with_room_for_self(
             sub_dir="run",
         )
     first = EmbedPipelineExporter()
-    first.cache_neighbors(evaluation.requires(), X, ctx)
+    first.cache_neighbors(require, X, ctx)
     assert "neighbors" in first.export_dict
     assert not (tmp_path / "run").exists()
     cached = compute.get_exact_neighbors(
@@ -127,5 +130,32 @@ def test_embedding_cache_reopens_with_room_for_self(
     )
     assert cached.idx.shape == (4, 3)
     second = EmbedPipelineExporter()
-    second.cache_neighbors(evaluation.requires(), X, ctx)
+    second.cache_neighbors(require, X, ctx)
     assert not second.export_dict
+
+
+@pytest.mark.parametrize(
+    "evaluator", [NbrPreservationEval, UndirectedNbrPreservationEval, SOccurrenceEval]
+)
+def test_embedding_cache_uses_the_same_metric_as_uncached_evaluation(
+    tmp_path, monkeypatch, evaluator
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    monkeypatch.setenv("DRNB_NN_PLUGINS_ROOT", str(tmp_path / "absent"))
+    monkeypatch.setattr(registry, "_registry", None)
+    x = np.random.default_rng(123).normal(size=(24, 3))
+    ctx = EmbedContext("toy", "identity", drnb_home=tmp_path, experiment_name="run")
+    evaluation = evaluator(n_neighbors=3, metric="manhattan")
+    compute.get_exact_neighbors("toy", 4, metric="manhattan", data=x)
+    cold = evaluation.evaluate(x, x, ctx)[0].value
+    assert cold < 1.0
+
+    # Even identical coordinates have different rankings under these two metrics.
+    compute.get_exact_neighbors(
+        ctx.embed_nn_name, 4, metric="manhattan", data=x, sub_dir="run"
+    )
+    assert evaluation.evaluate(x, x, ctx)[0].value == pytest.approx(cold)
+    EmbedPipelineExporter().cache_neighbors(evaluation.requires(), x, ctx)
+    cached = compute.get_exact_neighbors(ctx.embed_nn_name, 4, sub_dir="run")
+    assert cached.info.metric == "euclidean"
+    assert evaluation.evaluate(x, x, ctx)[0].value == pytest.approx(cold)

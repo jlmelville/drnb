@@ -117,10 +117,11 @@ class EmbedPipelineExporter:
 
         # Match the extra self column stored by create_neighbors_request.
         width = require["n_neighbors"] + 1
+        embedding_metric = require.get("embedding_metric", require["metric"])
         neighbors_info = find_candidate_neighbors_info(
             name=ctx.embed_nn_name,
             n_neighbors=width,
-            metric=require["metric"],
+            metric=embedding_metric,
             exact=True,
             return_distance=True,
             drnb_home=ctx.drnb_home,
@@ -143,7 +144,7 @@ class EmbedPipelineExporter:
             return
 
         neighbors_request = create_neighbors_request(
-            {"n_neighbors": require["n_neighbors"], "metric": require["metric"]}
+            {"n_neighbors": require["n_neighbors"], "metric": embedding_metric}
         )
         if neighbors_request is None:
             return
