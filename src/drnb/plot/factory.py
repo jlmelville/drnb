@@ -45,7 +45,7 @@ def create_plotters(
     if not plot:
         return []
 
-    plotters = []
+    plotters: list[PlotterProtocol] = []
     plotter_cls = plotter_cls_factory()
 
     color_by = plot_kwargs.pop("color_by", [])

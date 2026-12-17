@@ -27,8 +27,8 @@ class EmbeddingSnapshotPlot:
     figsize: tuple[float, float] = (8, 6)
     n_cols: int = 1
     align: bool = True
-    cex: int = 1
-    alpha_scale: float = 0.5
+    cex: int | None = 1
+    alpha_scale: float | None = 0.5
 
     def plot(
         self,
@@ -37,12 +37,14 @@ class EmbeddingSnapshotPlot:
         y: np.ndarray | None = None,
         ctx: EmbedContext | None = None,
         ax: Axes | None = None,
-    ) -> Axes | None:
+    ) -> np.ndarray | None:
         """Plot snapshots of the embedding evolution.
 
         If snapshots are not present in the embedding_result, returns None.
         """
-        if "snapshots" not in embedding_result:
+        if not isinstance(embedding_result, dict) or not embedding_result.get(
+            "snapshots"
+        ):
             log.warning("No snapshots found in embedding result")
             return None
 
@@ -119,14 +121,11 @@ def plot_embedding_snapshots(
     align: bool = True,
     cex: int | None = None,
     alpha_scale: float | None = None,
-) -> Axes | None:
+) -> np.ndarray | None:
     """Plot snapshots showing the evolution of an embedding.
 
     Args:
         embedding_result: The embedding result containing snapshots to plot.
-        data: Optional input data array.
-        y: Optional target/label data for coloring points.
-        ctx: Optional embedding context containing metadata.
         figsize: Size of the figure as (width, height) in inches.
         n_cols: Number of columns in the grid layout.
         align: Whether to align snapshots to the final embedding.

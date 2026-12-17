@@ -6,6 +6,7 @@ import pandas as pd
 import seaborn as sns
 from matplotlib.axes import Axes
 
+from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.eval.rte import RandomTripletEval
 from drnb.types import EmbedResult
@@ -47,11 +48,15 @@ class RandomTripletHistogram:
         ax: Axes | None = None,
     ) -> Axes | None:
         """Plot a histogram of the random triplet accuracy for the embedded data."""
-        vec = self.rte().evaluatev(data, embedding_result["coords"], ctx)
-        plot = sns.histplot(x=vec, bins=self.n_triplets_per_point + 1)
+        if data is None:
+            raise ValueError("Original data is required to compare distances")
+        vec = self.rte().evaluatev(data, get_coords(embedding_result), ctx)
+        plot = sns.histplot(x=vec, ax=ax, bins=self.n_triplets_per_point + 1)
         plot.set(title=str(self))
         plot.set_xlabel("random triplet accuracy")
-        plt.show()
+        if ax is None:
+            plt.show()
+        return plot
 
     def requires(self) -> dict:
         """Return the requirements for the RandomTripletHistogram object."""

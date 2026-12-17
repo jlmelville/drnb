@@ -10,6 +10,7 @@ import plotly.graph_objects as go
 import sklearn.decomposition
 from IPython.display import display
 from matplotlib.axes import Axes
+from matplotlib.colors import Colormap, to_hex
 
 from drnb.embed import get_coords
 from drnb.embed.context import (
@@ -30,34 +31,25 @@ from drnb.types import EmbedResult
 
 
 def _to_plotly_colorscale(
-    color_scale: list[str] | str | None,
+    color_scale: list[str] | str | Colormap | None,
 ) -> list[str] | str | None:
     """Convert common color scale types into a Plotly-friendly format."""
-    if color_scale is None:
-        return None
-    try:
-        import matplotlib.colors as mcolors
-
-        if isinstance(color_scale, mcolors.Colormap):
-            # downsample the colormap to a small set of hex colors
-            return [mcolors.to_hex(c) for c in color_scale(np.linspace(0, 1, 10))]
-    except Exception:  # pragma: no cover - matplotlib might not be installed
-        return color_scale
-
+    if isinstance(color_scale, Colormap):
+        return [to_hex(c) for c in color_scale(np.linspace(0, 1, 10))]
     return color_scale
 
 
 # pylint: disable=too-many-statements
 def plotly_embed_plot(
     coords: np.ndarray,
-    color_col: pd.DataFrame | pd.Series | np.ndarray | None = None,
+    color_col: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
     cex: float = 10.0,
     alpha_scale: float = 1.0,
     palette: dict | str | None = None,
-    color_continuous_scale: list[str] | str | None = None,
+    color_continuous_scale: list[str] | str | Colormap | None = None,
     range_color: tuple[float, float] | None = None,
     show_colorbar: bool | None = None,
-    title: str = "",
+    title: str | None = "",
     figsize: tuple[float, float] | None = None,
     legend: bool = True,
     pc_axes: bool = False,
@@ -92,7 +84,7 @@ def plotly_embed_plot(
 
     color_col_name = None
     if color_col is None:
-        color_col = list(range(coords.shape[0]))
+        color_col = range(coords.shape[0])
         legend = False
     if isinstance(color_col, pd.DataFrame):
         if isinstance(palette, dict) and color_col.columns[-1] in palette:
@@ -122,7 +114,7 @@ def plotly_embed_plot(
 
     if color_is_numeric:
         color_scale = color_continuous_scale
-        if color_scale is None:
+        if color_scale is None and not isinstance(palette, dict):
             color_scale = palette
         color_scale = _to_plotly_colorscale(color_scale)
         if color_scale is not None:
@@ -130,12 +122,12 @@ def plotly_embed_plot(
         if range_color is not None:
             scatter_kwargs["range_color"] = range_color
     else:
-        palette = palettize(color_col, palette)
-        if palette is not None:
-            if isinstance(palette, dict):
-                scatter_kwargs["color_discrete_map"] = palette
+        colors = palettize(color_col, palette)
+        if colors is not None:
+            if isinstance(colors, dict):
+                scatter_kwargs["color_discrete_map"] = colors
             else:
-                scatter_kwargs["color_discrete_sequence"] = palette
+                scatter_kwargs["color_discrete_sequence"] = colors
 
     if pc_axes:
         coords = sklearn.decomposition.PCA(n_components=2).fit_transform(coords)
@@ -317,7 +309,7 @@ class PlotlyPlotter:
             if ctx is None:
                 raise ValueError("Must provide data")
             dataset = read_dataset_from_ctx(ctx)
-            data = dataset[0]
+            data = np.asarray(dataset[0])
             if y is None:
                 y = dataset[1]
 
@@ -360,7 +352,7 @@ class PlotlyPlotter:
                 palette = scale_palette
                 show_colorbar = True
                 if title is None:
-                    title = self.color_by
+                    title = str(self.color_by)
 
             y = pd.Series(y, name=yname)
 
@@ -491,20 +483,16 @@ def clickable_neighbors(plot: go.Figure, nn: np.ndarray) -> go.FigureWidget:
     normal_size = f.data[0].marker.size
     nbr_size = f.data[0].marker.size * 2
 
-    # keep track of if a point has been clicked so we know whether to set or unset the
-    # formatting
-    clicked = [None] * len(f.data)
-    sizes = [None] * len(f.data)
-    symbols = [None] * len(f.data)
+    sizes = []
+    symbols = []
 
     # dict to store a mapping from original index to (trace_idx, new_idx)
     plot_idx = {}
 
     for i, datum in enumerate(f.data):
         datum.marker.size = [datum.marker.size] * len(datum.x)
-        clicked[i] = [False] * len(datum.x)
-        sizes[i] = [normal_size] * len(datum.x)
-        symbols[i] = [unselected_symbol] * len(datum.x)
+        sizes.append([normal_size] * len(datum.x))
+        symbols.append([unselected_symbol] * len(datum.x))
         # assumes that the first element of each point's custom data is its index in
         # the original data
         for j, idx in enumerate(datum.customdata):
@@ -522,7 +510,6 @@ def clickable_neighbors(plot: go.Figure, nn: np.ndarray) -> go.FigureWidget:
             n_points = len(datum.x)
             sizes[i] = [normal_size] * n_points
             symbols[i] = [unselected_symbol] * n_points
-            clicked[i] = [False] * n_points
         with f.batch_update():
             for i, datum in enumerate(f.data):
                 datum.marker.size = sizes[i]
@@ -555,7 +542,6 @@ def clickable_neighbors(plot: go.Figure, nn: np.ndarray) -> go.FigureWidget:
         new_size = nbr_size
         new_symbol = selected_symbol
         click_size = selected_size
-        clicked[trace_index][idx] = True
         symbols[trace_index][idx] = new_symbol
         sizes[trace_index][idx] = click_size
 

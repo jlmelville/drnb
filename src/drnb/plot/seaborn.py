@@ -34,7 +34,7 @@ def sns_embed_plot(
     alpha_scale: float = 1.0,
     palette: dict | str | None = None,
     hue_norm: tuple[float, float] | plt.Normalize | None = None,
-    title: str = "",
+    title: str | None = "",
     figsize: tuple[float, float] | None = None,
     legend: bool = True,
     pc_axes: bool = False,
@@ -65,7 +65,7 @@ def sns_embed_plot(
     """
     if title is None:
         title = ""
-    scatter_kwargs = {}
+    scatter_kwargs: dict[str, object] = {}
 
     if color_col is None:
         color_col = range(coords.shape[0])
@@ -106,22 +106,19 @@ def sns_embed_plot(
             scatter_kwargs["hue_norm"] = hue_norm
 
     # At this point color_col should be one of: a range, a numpy array, a pandas series
-    palette = palettize(color_col, palette)
+    colors = palettize(color_col, palette)
 
     if "c" not in scatter_kwargs:
         # seaborn warns if we set palette without hue, so if we have already used
         # manually-set hex codes, don't set palette
-        if palette is not None:
-            scatter_kwargs["palette"] = palette
-        else:
-            scatter_kwargs["palette"] = "viridis"
+        scatter_kwargs["palette"] = colors if colors is not None else "viridis"
 
+    if figsize is None:
+        figsize = (6, 4)
     if ax is not None:
         scatter_kwargs["ax"] = ax
         legend = False
     else:
-        if figsize is None:
-            figsize = (6, 4)
         plt.figure(figsize=figsize)
 
     force_legend = isinstance(legend, str) and legend == "force"
@@ -263,12 +260,13 @@ class SeabornPlotter:
             if ctx is None:
                 raise ValueError("Must provide data")
             dataset = read_dataset_from_ctx(ctx)
-            data = dataset[0]
+            data = np.asarray(dataset[0])
             if y is None:
                 y = dataset[1]
         coords = get_coords(embedded)
 
         title = self.title
+        legend = self.legend
         palette = self.palette
         if palette is None:
             palette = self.get_palette(ctx)
@@ -285,9 +283,9 @@ class SeabornPlotter:
                 vmin, vmax, palette = scale.resolve(y, self.vmin, self.vmax, palette)
                 scalar_mappable = scale(y, vmin, vmax, palette)
                 hue_norm = scalar_mappable.norm
-                self.legend = False
+                legend = False
                 if title is None:
-                    title = self.color_by
+                    title = str(self.color_by)
 
         # did a log-log plot of N vs the average 15-NN distance in the embedded space
         # multiplying the 15-NN distance by 100 gave a good-enough value for the
@@ -315,7 +313,7 @@ class SeabornPlotter:
             palette=palette,
             title=title,
             figsize=self.figsize,
-            legend=self.legend,
+            legend=legend,
             pc_axes=self.pc_axes,
             flipx=self.flipx,
             flipy=self.flipy,

@@ -101,7 +101,7 @@ def codes_to_categories(
     return pd.Series(cat, name=col_name)
 
 
-def evenly_spaced(s: list, n: int) -> list:
+def evenly_spaced(s: list | tuple, n: int) -> list:
     """Return a list of n items evenly spaced from the sequence s"""
     if n > len(s):
         raise ValueError(f"Can't return {n} items, length is {len(s)}")
