@@ -51,9 +51,8 @@ Useful development checks:
 uv lock --check
 uv run --locked ruff check .
 uv run --locked ruff format --check .
-uv run --locked ty check --error-on-warning \
-  src/drnb/{embed,experiment,neighbors,nnplugins,plugins} \
-  src/drnb/{preprocess,types,yinit}.py scripts tests integration
+uv run --locked ty check --error-on-warning src scripts tests integration
+uv run --locked python scripts/check_notebooks.py
 DRNB_HOME="$(mktemp -d)" uv run --locked pytest
 ```
 
@@ -94,6 +93,19 @@ PY
 ```
 
 ## Documentation
+
+### Editing notebooks
+
+Use Ruff directly on one notebook. These commands lint and format the Iris example.
+
+```bash
+uv run --locked ruff check notebooks/data-pipeline/iris.ipynb
+uv run --locked ruff format notebooks/data-pipeline/iris.ipynb
+```
+
+To format and lint tracked notebooks changed since `HEAD`, run
+`uv run --locked python scripts/check_notebooks.py --format`. See the
+[maintenance guide](docs/maintenance.md#checking-notebooks) for the pull request checks.
 
 ### Rendered notebooks
 

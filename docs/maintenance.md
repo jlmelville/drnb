@@ -152,21 +152,42 @@ error checks. The root targets Python 3.13. Older workspaces have their own Ruff
 targets, and the SDK copies keep their existing typing imports. When changing a
 plugin's Python floor, check the per-file targets in the root `pyproject.toml`.
 
-The root ty check covers tests, integration cases, scripts, experiments, embedders,
-neighbor search, host plugin interfaces, preprocessing, initialization and shared
-types. Plugin runners have separate dependencies.
-
-Run the same checks as CI from the repository root.
+The root ty check covers the package, scripts and both test directories. Plugin runners
+and SDK copies use their own environments. Run the same check as CI from the root.
 
 ```bash
-uv run --locked ty check --error-on-warning \
-  src/drnb/{embed,experiment,neighbors,nnplugins,plugins} \
-  src/drnb/{preprocess,types,yinit}.py scripts tests integration
+uv run --locked ty check --error-on-warning src scripts tests integration
 ```
 
-Use `uv run --locked ty check src/drnb` to investigate the rest of the package.
-Confirm a diagnostic against a real caller, especially around Numba and plotting.
-Keep the CI command and the development checks in the README in sync.
+## Checking notebooks
+
+Root Ruff runs skip the notebook archive. Give Ruff a notebook path to check the
+whole notebook with the project's Python rules, including imports shared across
+cells. Use `ruff format` to wrap expressions. Split long strings or expressions
+manually when the result is still hard to read. For import sorting alone, use
+`uv run --locked ruff check --select I --fix` followed by the notebook path.
+
+```bash
+uv run --locked ruff check notebooks/data-pipeline/iris.ipynb
+uv run --locked ruff format --check notebooks/data-pipeline/iris.ipynb
+```
+
+For staged and unstaged edits to tracked notebooks, run
+`uv run --locked python scripts/check_notebooks.py`. Pass `--format` to apply
+formatting before linting. For a new notebook, give Ruff its path directly or
+stage the file first.
+
+Pull requests run the same script against the first parent of the test merge.
+It checks each added or changed notebook under `notebooks/`, including previously
+saved cells. To check a branch locally, pass the common ancestor as the revision.
+
+```bash
+uv run --locked python scripts/check_notebooks.py "$(git merge-base HEAD master)"
+```
+
+These checks do not execute cells or refresh saved results. Review the diff before
+committing, especially around magics, final expressions and historical output.
+Review lint suggestions individually before changing imports or seeded code.
 
 ## CI Scope
 
@@ -174,7 +195,7 @@ The checked-in GitHub Actions workflow is `.github/workflows/ci.yml`. It covers 
 currently guarantee on hosted Ubuntu runners:
 
 - Root Python 3.13.14 checks: `uv sync --locked`, `uv lock --check`,
-  `uv run --locked ruff check .`, `uv run --locked ruff format --check .`, the scoped type check above, and
+  `uv run --locked ruff check .`, `uv run --locked ruff format --check .`, the root type check above, and
   `uv run --locked pytest` with `DRNB_HOME` set to a temporary runner directory.
 - SDK checks for `plugin-sdks/drnb-plugin-sdk-310`,
   `plugin-sdks/drnb-plugin-sdk-312`, `plugin-sdks/drnb-plugin-sdk-313`,
