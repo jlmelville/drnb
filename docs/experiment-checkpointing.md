@@ -9,6 +9,15 @@ All files live under `DRNB_HOME/experiments/<name>/`:
 - `results/<method>/<dataset>/result.json` – shard metadata listing stored fields and how to load them.
 - `results/<method>/<dataset>/*.npz` – arrays (e.g., `coords.npz`) stored alongside `result.json`.
 
+If you copy or rename an experiment directory, open it with its new name.
+For example, `archive = read_experiment("archive")` loads results from
+`experiments/archive/` even if the copied manifest still names the original run.
+Calling `archive.clear_storage()` deletes only the archive.
+
+Once an experiment writes or loads a manifest, it keeps the absolute path to
+its home. Changing `DRNB_HOME` or the working directory later leaves that
+experiment's checkpoints and cleanup in the same location.
+
 ## Manifest (v2)
 
 `manifest.json` contains:

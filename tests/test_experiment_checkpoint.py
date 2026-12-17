@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -68,6 +69,60 @@ def test_manifest_and_lazy_load(monkeypatch, tmp_path):
     df = loaded.to_df()
     assert ("dummy", "score") in df.columns
     assert df.loc["ds1", ("dummy", "score")] == pytest.approx(1.0)
+
+
+def test_copied_experiment_reads_and_clears_only_the_copy(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    source = Experiment(name="source", datasets=["toy"])
+    source.add_method("pca")
+    coords = np.array([[1.0, 0.0]])
+    source.results = {"pca": {"toy": {"coords": coords}}}
+    source.save()
+
+    root = tmp_path / "experiments"
+    shutil.copytree(root / "source", root / "archive")
+    coords[0, 0] = 2.0
+    source.save()
+
+    archive = read_experiment("archive")
+    np.testing.assert_array_equal(archive.results["pca"]["toy"]["coords"], [[1.0, 0.0]])
+    archive.clear_storage()
+    assert not (root / "archive").exists()
+    reopened = read_experiment("source")
+    np.testing.assert_array_equal(reopened.results["pca"]["toy"]["coords"], coords)
+
+
+def test_saved_experiment_keeps_its_home_when_default_changes(monkeypatch, tmp_path):
+    first = tmp_path / "first"
+    second = tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    monkeypatch.setenv("DRNB_HOME", str(first))
+    experiment = Experiment(name="demo", datasets=["first"])
+    experiment.save()
+
+    monkeypatch.setenv("DRNB_HOME", str(second))
+    Experiment(name="demo", datasets=["second"]).save()
+    experiment.clear_storage()
+
+    assert not (first / "experiments" / "demo").exists()
+    assert read_experiment("demo").datasets == ["second"]
+
+
+def test_reopened_experiment_keeps_its_home_after_chdir(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRNB_HOME", ".")
+    monkeypatch.chdir(tmp_path)
+    Experiment(name="demo", datasets=["first"]).save()
+    experiment = read_experiment("demo")
+
+    other = tmp_path / "other"
+    other.mkdir()
+    monkeypatch.chdir(other)
+    Experiment(name="demo", datasets=["second"]).save()
+    experiment.clear_storage()
+
+    assert not (tmp_path / "experiments" / "demo").exists()
+    assert read_experiment("demo").datasets == ["second"]
 
 
 def test_rerun_on_mismatch_and_clear(monkeypatch, tmp_path):
