@@ -38,6 +38,7 @@ jobs:
         uses: astral-sh/setup-uv@f98e06938123ccabd21905ea5d0069192241f9f1 # v8.3.1
         with:
           version: ${{ env.UV_VERSION }}
+          cache-dependency-glob: uv.lock
 
       - name: Install Python
         run: uv python install "${PYTHON_313}"
@@ -53,6 +54,12 @@ jobs:
 
       - name: Ruff format
         run: uv run --locked ruff format --check .
+
+      - name: Type-check experiment and dispatch code
+        run: >-
+          uv run --locked ty check --error-on-warning
+          src/drnb/experiment src/drnb/nnplugins src/drnb/types.py
+          src/drnb/embed/context.py src/drnb/neighbors/nbrinfo.py
 
       - name: Tests
         env:
@@ -104,6 +111,8 @@ jobs:
         uses: astral-sh/setup-uv@f98e06938123ccabd21905ea5d0069192241f9f1 # v8.3.1
         with:
           version: ${{ env.UV_VERSION }}
+          cache-dependency-glob: ${{ matrix.workspace }}/uv.lock
+          cache-suffix: ${{ matrix.name }}
 
       - name: Install Python
         run: uv python install "${PYTHON_VERSION}"
@@ -173,6 +182,8 @@ jobs:
         uses: astral-sh/setup-uv@f98e06938123ccabd21905ea5d0069192241f9f1 # v8.3.1
         with:
           version: ${{ env.UV_VERSION }}
+          cache-dependency-glob: ${{ matrix.workspace }}/uv.lock
+          cache-suffix: ${{ matrix.name }}
 
       - name: Install Python
         run: uv python install "${PYTHON_VERSION}"
