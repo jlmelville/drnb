@@ -139,11 +139,37 @@ Treat Renovate PRs as useful input, not automatic merge candidates. Before mergi
 - Keep `ncvis` on Python 3.10 and NumPy <2 until a focused build/run spike proves the migration.
 - Treat Torch upgrades as a separate decision with explicit CPU, CUDA, MPS, and old-GPU notes.
 
-Python updates in all projects wait for approval on the Renovate Dependency Dashboard.
-The bot and uv both wait seven days before taking a release. Approve one related group
-at a time. Compare the PR title with the resolved versions in the affected lock and
-the versions actually installed by CI. Recheck when the diff only changes lock metadata.
-The separate GitHub Actions updates keep their existing policy.
+Renovate queues Python packages for approval on the Dependency Dashboard. Both
+Renovate and uv wait seven days after a release. Approve one related group at a
+time. Check for lookup warnings even when the queue is empty.
+
+In the affected workspace, compare a proposed update with the installed version.
+These commands preview a pandas update and print the version in the root environment.
+
+```bash
+uv lock --dry-run --upgrade-package pandas
+uv run --locked python -c "import pandas; print(pandas.__version__)"
+```
+
+Compare the PR title with the version in the changed lock and the CI install log.
+A lock format change alone can pass every test on the old package. If the proposed
+version is missing, try the exact version with
+`uv lock --dry-run --upgrade-package 'package==version'` and review any other
+dependencies it would move. Keep the release delay and existing constraints in
+place. The lock-only policy applies to Python packages so that workflow pins can
+update separately.
+
+### Tool updates
+
+- Ruff, ty and pytest use the root dev group. Check plugin and SDK test tools in
+  their own workspaces.
+- Keep the same explicit uv version in each `astral-sh/setup-uv` step in both
+  workflows. This lets Renovate read the tool version separately from the pinned
+  action. The seven-day delay also applies to uv. Check both CI and the site build
+  when changing it.
+- ShellCheck comes from the Ubuntu runner. Check local actionlint and zizmor
+  versions when auditing workflows. Review the standalone Pillow pin in the
+  site workflow, preview script and notebook site guide together.
 
 ## Linting and type checking
 
