@@ -145,7 +145,7 @@ def read_data(
     dataset: str,
     suffix: str | list[str] | None = None,
     drnb_home: Path | str | None = None,
-    sub_dir: str = "data",
+    sub_dir: str | None = "data",
     as_numpy: bool | DTypeLike = False,
     verbose: bool = False,
 ) -> np.ndarray | pd.DataFrame:
@@ -209,7 +209,10 @@ def read_npy(
     return np.load(data_file_path)
 
 
-def get_pkl_ext(compression: Literal["gzip", "bz2", ""] | None = None) -> str:
+type PickleCompression = Literal["gzip", "bz2", ""]
+
+
+def get_pkl_ext(compression: PickleCompression | None = None) -> str:
     """Get the file extension for a pickle file with the given compression type. If
     compression is None or an empty string, return ".pkl". If compression is "gzip",
     return ".pkl.gz". If compression is "bz2", return ".pkl.bz2". Otherwise, raise a
@@ -233,10 +236,10 @@ def read_pickle(
     drnb_home: Path | str | None = None,
     sub_dir: str | None = None,
     verbose: bool = False,
-    compression: Literal["gzip", "bz2", "any", ""] | list[str] = "any",
-) -> pd.DataFrame | np.ndarray | dict:
-    """Read a pickle file from the data repository and return the data. The compression
-    type can be specified as "gzip", "bz2", "any", or an empty string. If "any" is
+    compression: PickleCompression | Literal["any"] | list[PickleCompression] = "any",
+) -> Any:
+    """Read a pickle file. Legacy files can contain arbitrary Python objects.
+    The compression type can be specified as "gzip", "bz2", "any", or an empty string. If "any" is
     specified, the function will try to read the file with each compression type in
     turn. If the file is not found, a FileNotFoundError is raised."""
     if compression == "any":
@@ -413,7 +416,7 @@ def write_csv(
 
 
 def write_npy(
-    x: np.ndarray,
+    x: np.ndarray | pd.DataFrame | pd.Series,
     name: str,
     suffix: str | list[str] | None = None,
     drnb_home: Path | str | None = None,
@@ -443,7 +446,7 @@ def write_pickle(
     sub_dir: str | None = None,
     create_sub_dir: bool = True,
     verbose: bool = False,
-    compression: Literal["gzip", "bz2", ""] | None = None,
+    compression: PickleCompression | None = None,
     overwrite: bool = True,
 ) -> Path:
     """Write data to a pickle file in the data repository. The data can be a pandas
@@ -473,8 +476,16 @@ def write_pickle(
     return output_path
 
 
+def _json_default(value: object):
+    if isinstance(value, Path):
+        return str(value)
+    if is_dataclass(value) and not isinstance(value, type):
+        return asdict(value)
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
 def write_json(
-    x: dict | Any,
+    x: object,
     name: str,
     suffix: str | list[str] | None = None,
     drnb_home: Path | str | None = None,
@@ -494,12 +505,8 @@ def write_json(
     if verbose:
         log.info("Writing JSON format to %s", data_relative_path(output_path))
 
-    with open(output_path, "w", encoding="utf-8") as f:
-        if is_dataclass(x):
-            f.write(json.dumps(asdict(x), indent=2, ensure_ascii=False))
-        else:
-            # here goes nothing
-            f.write(json.dumps(x, indent=2, ensure_ascii=False))
+    text = json.dumps(x, indent=2, ensure_ascii=False, default=_json_default)
+    output_path.write_text(text, encoding="utf-8")
     return output_path
 
 
@@ -557,7 +564,7 @@ def is_file_type(
     """Check if the file type matches the target file type or ends with the target file
     type. For example, if the target file type is "csv", compare to "csv" or ".csv"."""
     return (file_type is not None and file_type == target_file_type) or (
-        suffix is not None and suffix.endswith(f".{target_file_type}")
+        suffix is not None and ensure_suffix(suffix).endswith(f".{target_file_type}")
     )
 
 
@@ -576,39 +583,31 @@ def write_data(
     files with the given name, suffix, and extension. The file is located in the
     subdirectory of the data repository specified by sub_dir. If the subdirectory does
     not exist, it is created if create_sub_dir is True, otherwise an error is raised.
-    The file type can be one or more of "parquet", "csv", "pkl", or "npy". The paths to
+    The file type can be "parquet", "feather", "csv", "pkl" or "npy". The paths to
     the files are returned."""
     if isinstance(file_type, str):
         file_type = [file_type]
     suffix = ensure_suffix(suffix)
+    args = (name, suffix, drnb_home, sub_dir, create_sub_dir, verbose)
     output_paths = []
     for ftype in file_type:
         if is_file_type("parquet", ftype, suffix):
             if not isinstance(x, pd.DataFrame):
                 continue
-            func = write_parquet
+            output_path = write_parquet(x, *args)
         elif is_file_type("feather", ftype, suffix):
             if not isinstance(x, pd.DataFrame):
                 continue
-            func = write_feather
+            output_path = write_feather(x, *args)
         elif is_file_type("csv", ftype, suffix):
-            func = write_csv
+            output_path = write_csv(x, *args)
         elif is_file_type("pkl", ftype, suffix):
-            func = write_pickle
+            output_path = write_pickle(x, *args)
         elif is_file_type("npy", ftype, suffix):
-            func = write_npy
+            output_path = write_npy(x, *args)
         else:
             raise ValueError(f"Could not detect type of {ftype} to export to")
 
-        output_path = func(
-            x=x,
-            name=name,
-            suffix=suffix,
-            drnb_home=drnb_home,
-            sub_dir=sub_dir,
-            create_sub_dir=create_sub_dir,
-            verbose=verbose,
-        )
         output_paths.append(output_path)
     return output_paths
 

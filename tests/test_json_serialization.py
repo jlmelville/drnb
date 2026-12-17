@@ -1,30 +1,74 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from drnb.embed.pipeline import create_pipeline
 from drnb.io import read_json, write_json
-from drnb.io.dataset import read_data_pipeline
-from drnb.io.pipeline import DatasetPipeline, DatasetPipelineResult
-from drnb.neighbors.compute import NeighborsRequest
-from drnb.triplets import TripletsRequest
+from drnb.io.dataset import read_data_pipeline, read_dataset
+from drnb.io.pipeline import create_data_pipeline
+from drnb.triplets import find_precomputed_triplets
 
 
-def test_pipeline_metadata_round_trip(tmp_path):
-    pipeline = DatasetPipeline(
-        check_for_duplicates=True,
-        neighbors_request=NeighborsRequest(n_neighbors=[10, 20], method="sklearn"),
-        triplets_request=TripletsRequest(n_triplets_per_point=3, seed=17),
+def test_pipeline_filters_targets_by_position_without_neighbors(tmp_path):
+    frame = pd.DataFrame(
+        {"value": [0.0, np.nan, 2.0], "label": ["a", "b", "c"]}, index=[4, 4, 9]
     )
-    result = DatasetPipelineResult(pipeline=pipeline, data_shape=(50, 4))
-    write_json(result, "toy", suffix="pipeline", drnb_home=tmp_path, sub_dir="data")
+    pipeline = create_data_pipeline(
+        ("npy", {}), target_export="feather", drnb_home=tmp_path
+    )
+    pipeline.run("toy", frame, data_cols=["value"], target_cols=["label"])
 
-    saved = read_data_pipeline("toy", drnb_home=tmp_path)
-    assert saved["data_shape"] == [50, 4]
-    settings = saved["pipeline"]
-    assert settings["check_for_duplicates"] is True
-    assert settings["neighbors_request"]["n_neighbors"] == [10, 20]
-    assert settings["neighbors_request"]["method"] == "sklearn"
-    assert settings["triplets_request"]["n_triplets_per_point"] == 3
-    assert settings["triplets_request"]["seed"] == 17
+    data, target = read_dataset("toy", drnb_home=tmp_path)
+    np.testing.assert_array_equal(data, [[0.0], [2.0]])
+    assert isinstance(target, pd.DataFrame)
+    assert target["label"].tolist() == ["a", "c"]
+    assert target["index"].tolist() == [4, 9]
+    assert not (tmp_path / "nn").exists()
 
 
-def test_plain_dict_round_trip(tmp_path):
-    data = {"key": "value", "number": 42}
-    write_json(data, "test-dict", drnb_home=tmp_path)
-    assert read_json("test-dict", drnb_home=tmp_path) == data
+def test_dataset_and_embedding_exports_use_selected_home(tmp_path, monkeypatch):
+    default = tmp_path / "default"
+    default.mkdir()
+    monkeypatch.setenv("DRNB_HOME", str(default))
+    selected = tmp_path / "selected"
+    selected.mkdir()
+    data = np.array([[0, 0], [2, 1], [5, 4], [12, 0]], dtype=np.float32)
+    pipeline = create_data_pipeline(
+        "npy",
+        drnb_home=selected,
+        neighbors={"method": "sklearn", "n_neighbors": [2]},
+        triplets={"n_triplets_per_point": 2, "seed": 17, "file_types": ["npy", "csv"]},
+    )
+    pipeline.run("toy", data)
+    saved = read_data_pipeline("toy", drnb_home=selected)
+    assert saved["data_shape"] == [4, 2]
+    assert saved["pipeline"]["drnb_home"] == str(selected)
+    assert saved["pipeline"]["neighbors_request"]["n_neighbors"] == [3]
+    assert saved["pipeline"]["triplets_request"]["seed"] == 17
+    assert (selected / "triplets/toy.2.17.idx.csv").is_file()
+
+    embedding = create_pipeline(
+        "pca",
+        data_config={"drnb_home": selected},
+        plot=False,
+        export=True,
+        eval_metrics=[("rte", {"n_triplets_per_point": 2, "random_state": 17})],
+    )
+    embedding.pipeline_name = "trial"
+    embedding.run("toy")
+    metadata = read_json("toy", suffix="pca", drnb_home=selected, sub_dir="trial")
+    assert metadata["triplets"][0]["request"]["seed"] == 17
+    assert metadata["evaluations"][0]["eval_type"] == "RTE"
+    for name, folder in [("toy", "triplets"), ("toy-pca-triplets", "trial")]:
+        idx, dist = find_precomputed_triplets(name, folder, 2, drnb_home=selected)
+        assert idx is not None and dist is not None
+        assert idx.shape == dist.shape == (4, 2, 2)
+    assert not list(default.iterdir())
+
+
+def test_invalid_metadata_does_not_truncate_previous_json(tmp_path):
+    original = {"key": "value", "number": 42}
+    write_json(original, "toy", drnb_home=tmp_path)
+    with pytest.raises(TypeError):
+        write_json({"unknown": object()}, "toy", drnb_home=tmp_path)
+    assert read_json("toy", drnb_home=tmp_path) == original

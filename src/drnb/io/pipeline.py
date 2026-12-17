@@ -132,7 +132,13 @@ class DatasetPipeline:
             target_cols=target_cols,
         )
         log.info("Writing pipeline result for %s", name)
-        write_json(result, name=name, sub_dir=self.data_sub_dir, suffix="pipeline")
+        write_json(
+            result,
+            name=name,
+            drnb_home=self.drnb_home,
+            sub_dir=self.data_sub_dir,
+            suffix="pipeline",
+        )
 
         return result
 
@@ -144,11 +150,11 @@ class DatasetPipeline:
         nrows_before = data.shape[0]
         log.info("Removing rows with NAs")
         if isinstance(data, pd.DataFrame):
-            data_nona = data.dropna()
-            data_nona_index = data.index.isin(data_nona.index)
-            data = data_nona
+            # Match targets by row position even when index labels repeat.
+            data_nona_index = ~data.isna().any(axis=1).to_numpy()
+            data = data.iloc[data_nona_index]
         else:
-            data_nona_index = ~np.isnan(data).any(axis=1)
+            data_nona_index = np.asarray(~np.isnan(data).any(axis=1))
             data = data[data_nona_index]
 
         nrows_after = data.shape[0]
@@ -241,11 +247,12 @@ class DatasetPipeline:
             return target_shape, target_output_paths
 
         log.info("Processing target with initial shape %s", target.shape)
-        target = target.loc[dropna_index]
-        target = filter_columns(target, target_cols)
+        target = target.iloc[dropna_index]
+        if target_cols is not None:
+            target = target[target_cols]
 
         # feather format does not support integer column names
-        target.columns = [str(c) for c in target.columns]
+        target = target.rename(columns=str)
         # and also does not serialize an index, so we need to "promote" it to a column
         target = target.reset_index()
 
@@ -289,14 +296,14 @@ class DatasetPipeline:
         self,
         data: np.ndarray | pd.DataFrame,
         name: str,
-        exporters: list[FileExporter],
+        exporters: list[FileExporter] | None,
         what: str,
     ) -> list[str]:
         """Export the data using the exporters. Return the paths to the exported
         files."""
         all_output_paths = []
         log.info("Writing %s for %s", what, name)
-        for exporter in exporters:
+        for exporter in exporters or ():
             output_paths = exporter.export(
                 name,
                 data,
@@ -317,7 +324,7 @@ class DatasetPipeline:
         log.info("Calculating nearest neighbors")
 
         neighbors_output_paths = self.neighbors_request.create_neighbors(
-            data, dataset_name=name, nbr_dir="nn", drnb_home=self.drnb_home
+            numpyfy(data), dataset_name=name, nbr_dir="nn", drnb_home=self.drnb_home
         )
 
         return stringify_paths(neighbors_output_paths)
@@ -331,7 +338,10 @@ class DatasetPipeline:
         log.info("Calculating triplets")
 
         triplet_output_paths = self.triplets_request.create_triplets(
-            data, dataset_name=name, triplet_dir="triplets"
+            numpyfy(data),
+            dataset_name=name,
+            triplet_dir="triplets",
+            drnb_home=self.drnb_home,
         )
 
         return stringify_paths(triplet_output_paths)
@@ -358,7 +368,7 @@ class DatasetPipelineResult:
     url: str | None = None
     tags: list = field(default_factory=list)
     data_cols: list[int] | list[str] | None = field(default_factory=list)
-    target_cols: list[str] = field(default_factory=list)
+    target_cols: list[str] | None = field(default_factory=list)
 
 
 def create_data_pipeline(
@@ -399,6 +409,8 @@ def create_data_pipeline(
             target_exporters=target_exporters,
             neighbors_request=create_neighbors_request(
                 neighbors | {"quiet_plugin_failures": True}
+                if neighbors is not None
+                else None
             ),
             triplets_request=create_triplets_request(triplets),
             verbose=verbose,

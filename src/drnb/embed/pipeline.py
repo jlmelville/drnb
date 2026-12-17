@@ -104,6 +104,7 @@ class EmbedPipelineExporter:
             embed_coords,
             dataset_name=ctx.embed_triplets_name,
             triplet_dir=ctx.experiment_name,
+            drnb_home=ctx.drnb_home,
         )
 
         if "triplets" not in self.export_dict:

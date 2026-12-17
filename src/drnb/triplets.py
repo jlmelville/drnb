@@ -124,7 +124,7 @@ class TripletInfo:
         n_triplets_per_point = int(items[1])
         seed = int(items[2])
 
-        return TripletInfo(name, n_triplets_per_point, seed, triplet_path)
+        return cls(name, n_triplets_per_point, seed, triplet_path)
 
 
 # pylint:disable=too-many-return-statements
@@ -256,7 +256,6 @@ def read_triplets_from_info(
         suffix=triplet_info.idx_suffix,
         sub_dir=None,
         drnb_home=triplet_info.idx_path.parent,
-        as_numpy=np.int64,
         verbose=verbose,
     )
     dist = None
@@ -266,10 +265,11 @@ def read_triplets_from_info(
             suffix=triplet_info.dist_suffix(metric),
             sub_dir=None,
             drnb_home=triplet_info.idx_path.parent,
-            as_numpy=True,
             verbose=verbose,
         )
-    return idx, dist
+    return np.asarray(idx, dtype=np.int64), np.asarray(
+        dist
+    ) if dist is not None else None
 
 
 def find_precomputed_triplets(
@@ -308,7 +308,7 @@ class TripletsRequest(FromDict):
     n_triplets_per_point: int = 5
     seed: int = 42
     file_types: list[str] = field(default_factory=lambda: ["pkl"])
-    metric: list[str] = field(default_factory=lambda: ["euclidean"])
+    metric: str | list[str] = field(default_factory=lambda: ["euclidean"])
 
     def create_triplets(
         self,
@@ -316,6 +316,7 @@ class TripletsRequest(FromDict):
         dataset_name: str,
         triplet_dir: str,
         suffix: str | list[str] | None = None,
+        drnb_home: Path | str | None = None,
     ) -> list[Path]:
         """Create triplets for a dataset. Returns a list of paths to the idx and dist
         files."""
@@ -344,6 +345,7 @@ class TripletsRequest(FromDict):
                     n_triplets_per_point=self.n_triplets_per_point,
                     seed=self.seed,
                     sub_dir=triplet_dir,
+                    drnb_home=drnb_home,
                     create_sub_dir=True,
                     file_type="csv",
                     verbose=True,
@@ -360,6 +362,7 @@ class TripletsRequest(FromDict):
                 self.n_triplets_per_point,
                 self.seed,
                 sub_dir=triplet_dir,
+                drnb_home=drnb_home,
                 create_sub_dir=True,
                 file_type=file_types,
                 verbose=True,

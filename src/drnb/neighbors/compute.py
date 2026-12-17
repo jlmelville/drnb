@@ -39,10 +39,8 @@ _TORCHKNN_METRICS = ("euclidean", "cosine")
 
 def dmat(x: DataSet | np.ndarray) -> np.ndarray:
     """Calculate the pairwise distance matrix for a given data set."""
-    if isinstance(x, tuple) and len(x) == 2:
-        x = x[0]
-    x = numpyfy(x)
-    return sklearn.metrics.pairwise_distances(x)
+    data = x[0] if isinstance(x, tuple) else x
+    return sklearn.metrics.pairwise_distances(numpyfy(data))
 
 
 def create_nn_func(method: str) -> tuple[Callable, dict]:
