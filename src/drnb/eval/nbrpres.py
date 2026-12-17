@@ -30,7 +30,7 @@ def nn_acc(approx_indices: np.ndarray, true_indices: np.ndarray) -> float:
     return np.mean(nn_accv(approx_indices, true_indices))
 
 
-def _search_width(sizes: list[int], n_items: int, include_self: bool) -> int:
+def neighbor_search_width(sizes: list[int], n_items: int, include_self: bool) -> int:
     """Width of a self-first graph covering the feasible neighborhood sizes."""
     if len(sizes) == 0 or min(sizes) < 1:
         raise ValueError("Request at least one positive neighborhood size")
@@ -73,7 +73,7 @@ def get_xy_nbr_idxs(
         if graph is not None and graph.idx.shape[0] != n_items:
             raise ValueError("Expected one neighbor row per embedded point")
 
-    max_n_nbrs = _search_width(n_nbrs, n_items, include_self)
+    max_n_nbrs = neighbor_search_width(n_nbrs, n_items, include_self)
     if not max_n_nbrs:
         return np.empty((n_items, 0), dtype=int), np.empty((n_items, 0), dtype=int)
 
@@ -265,6 +265,8 @@ class _NeighborEval(EmbeddingEval):
             "metric": self.metric,
             "embedding_metric": "euclidean",
             "n_neighbors": max(self._sizes),
+            "neighbor_sizes": self._sizes,
+            "include_self": self.include_self,
         }
 
     def _evaluate_setup(
@@ -278,7 +280,7 @@ class _NeighborEval(EmbeddingEval):
         """Read indices for feasible sizes. Only directed overlap allows an
         approximate input graph when an exact one is unavailable (x_exact=None).
         """
-        width = _search_width(self._sizes, coords.shape[0], self.include_self)
+        width = neighbor_search_width(self._sizes, coords.shape[0], self.include_self)
         if not width:
             return None, None
 

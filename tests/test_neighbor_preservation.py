@@ -155,3 +155,22 @@ def test_color_and_histogram_use_the_requested_units(context, monkeypatch, norma
         )
     finally:
         plt.close(fig)
+
+
+@pytest.mark.parametrize("include_self", [False, True])
+def test_export_uses_largest_feasible_size(context, include_self):
+    from drnb.embed.pipeline import EmbedPipelineExporter
+
+    width = 2 if include_self else 3
+    get_exact_neighbors("toy", width, data=X)
+    evaluation = NbrPreservationEval(n_neighbors=[2, 6, 1], include_self=include_self)
+    cold = evaluation.evaluatev(X, Y, context)
+    exporter = EmbedPipelineExporter()
+    exporter.cache_neighbors(evaluation.requires(), Y, context)
+    assert "neighbors" in exporter.export_dict
+    cached = get_exact_neighbors(context.embed_nn_name, width, sub_dir="run")
+    assert_allclose(cached.idx, neighbors(Y).idx[:, :width])
+    assert_allclose(evaluation.evaluatev(X, Y, context), cold)
+    again = EmbedPipelineExporter()
+    again.cache_neighbors(evaluation.requires(), Y, context)
+    assert not again.export_dict
