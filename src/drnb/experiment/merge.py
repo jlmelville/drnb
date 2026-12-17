@@ -3,8 +3,12 @@ from __future__ import annotations
 import shutil
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 from drnb.experiment.common import (
+    eval_label_set,
     expected_eval_labels,
+    merge_eval_results_by_label,
     merge_evaluations,
     method_signature,
     now_iso,
@@ -75,12 +79,15 @@ def merge_experiments(
                     )
     experiment_dir(merged_name, merged.drnb_home, create=True)
 
-    def copy_from(exp_src: Experiment):
+    def copy_from(exp_src: Experiment, *, first_pass: bool):
         for _, method_name in exp_src.methods:
             merged.results.setdefault(method_name, {})
             merged_method = next(m for m, n in merged.methods if n == method_name)
             signature = param_signature(merged_method, merged.evaluations)
             for dataset, res in exp_src.results.get(method_name, {}).items():
+                # Handle a shared task once, before replacing any destination files.
+                if first_pass and dataset in exp2.results.get(method_name, {}):
+                    continue
                 run_entry = exp_src.run_info.get(method_name, {}).get(dataset)
                 shard_rel = run_entry.get("shard") if run_entry else None
                 if shard_rel:
@@ -102,6 +109,36 @@ def merge_experiments(
                     )
                     # Check the source before replacing any existing result.
                     materialized = exp_src._load_result_shard(src_shard_dir)
+                else:
+                    materialized = res
+                first = (
+                    exp1.results.get(method_name, {}).get(dataset)
+                    if not first_pass
+                    else None
+                )
+                if first is not None and eval_label_set(first) - eval_label_set(
+                    materialized
+                ):
+                    if (
+                        "coords" not in first
+                        or "coords" not in materialized
+                        or not np.array_equal(first["coords"], materialized["coords"])
+                    ):
+                        raise ValueError(
+                            f"Cannot combine evaluations for {method_name} on {dataset} "
+                            "with different coordinates. Use distinct method names."
+                        )
+                    materialized = dict(materialized)
+                    materialized["evaluations"] = merge_eval_results_by_label(
+                        first["evaluations"],
+                        materialized.get("evaluations", []),
+                        merged_expected_labels,
+                    )
+                    shard_rel = merged._write_result_shard(
+                        method_name, dataset, materialized
+                    )
+                    merged.results[method_name][dataset] = materialized
+                elif shard_rel:
                     if dest_shard_dir.exists():
                         shutil.rmtree(dest_shard_dir)
                     dest_shard_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -110,8 +147,7 @@ def merge_experiments(
                         dest_shard_dir, merged._load_result_shard
                     )
                 else:
-                    merged.results[method_name][dataset] = res
-                    materialized = res
+                    merged.results[method_name][dataset] = materialized
                 status, completed, expected_count, _ = result_progress(
                     materialized, merged_expected_labels
                 )
@@ -130,8 +166,8 @@ def merge_experiments(
                     **({"version_info": version_info} if version_info else {}),
                 }
 
-    copy_from(exp1)
-    copy_from(exp2)
+    copy_from(exp1, first_pass=True)
+    copy_from(exp2, first_pass=False)
 
     merged.name = merged_name
     return merged

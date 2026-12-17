@@ -152,10 +152,10 @@ def labels_for_evaluator(evaluator: Any) -> list[str]:
         if not isinstance(neighbors, (list, tuple)):
             neighbors = [neighbors]
         try:
-            return [short_col(to_str(n)) for n in neighbors]
+            return [to_str(n) for n in neighbors]
         except TypeError:
             pass
-    return [short_col(str(evaluator))]
+    return [str(evaluator)]
 
 
 def expected_eval_labels(evaluations: list[Any]) -> list[str]:
@@ -175,16 +175,13 @@ def _check_unique_labels(labels: list[str]) -> None:
     seen = set()
     for label in labels:
         if label in seen:
-            raise ValueError(
-                f"Ambiguous evaluation label {label!r}. "
-                "Use separate experiments for metrics with the same short name."
-            )
+            raise ValueError(f"Duplicate evaluation label {label!r}")
         seen.add(label)
 
 
 def results_by_label(evaluations: list) -> dict[str, Any]:
-    """Preserve short column names without silently losing a result."""
-    labels = [short_col(ev.label) for ev in evaluations]
+    """Index scores by the full labels stored in the result shard."""
+    labels = [ev.label for ev in evaluations]
     _check_unique_labels(labels)
     return dict(zip(labels, evaluations, strict=True))
 
@@ -194,8 +191,7 @@ def merge_eval_results_by_label(
 ) -> list:
     label_map = results_by_label(existing or []) | results_by_label(new or [])
     merged: list[Any] = []
-    expected_set = [short_col(lbl) for lbl in expected_labels]
-    for lbl in expected_set:
+    for lbl in expected_labels:
         if lbl in label_map:
             merged.append(label_map.pop(lbl))
     merged.extend(label_map.values())

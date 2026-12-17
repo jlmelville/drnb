@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from drnb.experiment.common import (
@@ -7,6 +8,7 @@ from drnb.experiment.common import (
     expected_eval_labels,
     param_signature,
     results_by_label,
+    short_col,
 )
 from drnb.experiment.persistence import LazyResult
 
@@ -41,16 +43,17 @@ def status(experiment: "Experiment"):
                 and run_entry is not None
                 and current_sig != run_entry.get("signature")
             )
-            if sig_mismatch or run_entry is None:
+            if (
+                sig_mismatch
+                or run_entry is None
+                or completed is None
+                or expected != len(expected_labels)
+            ):
                 status_value, completed, expected, _ = result_progress(
                     res, expected_labels
                 )
             else:
                 status_value = run_entry.get("status", "missing")
-                if completed is None or expected is None:
-                    status_value, completed, expected, _ = result_progress(
-                        res, expected_labels
-                    )
             if status_value == RUN_STATUS_PARTIAL_EVALS and expected is not None:
                 df.loc[dataset, method] = (
                     f"{RUN_STATUS_PARTIAL_EVALS}({completed}/{expected})"
@@ -75,38 +78,31 @@ def to_df(
         methods = [methods]
     if not methods:
         return pd.DataFrame()
-    if metrics is None:
-        metrics = []
-        for method in methods:
-            method_results = experiment.results.get(method, {})
-            for metric_name in get_metric_names(method_results):
-                if metric_name not in metrics:
-                    metrics.append(metric_name)
-        if not metrics:
-            return pd.DataFrame()
     if datasets is None:
         datasets = experiment.datasets
-    dfs = []
-    for method in methods:
-        method_results = experiment.results.get(method, {})
-        df = pd.DataFrame(index=datasets, columns=metrics)
-        for dataset in datasets:
-            res = method_results.get(dataset)
-            if not res or "evaluations" not in res:
-                continue
-            if isinstance(res, LazyResult):
-                res = res.materialize()
-            eval_map = results_by_label(res["evaluations"])
-            df.loc[dataset] = [
-                eval_map[key].value if key in eval_map else None for key in metrics
-            ]
-        dfs.append(df)
-    df = pd.concat(dfs, axis=1, keys=methods)
 
-    index = pd.MultiIndex.from_product(
-        [methods, dfs[0].columns], names=["method", "metric"]
+    rows = {
+        method: _score_rows(experiment.results.get(method, {}), datasets)
+        for method in methods
+    }
+    labels = list(
+        dict.fromkeys(
+            label for group in rows.values() for row in group for label in row
+        )
     )
-    return df.reindex(index, axis=1)
+    if not labels and metrics is None:
+        return pd.DataFrame()
+    # Use one mapping across methods and datasets, even for partial results.
+    columns = _metric_columns(
+        labels, metrics, expected_eval_labels(experiment.evaluations)
+    )
+    frames = [
+        pd.DataFrame(
+            rows[method], index=datasets, columns=list(columns.values())
+        ).set_axis(list(columns), axis=1)
+        for method in methods
+    ]
+    return pd.concat(frames, axis=1, keys=methods, names=["method", "metric"])
 
 
 def plot(
@@ -203,34 +199,64 @@ def plot(
     plt.show()
 
 
+def _score_rows(results: dict[str, Any], datasets: list[str]) -> list[dict[str, float]]:
+    rows = []
+    for dataset in datasets:
+        result = results.get(dataset)
+        evaluations = result.get("evaluations", []) if result else []
+        rows.append(
+            {key: ev.value for key, ev in results_by_label(evaluations).items()}
+        )
+    return rows
+
+
+def _metric_columns(
+    labels: list[str],
+    metrics: list[str] | None = None,
+    expected: list[str] | None = None,
+) -> dict[str, str]:
+    """Map report headings to stored labels. Shorten only unambiguous names."""
+    configured = set(expected or [])
+    short_counts = Counter(short_col(label) for label in configured)
+    for label in set(labels) - configured:
+        if short_counts[label] > 1:
+            raise ValueError(
+                f"Ambiguous stored metric {label!r}. Recompute its scores."
+            )
+    known = configured.union(labels)
+    counts = Counter(short_col(label) for label in known)
+    columns = {
+        short_col(label) if counts[short_col(label)] == 1 else label: label
+        for label in labels
+    }
+    if metrics is None:
+        return columns
+
+    selected = {}
+    for key in metrics:
+        if key not in known and counts[key] > 1:
+            choices = sorted(label for label in known if short_col(label) == key)
+            raise ValueError(f"Ambiguous metric {key!r}. Choose from {choices}")
+        selected[key] = columns.get(key, key)
+    return selected
+
+
 def get_metric_names(results: dict[str, Any]) -> list[str]:
-    """Get the metric names from the first entry in the results dictionary."""
-    first = next(iter(results.values()), None)
-    if not first or "evaluations" not in first:
-        return []
-    if isinstance(first, LazyResult):
-        first = first.materialize()
-    return list(results_by_label(first["evaluations"]))
+    """List report headings across all datasets, including partial results."""
+    rows = _score_rows(results, list(results))
+    labels = list(dict.fromkeys(key for row in rows for key in row))
+    return list(_metric_columns(labels))
 
 
 def results_to_df(results: dict[str, Any], datasets: list[str] | None = None):
     """Convert the results of an experiment to a DataFrame."""
     import pandas as pd
 
-    col_names = get_metric_names(results)
-    if not col_names:
-        return pd.DataFrame()
     if datasets is None:
-        datasets = list(results.keys())
-    df = pd.DataFrame(index=datasets, columns=col_names)
-    for name in datasets:
-        res = results.get(name)
-        if isinstance(res, LazyResult):
-            res = res.materialize()
-        if not res or "evaluations" not in res:
-            continue
-        eval_map = results_by_label(res["evaluations"])
-        df.loc[name] = [
-            eval_map[key].value if key in eval_map else None for key in col_names
-        ]
+        datasets = list(results)
+    rows = _score_rows(results, datasets)
+    df = pd.DataFrame(rows, index=datasets)
+    if df.empty:
+        return pd.DataFrame()
+    df.columns = list(_metric_columns(list(df.columns)))
     return df

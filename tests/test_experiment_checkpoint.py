@@ -329,7 +329,11 @@ def test_status_reports_completed_with_parametrized_evals(monkeypatch, tmp_path)
 
 def test_expected_eval_labels_expand_parametrized_evals():
     labels = expected_eval_labels(["rte", ("nnp", {"n_neighbors": [15, 50]})])
-    assert labels == ["rte-5", "nnp-15", "nnp-50"]
+    assert labels == [
+        "rte-5-euclidean",
+        "nnp-15-noself-euclidean",
+        "nnp-50-noself-euclidean",
+    ]
 
 
 def test_merge_allows_union_and_missing(monkeypatch, tmp_path):
@@ -718,3 +722,31 @@ def test_manifest_written_per_dataset_on_failure(monkeypatch, tmp_path):
     loaded.run()
 
     assert calls == ["ds2"]
+
+
+def test_continued_run_keeps_its_home(monkeypatch, tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    for home, n in ((first, 4), (second, 6)):
+        (home / "data").mkdir(parents=True)
+        for name in ("initial", "later"):
+            np.save(home / "data" / f"{name}-data.npy", np.arange(3 * n).reshape(n, 3))
+
+    monkeypatch.setenv("DRNB_HOME", str(first))
+    live = Experiment(name="same", datasets=["initial"])
+    live.add_method("pca")
+    live.run()
+
+    monkeypatch.setenv("DRNB_HOME", str(second))
+    peer = Experiment(name="same", datasets=["initial"])
+    peer.add_method("pca")
+    peer.run()
+    assert peer.results["pca"]["initial"]["coords"].shape == (6, 2)
+    manifest = second / "experiments" / "same" / "manifest.json"
+    before = manifest.read_bytes()
+
+    live.add_dataset("later")
+    live.run()
+    assert manifest.read_bytes() == before
+    monkeypatch.setenv("DRNB_HOME", str(first))
+    reopened = read_experiment("same")
+    assert reopened.results["pca"]["later"]["coords"].shape == (4, 2)
