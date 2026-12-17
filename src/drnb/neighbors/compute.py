@@ -4,7 +4,7 @@ import itertools
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, cast
+from typing import Callable
 
 import numpy as np
 import scipy.sparse
@@ -77,10 +77,6 @@ def _lookup_nn_plugin(method: str):
         return get_registry().lookup(method)
     except (FileNotFoundError, NotADirectoryError):
         return None
-
-
-def _plugin_available(method: str) -> bool:
-    return _lookup_nn_plugin(method) is not None
 
 
 def _plugin_default_params(method: str) -> dict:
@@ -228,7 +224,11 @@ def calculate_neighbors(
     quiet_plugin_failures: bool = False,
     quiet_plugin_logs: bool = False,
 ) -> NearestNeighbors:
-    """Calculate nearest neighbors for a given data set."""
+    """Calculate neighbors with a named backend or an automatic search policy.
+
+    Exact and approximate searches can fall back to another eligible backend.
+    Explicit plugin requests use only the requested plugin.
+    """
     from drnb.nnplugins.external import NNPluginWorkspaceError
 
     n_neighbors = int(n_neighbors)
@@ -246,36 +246,44 @@ def calculate_neighbors(
         )
         eff_n_neighbors = n_items
 
-    methods = [method]
-    if method in ("exact", "approximate"):
-        if method == "exact":
-            methods = _preferred_exact_methods()[metric]
-        else:
-            methods = _preferred_fast_methods()[metric]
+    automatic = method in ("exact", "approximate")
+    if method == "exact":
+        methods = _preferred_exact_methods()[metric]
+    elif method == "approximate":
+        methods = _preferred_fast_methods()[metric]
+    else:
+        methods = [method]
 
-    # this loop is used to hedge against neighbor plugin failures due to a failed
-    # installation of FAISS (which is more than likely). It will try FAISS if it can,
-    # and then fall back to the next best method. In general, the other neighbor plugins
-    # should have installed just fine, so if there are other failures, that's not a
-    # good sign.
-    for method in methods:
-        # if FAISS is not available, skip it
-        if method == "faiss" and not env_flag("DRNB_NN_FAISS", True):
+    for backend in methods:
+        if backend == "faiss" and not env_flag("DRNB_NN_FAISS", True):
+            if not automatic:
+                raise ValueError("faiss is disabled by DRNB_NN_FAISS")
             continue
+        plugin_spec = None
+        if backend in NN_PLUGIN_DEFAULTS:
+            plugin_spec = _lookup_nn_plugin(backend)
+            if automatic and plugin_spec is not None:
+                plugin_spec = plugin_spec.for_automatic_search()
+            if plugin_spec is None:
+                if automatic:
+                    continue
+                raise ValueError(
+                    f"Nearest neighbor plugin '{backend}' is not registered"
+                )
+
         if verbose:
-            log.info("Using '%s' to find nearest neighbors", method)
-        if verbose and method != "faiss" and (n_items > 10000 or data.shape[1] > 10000):
-            log.warning(
-                "Exact nearest neighbors search with %s might take a while", method
-            )
+            log.info("Using '%s' to find nearest neighbors", backend)
+        if (
+            verbose
+            and backend != "faiss"
+            and (n_items > 10000 or data.shape[1] > 10000)
+        ):
+            log.warning("Nearest neighbors search with %s might take a while", backend)
 
-        plugin_spec = _lookup_nn_plugin(method)
-
-        computation_result = None
         try:
             if plugin_spec is not None:
                 computation_result = _compute_neighbors_plugin(
-                    method=method,
+                    method=backend,
                     plugin_spec=plugin_spec,
                     data=data,
                     eff_n_neighbors=eff_n_neighbors,
@@ -297,32 +305,32 @@ def calculate_neighbors(
                     data=data,
                     eff_n_neighbors=eff_n_neighbors,
                     metric=metric,
-                    method=method,
+                    method=backend,
                     return_distance=return_distance,
                     include_self=include_self,
                     verbose=verbose,
                     method_kwds=method_kwds,
                 )
         except NNPluginWorkspaceError as e:
-            msg = f"Error computing neighbors with {method}: {e}"
-            if quiet_plugin_failures:
-                log.info(msg)
-            elif method == "faiss":
+            msg = f"Error computing neighbors with {backend}: {e}"
+            if not automatic:
+                raise ValueError(msg) from e
+            if quiet_plugin_failures or backend == "faiss":
                 log.info(msg)
             else:
                 log.error(msg)
             continue
         break
 
-    if computation_result is None:
-        raise ValueError(f"Failed to compute neighbors with {methods=}")
+    else:
+        raise ValueError(f"No available {method} neighbor search for metric {metric!r}")
 
     nn_info = NbrInfo(
         name=name,
         n_nbrs=n_neighbors,
-        method=method,
+        method=backend,
         metric=metric,
-        exact=_is_exact_method(method),
+        exact=_is_exact_method(backend),
         has_distances=computation_result.has_distances,
         idx_path=None,
         dist_path=None,
@@ -476,7 +484,7 @@ def _zip_algs(metrics, method_name):
 
 
 def _is_exact_method(method):
-    return method in ("faiss", "torchknn", "sklearn")
+    return method in ("faiss", "torchknn", "sklearn", "pynndescentbf")
 
 
 def _find_exact_method(metric):
@@ -501,12 +509,10 @@ def _preferred_fast_methods():
         pynndescent_mod.PYNNDESCENT_METRICS.keys(), "pynndescent"
     ):
         metric_algs[metric].append(method)
-    if _plugin_available("hnsw"):
-        for metric, method in _zip_algs(_HNSW_METRICS, "hnsw"):
-            metric_algs[metric].append(method)
-    if _plugin_available("annoy"):
-        for metric, method in _zip_algs(_ANNOY_METRICS, "annoy"):
-            metric_algs[metric].append(method)
+    for metric, method in _zip_algs(_HNSW_METRICS, "hnsw"):
+        metric_algs[metric].append(method)
+    for metric, method in _zip_algs(_ANNOY_METRICS, "annoy"):
+        metric_algs[metric].append(method)
     return metric_algs
 
 
@@ -575,12 +581,12 @@ class NeighborsRequest(FromDict):
         if suffix:
             nbrs_name = f"{nbrs_name}-{suffix}"
 
-        if not isinstance(self.metric, (list, tuple)):
-            self.metric = [self.metric]
-        self.metric = cast(list[str], self.metric)
+        metrics = [self.metric] if isinstance(self.metric, str) else self.metric
+        # Existing callers can override the default via params["method"].
+        params = {"method": self.method} | self.params
 
         neighbors_output_paths: list[Path] = []
-        for metric in self.metric:
+        for metric in metrics:
             neighbors_data = calculate_neighbors(
                 data=data,
                 n_neighbors=max_n_neighbors,
@@ -588,7 +594,7 @@ class NeighborsRequest(FromDict):
                 return_distance=True,
                 verbose=self.verbose,
                 name=nbrs_name,
-                **self.params,
+                **params,
                 quiet_plugin_failures=self.quiet_plugin_failures,
                 quiet_plugin_logs=self.quiet_plugin_logs,
             )
@@ -616,6 +622,7 @@ def create_neighbors_request(neighbors_kwds: dict | None) -> NeighborsRequest | 
     """Create a neighbors request from configuration."""
     if neighbors_kwds is None:
         return None
+    neighbors_kwds = neighbors_kwds.copy()
     for key in ["metric", "n_neighbors"]:
         if key in neighbors_kwds and not isinstance(neighbors_kwds[key], (list, tuple)):
             neighbors_kwds[key] = [neighbors_kwds[key]]

@@ -263,14 +263,17 @@ def _run_plugin_process(
     stderr_level: int = logging.WARNING,
     quiet_plugin_logs: bool = False,
 ) -> None:
-    proc = subprocess.Popen(  # noqa: S603
-        cmd,
-        cwd=cwd,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        env=env,
-    )
+    try:
+        proc = subprocess.Popen(  # noqa: S603
+            cmd,
+            cwd=cwd,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+        )
+    except OSError as exc:
+        workspace.fail(f"Cannot launch {cmd[0]}: {exc}")
     assert proc.stdout and proc.stderr
     stdout_logger = (
         log.getChild(f"nn_plugin.{workspace.method}.stdout")
@@ -355,7 +358,15 @@ def _default_runner(spec: NNPluginSpec) -> list[str]:
     uv_var = os.environ.get("UV", "uv")
     uv_path = shutil.which(uv_var)
     if uv_path:
-        return [uv_path, "run", "--color", "never", "--quiet", "drnb-nn-plugin-run.py"]
+        return [
+            uv_path,
+            "run",
+            "--locked",
+            "--color",
+            "never",
+            "--quiet",
+            "drnb-nn-plugin-run.py",
+        ]
     raise NNPluginWorkspaceError(
         f"[nn-plugin:{spec.method}] uv executable '{uv_var}' not found in PATH; set UV to override"
     )
