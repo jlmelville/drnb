@@ -15,7 +15,6 @@ REINSTALL_ALL=0
 REINSTALL_PLUGINS=()
 PLUGIN_INSTALL_ATTEMPTS=0
 FAILED_PLUGIN_INSTALLS=()
-MISSING_REQUESTED_PLUGINS=()
 
 usage() {
   cat <<'EOF'
@@ -26,19 +25,26 @@ Options:
   --refresh-locks       Refresh each selected workspace lockfile with `uv lock`
                         before syncing. This is a mutating maintenance path.
                         The default is `uv sync --locked`.
-  --reinstall-sdk, -s   Pass `--reinstall-package` flags so core/plugins pick up SDK
-                        changes without bumping versions. Applies to both embedder
-                        and NN SDKs. When the 3.10 SDK is present, it will also be
-                        reinstalled.
-  --reinstall-all, -a   Reinstall all plugins (embedder and NN) to pick up SDK changes
-                        without bumping versions.
+  --reinstall-sdk, -s   Reinstall SDKs in their own workspaces, the core and
+                        each selected plugin, without a version bump.
+  --reinstall-all, -a   Reinstall every plugin and its SDK in that plugin's workspace.
   --reinstall <name>, -r <name>
-                        Reinstall a specific plugin by name (e.g., topometry). Can
-                        be repeated to target multiple plugins. Applies to both
-                        embedder plugins (plugins/<name>) and NN plugins
-                        (nn-plugins/<name>). SDK reinstall is not affected when a
-                        name is supplied.
+                        Reinstall the named embedder or NN plugin and its SDK.
+                        Repeat to select multiple plugins. SDK workspaces and
+                        core are always synced. Unknown names stop the install.
 EOF
+}
+
+# Match directory names exactly before --fresh or --refresh-locks can change anything.
+check_plugin_name() {
+  local dir
+  for dir in "$ROOT_DIR"/{plugins,nn-plugins}/*; do
+    if [[ "${dir##*/}" == "$1" && -f "$dir/pyproject.toml" ]]; then
+      return 0
+    fi
+  done
+  echo "[drnb-install] Requested plugin '$1' not found under plugins/ or nn-plugins/" >&2
+  return 1
 }
 
 while [[ $# -gt 0 ]]; do
@@ -60,7 +66,8 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --reinstall|-r)
-      if [[ -n "${2-}" && "${2#-}" == "${2}" ]]; then
+      if [[ -n "${2-}" && "$2" != -* ]]; then
+        check_plugin_name "$2"
         REINSTALL_PLUGINS+=("$2")
         shift 2
       else
@@ -81,13 +88,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-declare -A REQUESTED_PLUGINS=()
-if [[ ${#REINSTALL_PLUGINS[@]} -gt 0 ]]; then
-  for name in "${REINSTALL_PLUGINS[@]}"; do
-    REQUESTED_PLUGINS["$name"]=0
-  done
-fi
-
 if ! command -v "$UV_BIN" >/dev/null 2>&1; then
   echo "[drnb-install] uv binary not found (looked for '$UV_BIN'); set UV=/path/to/uv or install uv." >&2
   exit 1
@@ -103,14 +103,14 @@ display_dir() {
 }
 
 run_uv() {
-  # Ignore any caller-activated venv so each workspace uses its own project .venv.
-  env -u VIRTUAL_ENV "$UV_BIN" "$@"
+  # Otherwise uv can sync every project into the same caller-owned environment.
+  env -u VIRTUAL_ENV -u UV_PROJECT_ENVIRONMENT "$UV_BIN" "$@"
 }
 
 sync_dir() {
   local dir="$1"
-  local pkg="${2:-}"
-  local reinstall="${3:-0}"
+  shift
+  local pkg
   local sync_args=(--locked)
   if [[ $FRESH -eq 1 && -d "$dir/.venv" ]]; then
     echo "[drnb-install] Removing existing virtualenv at $dir/.venv"
@@ -120,18 +120,54 @@ sync_dir() {
     echo "[drnb-install] Refreshing lockfile in $(display_dir "$dir")"
     (cd "$dir" && run_uv lock) || return
   fi
-  if [[ $reinstall -eq 1 && -n "$pkg" ]]; then
-    for p in $pkg; do
-      sync_args+=(--reinstall-package "$p")
-    done
-  fi
+  for pkg in "$@"; do
+    sync_args+=(--reinstall-package "$pkg")
+  done
   (cd "$dir" && run_uv sync "${sync_args[@]}")
 }
 
-record_plugin_failure() {
-  local name="$1"
-  FAILED_PLUGIN_INSTALLS+=("$name")
-  echo "[drnb-install] !! Failed to install $name (continuing)" >&2
+sync_required() {
+  echo "[drnb-install] Installing $(display_dir "$1")"
+  if [[ $REINSTALL_SDK -eq 1 ]]; then
+    sync_dir "$@"
+  else
+    sync_dir "$1"
+  fi
+}
+
+plugin_selected() {
+  if [[ $REINSTALL_ALL -eq 1 || ${#REINSTALL_PLUGINS[@]} -eq 0 ]]; then
+    return 0
+  fi
+  local name
+  for name in "${REINSTALL_PLUGINS[@]}"; do
+    if [[ "$name" == "$1" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+sync_plugin() {
+  local dir="$1"
+  local sdk
+  if [[ $REINSTALL_ALL -eq 0 && ${#REINSTALL_PLUGINS[@]} -eq 0 && $REINSTALL_SDK -eq 0 ]]; then
+    sync_dir "$dir"
+    return
+  fi
+
+  # Each plugin declares a versioned local SDK in [tool.uv.sources].
+  if ! sdk=$(grep -Eo -m 1 '^drnb-(nn-)?plugin-sdk-[0-9]+' "$dir/pyproject.toml"); then
+    echo "[drnb-install] Cannot identify the SDK in $dir/pyproject.toml" >&2
+    return 1
+  fi
+  if [[ $REINSTALL_ALL -eq 1 || ${#REINSTALL_PLUGINS[@]} -gt 0 ]]; then
+    # Both plugin families use the SDK prefix followed by the folder name.
+    local package="${sdk%-sdk-*}-${dir##*/}"
+    sync_dir "$dir" "$package" "$sdk"
+  else
+    sync_dir "$dir" "$sdk"
+  fi
 }
 
 print_summary() {
@@ -152,135 +188,32 @@ print_summary() {
       echo "[drnb-install]     - $name"
     done
   fi
-
-  if [[ ${#MISSING_REQUESTED_PLUGINS[@]} -gt 0 ]]; then
-    echo "[drnb-install]   requested plugins not found:"
-    for name in "${MISSING_REQUESTED_PLUGINS[@]}"; do
-      echo "[drnb-install]     - $name"
-    done
-  fi
 }
 
 SDK_ROOT="$ROOT_DIR/plugin-sdks"
 SDK_MAIN="drnb-plugin-sdk-313"
-SDK_ALT="drnb-plugin-sdk-310"
 NN_SDK_ROOT="$ROOT_DIR/nn-plugin-sdks"
 NN_SDK_MAIN="drnb-nn-plugin-sdk-313"
 
-echo "[drnb-install] Installing $SDK_MAIN from $SDK_ROOT/$SDK_MAIN"
-sync_dir "$SDK_ROOT/$SDK_MAIN" "$SDK_MAIN" "$REINSTALL_SDK"
+sync_required "$SDK_ROOT/$SDK_MAIN" "$SDK_MAIN"
+for sdk_dir in "$SDK_ROOT"/drnb-plugin-sdk-{312,310} "$NN_SDK_ROOT"/drnb-nn-plugin-sdk-{313,312}; do
+  [[ -d "$sdk_dir" ]] || continue
+  sync_required "$sdk_dir" "${sdk_dir##*/}"
+done
+sync_required "$ROOT_DIR" "$SDK_MAIN" "$NN_SDK_MAIN"
 
-if [[ -d "$SDK_ROOT/drnb-plugin-sdk-312" ]]; then
-  echo "[drnb-install] Installing drnb-plugin-sdk-312 from $SDK_ROOT/drnb-plugin-sdk-312"
-  sync_dir "$SDK_ROOT/drnb-plugin-sdk-312" "drnb-plugin-sdk-312" "$REINSTALL_SDK"
-fi
+for plugin_dir in "$ROOT_DIR"/{plugins,nn-plugins}/*; do
+  [[ -f "$plugin_dir/pyproject.toml" ]] || continue
+  plugin_selected "${plugin_dir##*/}" || continue
 
-if [[ -d "$SDK_ROOT/drnb-plugin-sdk-310" ]]; then
-  echo "[drnb-install] Installing drnb-plugin-sdk-310 from $SDK_ROOT/drnb-plugin-sdk-310"
-  sync_dir "$SDK_ROOT/drnb-plugin-sdk-310" "drnb-plugin-sdk-310" "$REINSTALL_SDK"
-fi
-
-if [[ -d "$NN_SDK_ROOT/$NN_SDK_MAIN" ]]; then
-  echo "[drnb-install] Installing $NN_SDK_MAIN from $NN_SDK_ROOT/$NN_SDK_MAIN"
-  sync_dir "$NN_SDK_ROOT/$NN_SDK_MAIN" "$NN_SDK_MAIN" "$REINSTALL_SDK"
-fi
-
-if [[ -d "$NN_SDK_ROOT/drnb-nn-plugin-sdk-312" ]]; then
-  echo "[drnb-install] Installing drnb-nn-plugin-sdk-312 from $NN_SDK_ROOT/drnb-nn-plugin-sdk-312"
-  sync_dir "$NN_SDK_ROOT/drnb-nn-plugin-sdk-312" "drnb-nn-plugin-sdk-312" "$REINSTALL_SDK"
-fi
-
-echo "[drnb-install] Installing drnb core package from $ROOT_DIR"
-sync_dir "$ROOT_DIR" "$SDK_MAIN $NN_SDK_MAIN" "$REINSTALL_SDK"
-
-PLUGIN_ROOT="$ROOT_DIR/plugins"
-if [[ -d "$PLUGIN_ROOT" ]]; then
-  echo "[drnb-install] Installing plugins under $PLUGIN_ROOT (best effort)"
-  for plugin_dir in "$PLUGIN_ROOT"/*; do
-    [[ -d "$plugin_dir" ]] || continue
-    if [[ ! -f "$plugin_dir/pyproject.toml" ]]; then
-      continue
-    fi
-    plugin_name="${plugin_dir##*/}"
-    reinstall_plugin=0
-    if [[ $REINSTALL_ALL -eq 1 ]]; then
-      reinstall_plugin=1
-      if [[ -n "${REQUESTED_PLUGINS[$plugin_name]+_}" ]]; then
-        REQUESTED_PLUGINS["$plugin_name"]=1
-      fi
-    elif [[ ${#REINSTALL_PLUGINS[@]} -gt 0 ]]; then
-      if [[ -n "${REQUESTED_PLUGINS[$plugin_name]+_}" ]]; then
-        REQUESTED_PLUGINS["$plugin_name"]=1
-        reinstall_plugin=1
-      else
-        continue
-      fi
-    fi
-
-    pkg_flag="$SDK_MAIN"
-    if grep -q "drnb-plugin-sdk-310" "$plugin_dir/pyproject.toml"; then
-      pkg_flag="$SDK_ALT"
-    elif grep -q "drnb-plugin-sdk-312" "$plugin_dir/pyproject.toml"; then
-      pkg_flag="drnb-plugin-sdk-312"
-    fi
-
-    echo "[drnb-install] -> plugins/$plugin_name"
-    PLUGIN_INSTALL_ATTEMPTS=$((PLUGIN_INSTALL_ATTEMPTS + 1))
-    if ! sync_dir "$plugin_dir" "$pkg_flag" "$reinstall_plugin"; then
-      record_plugin_failure "plugins/$plugin_name"
-    fi
-  done
-else
-  echo "[drnb-install] No plugins directory found at $PLUGIN_ROOT; skipping plugin installs"
-fi
-
-NN_PLUGIN_ROOT="$ROOT_DIR/nn-plugins"
-if [[ -d "$NN_PLUGIN_ROOT" ]]; then
-  echo "[drnb-install] Installing NN plugins under $NN_PLUGIN_ROOT (best effort)"
-  for plugin_dir in "$NN_PLUGIN_ROOT"/*; do
-    [[ -d "$plugin_dir" ]] || continue
-    if [[ ! -f "$plugin_dir/pyproject.toml" ]]; then
-      continue
-    fi
-    plugin_name="${plugin_dir##*/}"
-    reinstall_plugin=0
-    if [[ $REINSTALL_ALL -eq 1 ]]; then
-      reinstall_plugin=1
-      if [[ -n "${REQUESTED_PLUGINS[$plugin_name]+_}" ]]; then
-        REQUESTED_PLUGINS["$plugin_name"]=1
-      fi
-    elif [[ ${#REINSTALL_PLUGINS[@]} -gt 0 ]]; then
-      if [[ -n "${REQUESTED_PLUGINS[$plugin_name]+_}" ]]; then
-        REQUESTED_PLUGINS["$plugin_name"]=1
-        reinstall_plugin=1
-      else
-        continue
-      fi
-    fi
-
-    pkg_flag="$NN_SDK_MAIN"
-    if grep -q "drnb-nn-plugin-sdk-312" "$plugin_dir/pyproject.toml"; then
-      pkg_flag="drnb-nn-plugin-sdk-312"
-    fi
-
-    echo "[drnb-install] -> nn-plugins/$plugin_name"
-    PLUGIN_INSTALL_ATTEMPTS=$((PLUGIN_INSTALL_ATTEMPTS + 1))
-    if ! sync_dir "$plugin_dir" "$pkg_flag" "$reinstall_plugin"; then
-      record_plugin_failure "nn-plugins/$plugin_name"
-    fi
-  done
-else
-  echo "[drnb-install] No NN plugins directory found at $NN_PLUGIN_ROOT; skipping NN plugin installs"
-fi
-
-if [[ ${#REINSTALL_PLUGINS[@]} -gt 0 ]]; then
-  for name in "${!REQUESTED_PLUGINS[@]}"; do
-    if [[ ${REQUESTED_PLUGINS[$name]} -eq 0 ]]; then
-      echo "[drnb-install] !! Requested plugin '$name' not found under plugins/ or nn-plugins/" >&2
-      MISSING_REQUESTED_PLUGINS+=("$name")
-    fi
-  done
-fi
+  plugin_path=$(display_dir "$plugin_dir")
+  echo "[drnb-install] -> $plugin_path"
+  PLUGIN_INSTALL_ATTEMPTS=$((PLUGIN_INSTALL_ATTEMPTS + 1))
+  if ! sync_plugin "$plugin_dir"; then
+    FAILED_PLUGIN_INSTALLS+=("$plugin_path")
+    echo "[drnb-install] !! Failed to install $plugin_path (continuing)" >&2
+  fi
+done
 
 print_summary
 echo "[drnb-install] Done"

@@ -38,9 +38,10 @@ plugin failure is reported in the final summary but does not abort the whole ins
 plugins depend on native packages, old Python versions, GPU-specific PyTorch builds, or manual local
 setup.
 
-If you need to make changes to one of the plugins (e.g. adjusting the version of `pytorch`), then
-run `./scripts/install.sh --reinstall-all` to reinstall all plugin packages without requiring SDK
-version bumps. To target a single plugin, use `./scripts/install.sh --reinstall <name>`.
+Use `./scripts/install.sh --reinstall pacmap` to reinstall a plugin and its SDK by plugin folder
+name. Repeat `--reinstall <name>` to select more plugins, or use `--reinstall-all` for all of them.
+After editing an SDK without bumping its version, use `./scripts/install.sh --reinstall-sdk` to
+refresh its copies in the core and plugin environments.
 
 To deliberately refresh lockfiles during maintenance, use `./scripts/install.sh --refresh-locks`.
 

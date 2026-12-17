@@ -74,12 +74,16 @@ The full install path is:
 - Syncs use `uv sync --locked` by default.
 - `--refresh-locks` runs `uv lock` in each selected workspace before syncing from the refreshed
   lockfile.
-- Any caller-activated virtual environment is ignored for internal `uv` calls so each workspace
-  uses its own `.venv`.
+- The installer and both plugin launchers ignore the host's `VIRTUAL_ENV` and
+  `UV_PROJECT_ENVIRONMENT` so each workspace uses its own `.venv`.
 - Embedder and NN plugin installs are best effort and are summarized at the end of the run.
-- `--reinstall-all` reinstalls all plugins.
-- `--reinstall <name>` reinstalls a specific embedder or NN plugin.
-- `--fresh` removes each workspace `.venv` before syncing.
+- `--reinstall <name>` reinstalls a plugin and its SDK in the plugin environment. Use the
+  directory name under `plugins/` or `nn-plugins/`. Repeat the flag to select more plugins.
+  Unknown names stop the script before any workspace changes.
+- `--reinstall-all` reinstalls every plugin and its SDK.
+- `--reinstall-sdk` reinstalls the SDKs in the SDK workspaces, core and selected plugins.
+  SDK workspaces and core always sync, even when selecting a single plugin.
+- `--fresh` removes each selected workspace's `.venv` before syncing.
 
 ## Lockfile Policy
 
@@ -170,6 +174,8 @@ currently guarantee on hosted Ubuntu runners:
 - Plugin checks run `uv lock --check`, `uv sync --locked`, and a runner import smoke through
   `drnb-plugin-run.py --help` or `drnb-nn-plugin-run.py --help`. The PaCMAP workspace also runs
   its focused pytest suite.
+- The root job runs Bash syntax checks and ShellCheck on the installer. Pytest exercises the
+  installer with a stand-in for uv and copies of the plugin manifests.
 
 Initial CI intentionally excludes:
 

@@ -25,6 +25,7 @@ from drnb_nn_plugin_sdk import (
 from drnb.log import log
 from drnb.neighbors.nbrinfo import NbrInfo, NearestNeighbors
 from drnb.nnplugins.registry import NNPluginSpec
+from drnb.plugins._env import plugin_environment
 from drnb.util import FromDict
 
 
@@ -195,7 +196,7 @@ def _launch_plugin(
     cmd += ["--method", workspace.method, "--request", str(req_path)]
     if not quiet_plugin_logs:
         log.info("%s launching: %s", workspace.prefix, " ".join(cmd))
-    env = _build_subprocess_env()
+    env = plugin_environment()
     _run_plugin_process(
         cmd,
         cwd=spec.plugin_dir,
@@ -241,17 +242,6 @@ def _decode_result(
     return NearestNeighbors(
         idx=idx, dist=dist if return_distance else None, info=nn_info
     )
-
-
-def _build_subprocess_env() -> dict[str, str]:
-    env = {
-        **os.environ,
-        "PYTHONUNBUFFERED": "1",
-        "DRNB_LOG_PLAIN": "1",
-    }
-    env.pop("VIRTUAL_ENV", None)
-    env.pop("MPLBACKEND", None)
-    return env
 
 
 def _run_plugin_process(
