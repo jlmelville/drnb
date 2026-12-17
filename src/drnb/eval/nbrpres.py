@@ -333,15 +333,20 @@ class NbrPreservationEval(_NeighborEval):
     """
 
     def evaluatev(
-        self, X: np.ndarray | None, coords: np.ndarray, ctx: EmbedContext | None = None
+        self,
+        X: np.ndarray | None,
+        coords: np.ndarray,
+        ctx: EmbedContext | None = None,
+        *,
+        normalize: bool = True,
     ) -> list[np.ndarray]:
-        """Evaluate the per-item nearest neighbor preservation. Return a list of arrays
-        of accuracies, one per value of n_neighbors in the evaluation."""
+        """Return per-point fractions or raw overlap counts at each size."""
         x_nbrs, y_nbrs = self._evaluate_setup(X, coords, ctx, x_exact=None)
 
         return nbr_presv(
             X,
             coords,
+            normalize=normalize,
             n_nbrs=self.n_neighbors,
             x_metric=self.metric,
             include_self=self.include_self,

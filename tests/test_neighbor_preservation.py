@@ -127,3 +127,31 @@ def test_approximate_input_is_only_a_fallback_for_directed_overlap(context):
 
     np.save(cache / "toy.3.euclidean.exact.sklearn.idx.npy", neighbors(Y).idx)
     assert_allclose(evaluation.evaluatev(None, Y, context)[:2], np.ones((2, 5)))
+
+
+@pytest.mark.parametrize("normalize", [True, False])
+def test_color_and_histogram_use_the_requested_units(context, monkeypatch, normalize):
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Rectangle
+
+    from drnb.plot.colorby import color_by_nbr_pres
+    from drnb.plot.nphistogram import NbrPreservationHistogram
+
+    get_exact_neighbors("toy", 3, data=X)
+    colors = color_by_nbr_pres(n_neighbors=2, normalize=normalize)
+    counts = np.array([1, 1, 2, 2, 0])
+    assert_allclose(colors(X, None, Y, context), counts / 2 if normalize else counts)
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+    fig, ax = plt.subplots()
+    try:
+        histogram = NbrPreservationHistogram(n_neighbors=2, normalize=normalize)
+        histogram.plot({"coords": Y}, ctx=context)
+        heights = [bar.get_height() for bar in ax.patches if isinstance(bar, Rectangle)]
+        assert_allclose(heights, [1, 2, 2])
+        assert ax.dataLim.xmax == pytest.approx(1 if normalize else 2)
+        assert ax.get_xlabel() == (
+            "neighbor preservation" if normalize else "preserved neighbors"
+        )
+    finally:
+        plt.close(fig)
