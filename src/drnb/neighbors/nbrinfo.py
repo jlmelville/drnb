@@ -3,7 +3,7 @@ from __future__ import annotations
 import pickle
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence, cast
+from typing import Sequence
 
 import numpy as np
 
@@ -122,31 +122,56 @@ def find_candidate_neighbors_info(
         info = nbr_info_from_path(file)
         if info is not None and info.metric == metric:
             nn_infos.append(info)
-    if not nn_infos:
-        return None
-    if exact is None:
-        exact_nn_infos = [info for info in nn_infos if info.exact]
-        nn_infos = exact_nn_infos or [info for info in nn_infos if not info.exact]
-    else:
+    if exact is not None:
         nn_infos = [info for info in nn_infos if info.exact is exact]
     if method is not None:
         nn_infos = [info for info in nn_infos if info.method == method]
     if require_distance:
         nn_infos = [info for info in nn_infos if info.has_distances]
-    if n_neighbors is None:
-        max_n_neighbors = max(info.n_nbrs for info in nn_infos)
-        nn_infos = [info for info in nn_infos if info.n_nbrs == max_n_neighbors]
-    else:
+    if n_neighbors is not None:
         nn_infos = [info for info in nn_infos if info.n_nbrs >= n_neighbors]
     if not nn_infos:
         return None
-    nn_infos = cast(list[NbrInfo], nn_infos)
+    # Prefer exact results only among files that can satisfy this request.
+    if exact is None:
+        nn_infos = [info for info in nn_infos if info.exact] or nn_infos
+    if n_neighbors is None:
+        widest = max(info.n_nbrs for info in nn_infos)
+        nn_infos = [info for info in nn_infos if info.n_nbrs == widest]
     candidate_infos = sorted(nn_infos, key=lambda x: x.n_nbrs)
     preferred_exts = [".npy", ".pkl"]
     for info in candidate_infos:
         if info.idx_path is not None and info.idx_path.suffix in preferred_exts:
             return info
     return candidate_infos[0]
+
+
+def put_self_first(
+    idx: np.ndarray, dist: np.ndarray | None, metric: str, *, exclude_self: bool = False
+) -> None:
+    """Move each query row to column zero, preserving the order of tied peers."""
+    if not idx.shape[1]:
+        return
+    # For similarities such as dot product, self need not be the best match.
+    if not exclude_self and metric not in (
+        "euclidean",
+        "l2",
+        "sqeuclidean",
+        "manhattan",
+        "l1",
+        "taxicab",
+        "cosine",
+    ):
+        return
+    for row in np.flatnonzero(idx[:, 0] != np.arange(len(idx))):
+        matches = np.flatnonzero(idx[row] == row)
+        # A tie at the cutoff can leave self out of the result entirely.
+        pos = matches[0] if matches.size else idx.shape[1] - 1
+        idx[row, 1 : pos + 1] = idx[row, :pos]
+        idx[row, 0] = row
+        if dist is not None:
+            dist[row, 1 : pos + 1] = dist[row, :pos]
+            dist[row, 0] = 0.0
 
 
 def read_neighbors(
@@ -174,6 +199,10 @@ def read_neighbors(
     dist = None
     if require_distance:
         dist = _load_array(info.dist_path)[:, :n_neighbors]
+    # Old filenames can advertise a width larger than the stored arrays.
+    if idx.shape[1] != n_neighbors or (dist is not None and dist.shape != idx.shape):
+        return None
+    put_self_first(idx, dist, metric)
     return NearestNeighbors(idx=idx, dist=dist, info=info)
 
 

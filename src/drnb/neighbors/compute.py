@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import itertools
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable
 
@@ -13,7 +13,7 @@ import sklearn.metrics
 from drnb_nn_plugin_sdk import env_flag
 
 from drnb.log import log
-from drnb.neighbors.nbrinfo import NbrInfo, NearestNeighbors
+from drnb.neighbors.nbrinfo import NbrInfo, NearestNeighbors, put_self_first
 from drnb.neighbors.store import read_neighbors, write_neighbors
 from drnb.preprocess import numpyfy
 from drnb.types import DataSet
@@ -100,7 +100,6 @@ def _compute_neighbors_plugin(
     eff_n_neighbors: int,
     metric: str,
     return_distance: bool,
-    include_self: bool,
     verbose: bool,
     method_kwds: dict | None,
     name: str,
@@ -146,10 +145,6 @@ def _compute_neighbors_plugin(
     )
     idx = nn.idx
     dist = nn.dist if return_distance else None
-    if not include_self:
-        idx = idx[:, 1:]
-        if return_distance and dist is not None:
-            dist = dist[:, 1:]
 
     has_distances = return_distance and dist is not None
     return NeighborsComputationResult(idx=idx, dist=dist, has_distances=has_distances)
@@ -161,7 +156,6 @@ def _compute_neighbors_builtin(
     metric: str,
     method: str,
     return_distance: bool,
-    include_self: bool,
     verbose: bool,
     method_kwds: dict | None,
 ) -> NeighborsComputationResult:
@@ -195,11 +189,6 @@ def _compute_neighbors_builtin(
         idx = nn
         dist = None
 
-    if not include_self:
-        idx = idx[:, 1:]
-        if return_distance and dist is not None:
-            dist = dist[:, 1:]
-
     return NeighborsComputationResult(
         idx=idx,
         dist=dist if return_distance else None,
@@ -232,6 +221,8 @@ def calculate_neighbors(
     from drnb.nnplugins.external import NNPluginWorkspaceError
 
     n_neighbors = int(n_neighbors)
+    if n_neighbors < 1 or data.shape[0] == 0:
+        raise ValueError("Neighbor search requires data and a positive width")
     if not include_self:
         eff_n_neighbors = n_neighbors + 1
     else:
@@ -289,7 +280,6 @@ def calculate_neighbors(
                     eff_n_neighbors=eff_n_neighbors,
                     metric=metric,
                     return_distance=return_distance,
-                    include_self=include_self,
                     verbose=verbose,
                     method_kwds=method_kwds,
                     name=name,
@@ -307,7 +297,6 @@ def calculate_neighbors(
                     metric=metric,
                     method=backend,
                     return_distance=return_distance,
-                    include_self=include_self,
                     verbose=verbose,
                     method_kwds=method_kwds,
                 )
@@ -325,9 +314,20 @@ def calculate_neighbors(
     else:
         raise ValueError(f"No available {method} neighbor search for metric {metric!r}")
 
+    idx, dist = computation_result.idx, computation_result.dist
+    if idx.shape != (n_items, eff_n_neighbors) or (
+        dist is not None and dist.shape != idx.shape
+    ):
+        raise ValueError(f"Inconsistent neighbor output shape from {backend}")
+    put_self_first(idx, dist, metric, exclude_self=not include_self)
+    if not include_self:
+        idx = idx[:, 1:]
+        if dist is not None:
+            dist = dist[:, 1:]
+
     nn_info = NbrInfo(
         name=name,
-        n_nbrs=n_neighbors,
+        n_nbrs=idx.shape[1],
         method=backend,
         metric=metric,
         exact=_is_exact_method(backend),
@@ -335,11 +335,7 @@ def calculate_neighbors(
         idx_path=None,
         dist_path=None,
     )
-    if return_distance:
-        return NearestNeighbors(
-            idx=computation_result.idx, dist=computation_result.dist, info=nn_info
-        )
-    return NearestNeighbors(idx=computation_result.idx, dist=None, info=nn_info)
+    return NearestNeighbors(idx=idx, dist=dist, info=nn_info)
 
 
 def get_neighbors(
@@ -546,8 +542,7 @@ def _slice_neighbors(
     dist = None
     if neighbors_data.dist is not None:
         dist = neighbors_data.dist[:, :n_neighbors]
-    info = NbrInfo(**neighbors_data.info.__dict__)
-    info.n_nbrs = n_neighbors
+    info = replace(neighbors_data.info, n_nbrs=n_neighbors)
     return NearestNeighbors(idx=idx, dist=dist, info=info)
 
 
@@ -575,7 +570,7 @@ class NeighborsRequest(FromDict):
         if not self.n_neighbors:
             log.info("Neighbor request but no n_neighbors specified")
             return []
-        max_n_neighbors = np.max(self.n_neighbors)
+        max_n_neighbors = max(self.n_neighbors)
 
         nbrs_name = dataset_name
         if suffix:
