@@ -4,9 +4,18 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
-from drnb.eval.nbrpres import nbr_pres, nbr_presv
-from drnb.eval.unbrpres import unbr_pres, unbr_presv, unn_accv
+from drnb.embed.context import EmbedContext
+from drnb.eval.nbrpres import NbrPreservationEval, nbr_pres, nbr_presv
+from drnb.eval.soccur import SOccurrenceEval
+from drnb.eval.unbrpres import (
+    UndirectedNbrPreservationEval,
+    unbr_pres,
+    unbr_presv,
+    unn_accv,
+)
+from drnb.neighbors.compute import get_exact_neighbors
 from drnb.neighbors.nbrinfo import NearestNeighbors
+from drnb.nnplugins import registry
 
 X = np.array([[0.0], [1.0], [3.0], [7.0], [15.0]])
 Y = np.roll(X, -1, axis=0)
@@ -61,3 +70,60 @@ def test_undirected_overlap_counts_zero_distance_edges():
     a = (np.array([[1], [0], [0]]), distances)
     b = NearestNeighbors(idx=np.array([[1], [0], [1]]), dist=distances)
     assert_allclose(unn_accv(a, b), [0.5, 0.5, 0])
+
+
+@pytest.fixture
+def context(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    monkeypatch.setenv("DRNB_NN_PLUGINS_ROOT", str(tmp_path / "absent"))
+    monkeypatch.setattr(registry, "_registry", None)
+    return EmbedContext("toy", "demo", drnb_home=tmp_path, experiment_name="run")
+
+
+@pytest.mark.parametrize(
+    "evaluator", [NbrPreservationEval, UndirectedNbrPreservationEval, SOccurrenceEval]
+)
+def test_only_feasible_sizes_need_a_cached_graph(context, evaluator):
+    get_exact_neighbors("toy", 2, data=X)
+    evaluation = evaluator(n_neighbors=[1, len(X)])
+    scores = evaluation.evaluate(X, X, context)
+    assert_allclose([s.value for s in scores], [1, np.nan])
+    assert [s.info["n_neighbors"] for s in scores] == [1, len(X)]
+    with pytest.raises(ValueError, match="Recalculation of X"):
+        evaluator(n_neighbors=2).evaluate(X, X, context)
+
+
+@pytest.mark.parametrize(
+    "evaluator", [NbrPreservationEval, UndirectedNbrPreservationEval, SOccurrenceEval]
+)
+def test_cache_opt_out_uses_supplied_data(context, evaluator):
+    # A cache hit would compare Y to X and give less than perfect agreement.
+    get_exact_neighbors("toy", 2, data=Y)
+    evaluation = evaluator(n_neighbors=1, use_precomputed_knn=False)
+    assert evaluation.evaluate(X, X, context)[0].value == pytest.approx(1)
+    assert evaluation.evaluate(X, X)[0].value == pytest.approx(1)
+    assert not evaluation.requires()
+    assert evaluator(n_neighbors=1).evaluate(X, X, context)[0].value < 1
+
+
+def test_graphs_must_match_the_number_of_points():
+    for a, b in [(X, X[:-1]), (X[:-1], X)]:
+        with pytest.raises(ValueError, match="one neighbor row"):
+            nbr_presv(X[:-1], X[:-1], 1, neighbors(a), neighbors(b))
+
+
+def test_approximate_input_is_only_a_fallback_for_directed_overlap(context):
+    cache = context.drnb_home / "nn"
+    cache.mkdir()
+    np.save(cache / "toy.3.euclidean.approximate.hnsw.idx.npy", neighbors(X).idx)
+    evaluation = NbrPreservationEval(n_neighbors=[2, 1, len(X)])
+    assert_allclose(
+        evaluation.evaluatev(None, Y, context),
+        [[0.5, 0.5, 1, 1, 0], [0, 1, 1, 1, 0], [np.nan] * 5],
+    )
+    for evaluator in [UndirectedNbrPreservationEval, SOccurrenceEval]:
+        with pytest.raises(ValueError, match="Recalculation of X"):
+            evaluator(n_neighbors=1).evaluate(X, Y, context)
+
+    np.save(cache / "toy.3.euclidean.exact.sklearn.idx.npy", neighbors(Y).idx)
+    assert_allclose(evaluation.evaluatev(None, Y, context)[:2], np.ones((2, 5)))
