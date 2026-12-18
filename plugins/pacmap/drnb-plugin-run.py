@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import numpy as np
@@ -16,9 +17,10 @@ from drnb_plugin_sdk.helpers.results import save_result_npz
 from drnb_plugin_sdk.helpers.runner import run_plugin
 from drnb_plugin_sdk.helpers.version import build_version_payload
 from localscale import locally_scaled_neighbors
-from neighbor_pairs import create_neighbor_pairs
+from neighbor_pairs import create_neighbor_pairs, make_pacmap
 
 VERSION_INFO = build_version_payload(package="pacmap")
+logger = logging.getLogger(__name__)
 
 
 def _load_initialization(
@@ -57,7 +59,11 @@ def _load_neighbors(
             )
             return idx, dist
         except Exception as exc:  # noqa: BLE001
-            log(f"Failed to load precomputed knn: {exc}")
+            logger.warning(
+                "Cannot read precomputed neighbors (%s). "
+                "Falling back to a new search. Use .npy files for cached neighbors.",
+                type(exc).__name__,
+            )
     log(f"No precomputed knn available for metric={metric}, n_neighbors={n_neighbors}")
     return (None, None)
 
@@ -89,12 +95,18 @@ def _prepare_pair_neighbors(
     knn_neighbors = scale_kwargs["m"] if local_scale else base_neighbors
     idx, dist = _load_neighbors(neighbors, metric, knn_neighbors)
     if idx is None or dist is None or idx.shape[1] < base_neighbors:
-        log("No usable precomputed knn available; plugin will rely on PaCMAP defaults")
+        log("No usable precomputed knn available; PaCMAP will search for neighbors")
         return None
     if local_scale:
         max_cols = idx.shape[1]
         scale_kwargs["m"] = min(scale_kwargs["m"], max_cols)
         scale_kwargs["l"] = min(scale_kwargs["l"], scale_kwargs["m"])
+        if scale_kwargs["m"] == scale_kwargs["l"]:
+            logger.warning(
+                "PaCMAP local scaling cannot change the neighbor set. "
+                "Provide more than %d candidates per point excluding self.",
+                scale_kwargs["l"] - 1,
+            )
         idx, _ = locally_scaled_neighbors(idx, dist, **scale_kwargs)
     else:
         use_cols = min(base_neighbors, idx.shape[1])
@@ -177,8 +189,8 @@ def run_pacmap(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
         params["pair_neighbors"] = pair_neighbors
 
     summarized = summarize_params(params)
-    log(f"Running PaCMAP with params={summarized}")
-    embedder = pacmap.PaCMAP(**params)
+    log(f"Running PaCMAP with local_scale={local_scale}, params={summarized}")
+    embedder = make_pacmap(local_scale=local_scale, **params)
 
     result = embedder.fit_transform(x, init=init)
     coords, snaps = _extract_snapshot_arrays(result, snapshots)

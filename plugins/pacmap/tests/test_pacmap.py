@@ -5,7 +5,20 @@ import numpy as np
 import pytest
 
 sys.path.append(str(Path(__file__).parent.parent))
-from neighbor_pairs import create_neighbor_pairs
+from neighbor_pairs import create_neighbor_pairs, make_pacmap
+
+
+def test_plain_neighbors_without_precomputed_pairs():
+    data = np.random.default_rng(271).standard_normal((40, 5)).astype(np.float32)
+    model = make_pacmap(
+        local_scale=False, n_neighbors=4, random_state=42, num_iters=(2, 2, 2)
+    )
+    model.fit(data)
+
+    distances = np.linalg.norm(data[:, None] - data[None, :], axis=2)
+    expected = distances.argsort(axis=1)[:, 1:5]
+    actual = model.pair_neighbors[:, 1].reshape(len(data), 4)
+    np.testing.assert_array_equal(np.sort(actual), np.sort(expected))
 
 
 def test_create_neighbor_pairs():
