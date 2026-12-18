@@ -416,6 +416,8 @@ def get_neighbors(
             drnb_home=drnb_home,
             sub_dir=sub_dir,
             create_sub_dir=True,
+            # Embedding plugins read these arrays directly with allow_pickle=False.
+            file_type="npy",
             verbose=verbose,
             embedding_coords=embedding_coords,
         )

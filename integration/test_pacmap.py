@@ -4,6 +4,7 @@ import numpy as np
 
 from drnb.embed import embedder
 from drnb.embed.pipeline import create_pipeline
+from drnb.neighbors.compute import get_exact_neighbors
 
 
 def _run_pacmap(tmp_path, **options):
@@ -44,3 +45,14 @@ def test_pacmap_snapshots_and_local_scaling_after_pca(tmp_path):
     )
     assert np.isfinite(plain["coords"]).all()
     assert not np.allclose(plain["coords"], coords)
+
+
+def test_pacmap_warns_when_cached_neighbors_leave_no_choice(tmp_path, caplog):
+    data = np.random.default_rng(42).normal(size=(32, 5)).astype(np.float32)
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", data)
+    # Four neighbors plus self. A fresh search would have more candidates.
+    get_exact_neighbors("toy", n_neighbors=5, data=data, drnb_home=tmp_path)
+
+    _run_pacmap(tmp_path)
+    assert "local scaling cannot change the neighbor set" in caplog.text
