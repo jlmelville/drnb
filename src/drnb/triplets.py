@@ -368,7 +368,7 @@ class TripletsRequest(FromDict):
                 # treat CSV specially because we need to flatten distances
                 file_types = [ft for ft in self.file_types if ft != "csv"]
                 csv_idx_paths, csv_dist_paths = write_triplets(
-                    idx.flatten(),
+                    idx.ravel(),
                     name=dataset_name,
                     n_triplets_per_point=self.n_triplets_per_point,
                     seed=self.seed,
@@ -377,7 +377,7 @@ class TripletsRequest(FromDict):
                     create_sub_dir=True,
                     file_type="csv",
                     verbose=True,
-                    dist=dist.flatten(),
+                    dist=dist.ravel(),
                     flattened=True,
                     metric=metric,
                     suffix=suffix,

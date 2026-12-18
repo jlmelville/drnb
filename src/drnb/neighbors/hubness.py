@@ -198,7 +198,7 @@ def describe(df: pd.Series | np.ndarray, count_zeros=True) -> pd.Series:
         df = pd.Series(df)
     aggs = [df.describe(), pd.Series({"skew": df.skew()}, name=df.name)]
     if count_zeros:
-        aggs.append(pd.Series(df[df == 0].count(), index=["#0"]))
+        aggs.append(pd.Series({"#0": (df == 0).sum()}))
 
     return pd.concat(aggs)
 

@@ -38,7 +38,7 @@ def random_pair_correl_eval(
         Xnew_dist=Xnew_dist,
     )
 
-    correl = _pair_correlation(X_dist.flatten(), Xnew_dist.flatten())
+    correl = _pair_correlation(X_dist.ravel(), Xnew_dist.ravel())
     if return_triplets:
         return correl, triplets, X_dist
     return correl

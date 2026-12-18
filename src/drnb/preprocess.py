@@ -17,16 +17,10 @@ def numpyfy(
     layout: Literal["c", "f"] | None = None,
 ) -> np.ndarray:
     """Convert the data to a numpy array with the specified dtype and layout."""
-    if not isinstance(data, np.ndarray):
-        data = data.to_numpy(dtype=dtype)
-    if dtype is not None and data.dtype != dtype:
-        data = data.astype(dtype)
-    if layout is not None:
-        if layout == "c" and not data.flags["C_CONTIGUOUS"]:
-            data = np.ascontiguousarray(data)
-        elif layout == "f" and not data.flags["F_CONTIGUOUS"]:
-            data = np.asfortranarray(data)
-    return data
+    order = "C" if layout == "c" else "F" if layout == "f" else None
+    if isinstance(data, np.ndarray):
+        return np.asarray(data, dtype=dtype, order=order)
+    return np.asarray(data.to_numpy(dtype=dtype), order=order)
 
 
 def scale_data(
@@ -112,12 +106,12 @@ def normalize(data: np.ndarray, norm: Literal["l2", "l1", ""] = "") -> np.ndarra
 
 def normalize_l1(data: np.ndarray, eps: float = 1e-8) -> np.ndarray:
     """Normalize the data by dividing by the L1 norm of each row"""
-    return data / (np.sum(np.abs(data), axis=1)[:, np.newaxis] + eps)
+    return data / (np.sum(np.abs(data), axis=1, keepdims=True) + eps)
 
 
 def normalize_l2(data: np.ndarray, eps: float = 1e-8) -> np.ndarray:
     """Normalize the data by dividing by the L2 norm of each row"""
-    return data / (np.linalg.norm(data, axis=1)[:, np.newaxis] + eps)
+    return data / (np.linalg.norm(data, axis=1, keepdims=True) + eps)
 
 
 def pca(data: np.ndarray, n_components: int) -> np.ndarray:

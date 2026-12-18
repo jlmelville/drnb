@@ -45,11 +45,10 @@ def random_idx(n: int, n_neighbors: int, random_state: int = 42) -> np.ndarray:
     """Generate random indices for neighbors."""
     result = np.empty((n, n_neighbors), dtype=int)
     rng = np.random.default_rng(random_state)
-    for i in range(n):
-        result[i] = rng.choice(n - 1, size=n_neighbors, replace=False)
-        for j in range(n_neighbors):
-            if result[i, j] >= i:
-                result[i, j] += 1
+    for i, row in enumerate(result):
+        # Leave a gap at i so a point never samples itself.
+        draws = rng.choice(n - 1, size=n_neighbors, replace=False)
+        row[:] = draws + (draws >= i)
     return result
 
 
@@ -96,16 +95,11 @@ def random_sample_nbrs(
         A NearestNeighbors object with the sampled neighbors.
     """
     # Preserve the sequence for callers that seed NumPy before sampling.
-    mask = np.array(
-        [
-            np.random.permutation(idx.shape[1]) < n_neighbors  # noqa: NPY002
-            for _ in range(idx.shape[0])
-        ]
-    )
-    rand_idx = idx[mask.reshape(idx.shape[0], -1)].reshape(idx.shape[0], n_neighbors)
+    mask = np.empty(idx.shape, dtype=bool)
+    for row in mask:
+        row[:] = np.random.permutation(idx.shape[1]) < n_neighbors  # noqa: NPY002
+    rand_idx = idx[mask].reshape(idx.shape[0], n_neighbors)
     rand_dist = (
-        dist[mask.reshape(idx.shape[0], -1)].reshape(idx.shape[0], n_neighbors)
-        if dist is not None
-        else None
+        dist[mask].reshape(idx.shape[0], n_neighbors) if dist is not None else None
     )
     return NearestNeighbors(idx=rand_idx, dist=rand_dist)

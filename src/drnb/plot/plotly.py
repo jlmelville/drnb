@@ -101,11 +101,11 @@ def plotly_embed_plot(
 
     if isinstance(color_col, pd.Series):
         if isinstance(color_col.dtype, pd.CategoricalDtype):
-            # Use the categories in the order they appear in the data, but remove
-            # categories that are not present in the data
-            color_col = color_col.cat.remove_unused_categories()
-        # series -> numpy array
-        color_col = color_col.values
+            # Keep category order while dropping the Series index. Point
+            # positions, rather than pandas index labels, identify the rows.
+            color_col = color_col.cat.remove_unused_categories().array
+        else:
+            color_col = color_col.to_numpy()
 
     color_array = np.asarray(color_col)
     color_is_numeric = np.issubdtype(color_array.dtype, np.number) and not isinstance(
@@ -157,7 +157,7 @@ def plotly_embed_plot(
             "x": -coords[:, 0] if flipx else coords[:, 0],
             "y": -coords[:, 1] if flipy else coords[:, 1],
             "color": color_col,
-            "idx": pd.Series(list(range(coords.shape[0])), name="idx"),
+            "idx": np.arange(len(coords)),
         }
     )
 

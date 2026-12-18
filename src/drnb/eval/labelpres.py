@@ -186,9 +186,10 @@ def get_labels(
             target = target[:, None]
         return label_encode(target[:, label_id])
     if isinstance(target, pd.DataFrame):
-        if isinstance(label_id, int):
-            return label_encode(target.iloc[:, label_id].values)
-        return label_encode(target.loc[:, label_id].values)
+        column = (
+            target.iloc[:, label_id] if isinstance(label_id, int) else target[label_id]
+        )
+        return label_encode(column.to_numpy())
     if isinstance(target, range):
         return None
     raise ValueError(f"Unknown target type {type(target)}")

@@ -35,7 +35,7 @@ def create_sample_plan(
     elif strategy == "dec":
         samples = np.flip(ncvis_negative_plan(n_samples, n_epochs))
     elif strategy == "unif":
-        samples = np.array([n_samples] * n_epochs, dtype=int)
+        samples = np.full(n_epochs, n_samples, dtype=int)
     else:
         raise ValueError(f"Unknown sample strategy {strategy}")
     if n_obs is not None:
