@@ -35,7 +35,7 @@ dependencies = [
 
 
 [tool.ruff]
-extend-exclude = ["notebooks", "build"]
+extend-exclude = ["build"]
 
 [tool.ruff.per-file-target-version]
 "plugin-sdks/*-310/**" = "py310"
@@ -45,7 +45,7 @@ extend-exclude = ["notebooks", "build"]
 "nn-plugins/{faiss,torchknn}/**" = "py312"
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I", "UP", "B", "NPY"]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "NPY", "PD002", "PD011"]
 
 [tool.ruff.lint.per-file-ignores]
 # Keep the versioned SDK copies independent of host typing import migrations.

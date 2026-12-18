@@ -57,7 +57,6 @@ uv lock --check
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked ty check --error-on-warning src scripts tests integration
-uv run --locked python scripts/check_notebooks.py
 DRNB_HOME="$(mktemp -d)" uv run --locked pytest
 ```
 
@@ -101,7 +100,8 @@ PY
 
 ### Editing notebooks
 
-Use Ruff directly on one notebook. These commands lint and format the Iris example.
+The root Ruff commands check Python modules and notebook cells together without
+executing them. To lint and format just the Iris example, run
 
 ```bash
 uv run --locked ruff check notebooks/data-pipeline/iris.ipynb
