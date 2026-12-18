@@ -4,7 +4,6 @@
     "config:recommended"
   ],
   "constraintsFiltering": "strict",
-  "rangeStrategy": "in-range-only",
   "packageRules": [
     {
       "description": "Do not update Python runtime constraints; drnb intentionally maintains separate 3.10, 3.12, and 3.13 workspaces.",
@@ -22,7 +21,14 @@
       "matchManagers": [
         "pep621"
       ],
+      "rangeStrategy": "in-range-only",
       "dependencyDashboardApproval": true,
+      "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Wait seven days before proposing the uv release used by the workflows.",
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["astral-sh/uv"],
       "minimumReleaseAge": "7 days"
     },
     {

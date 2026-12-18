@@ -16,7 +16,6 @@ concurrency:
 
 env:
   PYTHON_313: "3.13.14"
-  UV_VERSION: "0.11.28"
 
 defaults:
   run:
@@ -44,7 +43,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@f98e06938123ccabd21905ea5d0069192241f9f1 # v8.3.1
         with:
-          version: ${{ env.UV_VERSION }}
+          version: "0.13.14"
           cache-dependency-glob: uv.lock
 
       - name: Install Python
@@ -118,7 +117,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@f98e06938123ccabd21905ea5d0069192241f9f1 # v8.3.1
         with:
-          version: ${{ env.UV_VERSION }}
+          version: "0.13.14"
           cache-dependency-glob: ${{ matrix.workspace }}/uv.lock
           cache-suffix: ${{ matrix.name }}
 
@@ -189,7 +188,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@f98e06938123ccabd21905ea5d0069192241f9f1 # v8.3.1
         with:
-          version: ${{ env.UV_VERSION }}
+          version: "0.13.14"
           cache-dependency-glob: ${{ matrix.workspace }}/uv.lock
           cache-suffix: ${{ matrix.name }}
 

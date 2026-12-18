@@ -28,9 +28,6 @@ concurrency:
   group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.event.pull_request.number) || 'pages' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  UV_VERSION: "0.11.28"
-
 defaults:
   run:
     shell: bash
@@ -50,7 +47,7 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@f98e06938123ccabd21905ea5d0069192241f9f1 # v8.3.1
         with:
-          version: ${{ env.UV_VERSION }}
+          version: "0.13.14"
 
       - name: Set up Quarto
         uses: quarto-dev/quarto-actions/setup@8a96df13519ee81fd526f2dfca5962811136661b # v2.2.0

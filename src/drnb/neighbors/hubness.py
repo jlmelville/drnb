@@ -196,9 +196,7 @@ def describe(df: pd.Series | np.ndarray, count_zeros=True) -> pd.Series:
     """Describe a pandas Series or numpy array, including skewness and count of zeros."""
     if isinstance(df, np.ndarray):
         df = pd.Series(df)
-    d = df.describe()
-
-    aggs = [d, df.agg(["skew"])]
+    aggs = [df.describe(), pd.Series({"skew": df.skew()}, name=df.name)]
     if count_zeros:
         aggs.append(pd.Series(df[df == 0].count(), index=["#0"]))
 
