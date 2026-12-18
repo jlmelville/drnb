@@ -17,20 +17,23 @@ from drnb.util import (
     get_method_and_args,
 )
 
+DATA_SUFFIX = "data"
+TARGET_SUFFIX = "target"
+
 
 def read_target(
     dataset: str,
     drnb_home: Path | str | None = None,
     sub_dir: str = "data",
     verbose: bool = False,
-    target_suffix: str = "target",
+    target_suffix: str = TARGET_SUFFIX,
     data: np.ndarray | pd.DataFrame | None = None,
-    data_suffix: str = "",
+    data_suffix: str = DATA_SUFFIX,
 ) -> pd.DataFrame | np.ndarray:
     """Read the target data for the given dataset with the specified `target_suffix`.
     If not found, the target is assumed to be the range of the number of items in the
     data. If the data is not provided, it is read from the data repository using the
-    specified `data_suffix`.
+    same default suffix as read_dataset. Use data_suffix="" for a bare filename.
     """
     try:
         target = read_data(
@@ -57,8 +60,8 @@ def read_dataset(
     dataset: str,
     drnb_home: Path | str | None = None,
     sub_dir: str = "data",
-    data_suffix: str = "data",
-    target_suffix: str = "target",
+    data_suffix: str = DATA_SUFFIX,
+    target_suffix: str = TARGET_SUFFIX,
     verbose: bool = False,
 ) -> DataSet:
     """Read the data and target for the given dataset. The data is read from the data
@@ -115,8 +118,8 @@ class DatasetReader:
 
     drnb_home: Path = field(default_factory=get_drnb_home)
     sub_dir: str = "data"
-    data_suffix: str = "data"
-    target_suffix: str = "target"
+    data_suffix: str = DATA_SUFFIX
+    target_suffix: str = TARGET_SUFFIX
 
     @classmethod
     def new(cls, **kwargs):

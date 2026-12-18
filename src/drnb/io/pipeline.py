@@ -7,7 +7,7 @@ import pandas as pd
 import sklearn.decomposition
 
 from drnb.io import FileExporter, find_data_file, stringify_paths, write_json
-from drnb.io.dataset import create_dataset_exporters
+from drnb.io.dataset import DATA_SUFFIX, TARGET_SUFFIX, create_dataset_exporters
 from drnb.log import log, log_verbosity
 from drnb.neighbors.compute import NeighborsRequest, create_neighbors_request
 from drnb.preprocess import filter_columns, numpyfy, scale_data
@@ -102,10 +102,15 @@ class DatasetPipeline:
 
         # Check both before replacing features, labels or their derived graphs.
         self._check_exports(
-            name, "data", self.data_exporters, dataframe=isinstance(data, pd.DataFrame)
+            name,
+            DATA_SUFFIX,
+            self.data_exporters,
+            dataframe=isinstance(data, pd.DataFrame),
         )
         if target is not None:
-            self._check_exports(name, "target", self.target_exporters, dataframe=True)
+            self._check_exports(
+                name, TARGET_SUFFIX, self.target_exporters, dataframe=True
+            )
 
         data_output_paths = self.export_data(data, name)
 
@@ -325,7 +330,7 @@ class DatasetPipeline:
     ):
         """Export the data using the data exporters. Return the paths to the exported
         files."""
-        return self.export(data, name, self.data_exporters, what="data")
+        return self.export(data, name, self.data_exporters, what=DATA_SUFFIX)
 
     def export_target(
         self,
@@ -334,7 +339,7 @@ class DatasetPipeline:
     ):
         """Export the target data using the target exporters. Return the paths to the
         exported files."""
-        return self.export(data, name, self.target_exporters, what="target")
+        return self.export(data, name, self.target_exporters, what=TARGET_SUFFIX)
 
     def export(
         self,

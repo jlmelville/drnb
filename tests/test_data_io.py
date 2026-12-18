@@ -13,7 +13,7 @@ from drnb.io import (
     write_npy,
     write_parquet,
 )
-from drnb.io.dataset import get_available_dataset_info, read_dataset
+from drnb.io.dataset import get_available_dataset_info, read_dataset, read_target
 from drnb.io.embed import FileEmbedExporter
 from drnb.io.pipeline import create_data_pipeline
 from drnb.util import codes_to_categories
@@ -125,6 +125,19 @@ def test_pipeline_requires_a_writable_feature_format(tmp_path):
     pd.testing.assert_frame_equal(
         read_parquet("toy", drnb_home=tmp_path, sub_dir="data"), frame
     )
+
+
+def test_missing_targets_count_the_selected_dataset_rows(tmp_path):
+    rows = np.arange(10).reshape(5, 2)
+    pipeline = create_data_pipeline("npy", drnb_home=tmp_path)
+    pipeline.data_sub_dir = "examples"
+    pipeline.run("toy", rows)
+    write_npy(rows[:2], "toy", suffix="", drnb_home=tmp_path, sub_dir="examples")
+
+    target = read_target("toy", drnb_home=tmp_path, sub_dir="examples")
+    bare = read_target("toy", drnb_home=tmp_path, sub_dir="examples", data_suffix="")
+    np.testing.assert_array_equal(target, np.arange(5)[:, None])
+    np.testing.assert_array_equal(bare, np.arange(2)[:, None])
 
 
 def test_dataset_listing_uses_selected_folder_and_handles_no_target(
