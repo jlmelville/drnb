@@ -136,6 +136,7 @@ def find_candidate_neighbors_info(
     exact: bool | None = None,
     require_distance: bool = True,
     embedding_coords: np.ndarray | None = None,
+    prefer_npy: bool = False,
 ) -> NbrInfo | None:
     base_dir = Path(base_dir)
     if not base_dir.exists():
@@ -170,18 +171,19 @@ def find_candidate_neighbors_info(
         nn_infos = [info for info in nn_infos if info.n_nbrs >= n_neighbors]
     if not nn_infos:
         return None
-    # Prefer exact results only among files that can satisfy this request.
-    if exact is None:
-        nn_infos = [info for info in nn_infos if info.exact] or nn_infos
-    if n_neighbors is None:
-        widest = max(info.n_nbrs for info in nn_infos)
-        nn_infos = [info for info in nn_infos if info.n_nbrs == widest]
-    candidate_infos = sorted(nn_infos, key=lambda x: x.n_nbrs)
-    preferred_exts = [".npy", ".pkl"]
-    for info in candidate_infos:
-        if info.idx_path is not None and info.idx_path.suffix in preferred_exts:
-            return info
-    return candidate_infos[0]
+
+    def preference(info: NbrInfo):
+        # Plugins need NumPy even when a pickle is wider. For host reads
+        # the format only breaks ties between otherwise equivalent graphs.
+        suffix = info.idx_path.suffix if info.idx_path else ""
+        return (
+            prefer_npy and suffix != ".npy",
+            not info.exact,
+            -info.n_nbrs if n_neighbors is None else info.n_nbrs,
+            {".npy": 0, ".pkl": 1}.get(suffix, 2),
+        )
+
+    return min(nn_infos, key=preference)
 
 
 def put_self_first(

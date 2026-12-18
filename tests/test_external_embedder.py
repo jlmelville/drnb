@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from drnb.embed.context import EmbedContext
+from drnb.neighbors.compute import NeighborsRequest, get_exact_neighbors
 from drnb.plugins.external import (
     ExternalEmbedder,
     PluginNeighbors,
@@ -81,35 +82,51 @@ def test_decode_plugin_result_captures_version(tmp_path) -> None:
     assert result["version_info"]["version"] == "1.0.0"
 
 
-def test_zero_copy_disables_precomputed_knn_without_neighbors(tmp_path) -> None:
-    data_dir = tmp_path / "data"
-    data_dir.mkdir()
-    x = np.zeros((2, 2), dtype=np.float32)
-    np.save(data_dir / "demo-data.npy", x)
-
-    ctx = EmbedContext(
-        dataset_name="demo",
-        embed_method_name="demo",
-        drnb_home=tmp_path,
-        data_sub_dir="data",
-        nn_sub_dir="nn",
-    )
-
-    workspace = PluginWorkspace(
-        path=tmp_path / "workspace", remove_on_exit=True, method="demo"
-    )
-    workspace.path.mkdir()
+@pytest.mark.parametrize("sandbox", [False, True])
+def test_plugin_receives_only_a_readable_neighbor_pair(tmp_path, sandbox, caplog):
+    x = np.array([[0.0], [1.0], [3.0], [7.0]])
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", x)
+    ctx = EmbedContext("toy", "demo", drnb_home=tmp_path)
     embedder = ExternalEmbedder(method="demo")
+    workspace = PluginWorkspace(tmp_path / "work", True, "demo")
+    workspace.path.mkdir()
 
-    request, _ = embedder.build_plugin_workspace(
-        workspace=workspace,
-        x=x,
-        params={},
-        ctx=ctx,
-        use_knn=True,
-        use_sandbox=False,
-        keep_tmp=True,
+    def inputs():
+        request, _ = embedder.build_plugin_workspace(
+            workspace=workspace,
+            x=x,
+            params={},
+            ctx=ctx,
+            use_knn=True,
+            use_sandbox=sandbox,
+            keep_tmp=False,
+        )
+        assert request.options.use_precomputed_knn == bool(
+            request.input.neighbors.idx_path
+        )
+        return request.input.neighbors
+
+    def export(width, file_type):
+        graph = NeighborsRequest(
+            n_neighbors=[width], method="sklearn", file_types=[file_type]
+        )
+        graph.create_neighbors(x, "toy", drnb_home=tmp_path)
+
+    if not sandbox:
+        assert inputs() == PluginNeighbors()
+
+    # The host can use the wider legacy cache, but runners load with allow_pickle=False.
+    export(4, "pkl")
+    assert inputs() == PluginNeighbors()
+    assert ".npy" in caplog.text
+    legacy = get_exact_neighbors("toy", 4, drnb_home=tmp_path)
+    assert legacy.idx.shape == (4, 4)
+
+    export(3, "npy")
+    pair = inputs()
+    assert pair.idx_path and pair.dist_path
+    np.testing.assert_array_equal(np.load(pair.idx_path), legacy.idx[:, :3])
+    np.testing.assert_allclose(
+        np.load(pair.dist_path), legacy.require_distances()[:, :3]
     )
-
-    assert request.options.use_precomputed_knn is False
-    assert request.input.neighbors == PluginNeighbors()

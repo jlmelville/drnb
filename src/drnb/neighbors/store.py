@@ -36,6 +36,7 @@ def find_candidate_neighbors_info(
     verbose: bool = False,
     *,
     embedding_coords: np.ndarray | None = None,
+    prefer_npy: bool = False,
 ) -> NbrInfo | None:
     if name is None:
         if verbose:
@@ -53,6 +54,7 @@ def find_candidate_neighbors_info(
         exact=exact,
         require_distance=return_distance,
         embedding_coords=embedding_coords,
+        prefer_npy=prefer_npy,
     )
     if verbose:
         if info is None or info.idx_path is None:

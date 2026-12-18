@@ -34,6 +34,17 @@ and always contains:
 - `output.result_path`: where the plugin must write its `.npz` result.
 - `output.response_path`: where the plugin must write the final JSON response.
 
+### Neighbor files
+
+New automatic neighbor caches use paired NumPy files. The host offers plugins
+only complete `.npy` index and distance pairs. It prefers exact graphs among
+these pairs, then the widest graph. Column zero holds the point itself.
+Load both arrays with `allow_pickle=False`.
+
+The host still reads legacy pickle caches. If only legacy pairs are available,
+it warns and starts the plugin without precomputed neighbors. To share an
+existing graph with plugins, export the pair with `file_types=["npy"]`.
+
 ## Plugin responsibilities
 
 1. Read the request JSON, either manually or via `drnb_plugin_sdk.helpers.runner`

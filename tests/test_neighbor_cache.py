@@ -49,6 +49,23 @@ def test_request_does_not_publish_an_impossible_width(tmp_path, monkeypatch):
     assert len(list((tmp_path / "nn").iterdir())) == 2
 
 
+def test_equal_width_prefers_a_complete_numpy_pair(tmp_path):
+    request = compute.NeighborsRequest(
+        method="sklearn", n_neighbors=[3], file_types=["pkl", "npy"]
+    )
+    request.create_neighbors(X, "toy", drnb_home=tmp_path)
+
+    def read():
+        graph = compute.get_exact_neighbors("toy", 3, drnb_home=tmp_path)
+        assert graph.info and graph.info.idx_path and graph.info.dist_path
+        return graph.info.idx_path, graph.info.dist_path
+
+    idx, dist = read()
+    assert idx.suffix == dist.suffix == ".npy"
+    dist.unlink()
+    assert read() == (idx.with_suffix(".pkl"), dist.with_suffix(".pkl"))
+
+
 def test_short_legacy_file_is_a_cache_miss(tmp_path):
     np.save(tmp_path / "toy.5.euclidean.exact.sklearn.idx.npy", np.zeros((4, 4)))
     assert (

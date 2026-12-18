@@ -421,6 +421,7 @@ def _init_source_path(drnb_init: str | Path | None) -> Path | None:
 def _find_source_neighbors(
     ctx: EmbedContext | None, params: dict[str, Any]
 ) -> PluginNeighbors | None:
+    """Return cached paths, an empty pair for incompatible files, or None on a miss."""
     if ctx is None or ctx.drnb_home is None:
         return None
     metric = params.get("metric") or params.get("distance") or "euclidean"
@@ -430,6 +431,7 @@ def _find_source_neighbors(
         names.append(embed_nn)
     if ctx.dataset_name not in names:
         names.append(ctx.dataset_name)
+    incompatible = False
     for name in names:
         # Note that we purposely set `n_neighbors=None` here so that the result with
         # the maximum number of neighbors is returned. This is because the plugin
@@ -442,13 +444,25 @@ def _find_source_neighbors(
             n_neighbors=None,
             metric=metric,
             return_distance=True,
+            prefer_npy=True,
             verbose=False,
         )
-        if info is not None:
+        if info is not None and info.idx_path is not None:
+            if info.idx_path.suffix != ".npy":
+                incompatible = True
+                continue
             return PluginNeighbors(
-                idx_path=str(info.idx_path) if info.idx_path else None,
+                idx_path=str(info.idx_path),
                 dist_path=str(info.dist_path) if info.dist_path else None,
             )
+    if incompatible:
+        log.warning(
+            "No .npy neighbor pair for %s (%s). Running the plugin without "
+            "precomputed neighbors.",
+            ctx.dataset_name,
+            metric,
+        )
+        return PluginNeighbors()
     return None
 
 
@@ -464,7 +478,7 @@ def _prepare_neighbor_paths(
 ) -> PluginNeighbors:
     if not use_knn:
         return PluginNeighbors()
-    if source_neighbors and source_neighbors.idx_path:
+    if source_neighbors is not None:
         return _copy_neighbor_files(tmpdir, source_neighbors)
     try:
         from drnb.embed.context import get_neighbors_with_ctx
