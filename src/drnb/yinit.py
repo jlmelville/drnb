@@ -2,7 +2,6 @@ from typing import Literal
 
 import numpy as np
 import scipy.sparse
-import scipy.sparse.csgraph
 import scipy.sparse.linalg
 import sklearn.decomposition
 import umap
@@ -292,7 +291,7 @@ def binary_graph_spectral_init(
 
 
 def spectral_graph_embed(
-    graph: scipy.sparse.coo_matrix,
+    graph: scipy.sparse.coo_matrix | scipy.sparse.csr_matrix,
     random_state: int = 42,
     tsvdw: bool = False,
     tsvdw_tol: float = 1e-5,
@@ -329,7 +328,7 @@ def scale1(x: np.ndarray) -> np.ndarray:
 
 
 def tsvd_warm_spectral(
-    graph: scipy.sparse.coo_matrix,
+    graph: scipy.sparse.coo_matrix | scipy.sparse.csr_matrix,
     dim: int = 2,
     random_state: int = 42,
     tol: float = 1e-5,
@@ -337,8 +336,7 @@ def tsvd_warm_spectral(
 ) -> np.ndarray:
     """Embed the graph using a spectral layout with a truncated SVD warm start. If
     `jitter` is True, the coordinates are jittered."""
-    n_components, _ = scipy.sparse.csgraph.connected_components(graph)
-    if n_components > 1:
+    if n_connected_components(graph) > 1:
         raise ValueError("Multiple components detected")
 
     diag_data = np.asarray(graph.sum(axis=0))

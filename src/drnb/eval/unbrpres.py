@@ -5,19 +5,10 @@ import numpy as np
 
 from drnb.embed.context import EmbedContext
 from drnb.eval.base import EvalResult
-from drnb.neighbors.hubness import nn_to_sparse
+from drnb.graph import undirected_neighbors
 from drnb.neighbors.nbrinfo import NearestNeighbors
 
 from .nbrpres import _NeighborEval, get_xy_nbr_idxs
-
-
-def _indices(neighbors: np.ndarray | tuple | NearestNeighbors) -> np.ndarray:
-    """Use edge membership even when two different points have distance zero."""
-    if isinstance(neighbors, NearestNeighbors):
-        return neighbors.idx
-    if isinstance(neighbors, tuple):
-        return neighbors[0]
-    return neighbors
 
 
 def unn_accv(
@@ -28,8 +19,8 @@ def unn_accv(
     The accuracy is the Jaccard similarity between the sets of neighbors of the point in
     the approximate and true nearest neighbor indices. Neighbors are symmetrized before
     calculating the Jaccard similarity."""
-    approx = nn_to_sparse(_indices(approx_indices), symmetrize="or").tocsr()
-    true = nn_to_sparse(_indices(true_indices), symmetrize="or").tocsr()
+    approx = undirected_neighbors(approx_indices)
+    true = undirected_neighbors(true_indices)
     intersection = approx.multiply(true).getnnz(axis=1)
     union = approx.getnnz(axis=1) + true.getnnz(axis=1) - intersection
     return intersection / union

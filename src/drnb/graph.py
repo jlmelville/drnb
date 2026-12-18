@@ -1,13 +1,34 @@
+import numpy as np
 import scipy.sparse
 
 from drnb.neighbors.hubness import nn_to_sparse
+from drnb.neighbors.nbrinfo import NearestNeighbors
 
 
-def umap_graph_binary(knn, edge_weight: float = 1.0) -> scipy.sparse.coo_matrix:
-    """Create a symmetrized binary adjacency matrix from a nearest neighbor graph."""
-    graph = nn_to_sparse(knn)
-    graph = umap_symmetrize(graph)
+def undirected_neighbors(
+    knn: np.ndarray | list[np.ndarray] | tuple | NearestNeighbors,
+) -> scipy.sparse.csr_matrix:
+    """Take the union of neighbor lists, retaining any supplied self edges."""
+    if isinstance(knn, NearestNeighbors):
+        idx = knn.idx
+    elif isinstance(knn, (list, tuple)):
+        idx = knn[0]
+    else:
+        idx = knn
+
+    # Neighbor distances are not fuzzy memberships. In particular, two
+    # distinct points at distance zero still share an edge.
+    graph = nn_to_sparse(idx, symmetrize="or").tocsr()
+    graph.data.fill(1.0)  # Repeated neighbors count once.
+    return graph
+
+
+def umap_graph_binary(knn, edge_weight: float = 1.0) -> scipy.sparse.csr_matrix:
+    """Give every undirected edge between distinct points the same weight."""
+    graph = undirected_neighbors(knn)
     graph.data.fill(edge_weight)
+    graph.setdiag(0)
+    graph.eliminate_zeros()
     return graph
 
 

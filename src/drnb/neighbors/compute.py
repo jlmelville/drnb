@@ -19,9 +19,9 @@ from drnb.types import DataSet
 from drnb.util import FromDict
 
 
-def n_connected_components(graph: scipy.sparse.coo_matrix) -> int:
+def n_connected_components(graph: scipy.sparse.spmatrix) -> int:
     """Return the number of connected components in a graph."""
-    return scipy.sparse.csgraph.connected_components(graph)[0]
+    return scipy.sparse.csgraph.connected_components(graph, return_labels=False)
 
 
 NN_PLUGIN_DEFAULTS: dict[str, dict[str, int | bool]] = {

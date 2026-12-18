@@ -50,6 +50,9 @@ def test_raw_overlaps_and_self_inclusion():
         nbr_presv(*args, normalize=False), [[0, 1, 1, 1, 0], [1, 1, 2, 2, 0]]
     )
     assert_allclose(nbr_presv(*args, include_self=True), [[1] * 5, [0.5, 1, 1, 1, 0.5]])
+    assert_allclose(
+        unbr_presv(*args, include_self=True), [[1] * 5, [2 / 3, 1, 1, 2 / 3, 1 / 3]]
+    )
 
 
 @pytest.mark.parametrize(
