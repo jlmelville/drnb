@@ -1,4 +1,3 @@
-from collections import Counter
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -19,54 +18,38 @@ def label_pres(
     nbr_idxs: np.ndarray,
     n_neighbors: list[int],
     balanced: bool = True,
-):
-    """
-    Compute the label preservation for given labels and neighbor indices over multiple
-    neighbor values. Returns an array of preservation scores, one for each value in
-    n_neighbors.
+) -> np.ndarray:
+    """Score neighbor votes at each requested neighborhood size.
 
-    If balanced is True, each label is weighted by the inverse of its frequency in the
-    dataset, ensuring that less common labels contribute equally to the overall score.
-    If balanced is False, the preservation score is calculated as a simple mean without
-    any weighting by label frequency.
+    Average the per-class scores over observed classes when balanced, or average
+    over samples otherwise. Both use the same frequency-weighted tie rule.
     """
     if labels is None:
         log.warning("No labels provided")
         return np.full((len(n_neighbors),), np.nan)
 
-    counts = get_counts(labels)
-    max_n_nbrs = nbr_idxs.shape[1]
-    lps = []
-    num_classes = np.max(labels) + 1
-    for nbrs in n_neighbors:
-        if nbrs <= max_n_nbrs:
-            mv = _label_pres_impl(labels, nbr_idxs, nbrs, counts)
-            if balanced:
-                mean = np.sum(mv / (counts[labels] * num_classes))
-            else:
-                mean = np.mean(mv)
-            lps.append(mean)
-        else:
-            lps.append(np.nan)
-    return np.array(lps)
+    counts = count_integers(labels)
+    # In a balanced average each observed class has total weight one.
+    weights = 1 / counts.take(labels) if balanced else None
+    return np.array(
+        [
+            np.average(_label_pres_impl(labels, nbr_idxs, k, counts), weights=weights)
+            for k in n_neighbors
+        ]
+    )
 
 
 def label_presv(
-    labels: np.ndarray,
+    labels: np.ndarray | None,
     nbr_idxs: np.ndarray,
     n_neighbors: list[int],
 ) -> np.ndarray:
-    """Compute the label preservation score for each sample in the dataset. The label
-    preservation score is the fraction of the nearest neighbors of each sample (in
-    `nbr_idxs`) that have the same label as the sample itself (in `labels`).
-    The return value is an array of shape (len(n_neighbors), len(labels)) where the ith
-    row contains the label preservation score for the ith sample in the dataset at the
-    corresponding number of nearest neighbors in `n_neighbors`."""
+    """Return majority-vote credit by neighborhood size (rows) and sample (columns)."""
     if labels is None:
         log.warning("No labels provided")
-        return np.full((len(n_neighbors), len(labels)), np.nan)
+        return np.full((len(n_neighbors), nbr_idxs.shape[0]), np.nan)
 
-    counts = get_counts(labels)
+    counts = count_integers(labels)
     return np.array(
         [_label_pres_impl(labels, nbr_idxs, n_nbrs, counts) for n_nbrs in n_neighbors]
     )
@@ -89,12 +72,13 @@ def majority_vote(
     predicted_labels: np.ndarray,
     counts: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Compute the majority vote score for each sample in the dataset. If the majority
-    vote matches the true label, the score is 1.0 and 0.0 if not. In the event of a
-    tie between the true label and other labels, the score is the fraction of the
-    top-voted part of the dataset that has the same label as the true label."""
+    """Give credit to the true class when it wins the neighbor vote.
+
+    Tied winners share credit in proportion to their frequencies in the whole
+    dataset. Optional counts are indexed by class code, as in count_integers.
+    """
     if counts is None:
-        counts = get_counts(true_labels)
+        counts = count_integers(true_labels)
     return majority_vote_impl(true_labels, predicted_labels, counts)
 
 
@@ -102,10 +86,7 @@ def majority_vote(
 def majority_vote_impl(
     true_labels: np.ndarray, predicted_labels: np.ndarray, counts: np.ndarray
 ) -> np.ndarray:
-    """Compute the majority vote score for each sample in the dataset. If the majority
-    vote matches the true label, the score is 1.0 and 0.0 if not. In the event of a
-    tie between the true label and other labels, the score is the fraction of the
-    top-voted part of the dataset that has the same label as the true label."""
+    """Score each vote using the supplied class frequencies."""
     num_samples = true_labels.shape[0]
     result = np.zeros(num_samples, dtype=np.float64)
     for i in prange(num_samples):
@@ -116,24 +97,18 @@ def majority_vote_impl(
             else:
                 votes[label] = 1
 
-        # find labels with max vote
-        max_vote = -1
-        majority_votes = [-1]
+        max_vote = 0
+        winner_frequency = 0
         for label, vote in votes.items():
+            frequency = counts[int(label)] if 0 <= label < len(counts) else 0
             if vote > max_vote:
                 max_vote = vote
-                majority_votes = [label]
+                winner_frequency = frequency
             elif vote == max_vote:
-                majority_votes.append(label)
+                winner_frequency += frequency
 
-        # Check if true label is in majority votes
-        if true_labels[i] in majority_votes:
-            majority_votes = np.array(majority_votes)
-            # if only one label and it's the true label then score is 1
-            # for ties, use the frequency with which we would guess the correct
-            # label based on the relative frequencies of the tied labels in the
-            # dataset as a whole
-            result[i] = counts[true_labels[i]] / np.sum(counts[majority_votes])
+        if winner_frequency and votes.get(true_labels[i], 0) == max_vote:
+            result[i] = counts[int(true_labels[i])] / winner_frequency
     return result
 
 
@@ -177,20 +152,14 @@ def get_counts(labels: np.ndarray | list[int]) -> np.ndarray:
     array where the ith element is the number of occurrences over the entire list of
     the label at position i in the input `labels` list. This provides a quick look up
     table for the number of occurrences of each label in the list."""
-    counts = count_integers(labels)
-    return np.array([counts[label] for label in labels])
+    return count_integers(labels).take(labels)
 
 
 def count_integers(lst: np.ndarray | list[int]) -> np.ndarray:
     """Count the number of occurrences of non-negative integers in a list.
     The return value is an array where the ith element is the number of
     occurrences of the integer i in the input list."""
-    if len(lst) == 0:
-        return np.array([])
-    counter = Counter(lst)
-    max_value = np.max(lst)
-    counts = [counter[i] for i in range(max_value + 1)]
-    return np.array(counts)
+    return np.bincount(lst)
 
 
 def label_encode(arr: np.ndarray) -> np.ndarray:
