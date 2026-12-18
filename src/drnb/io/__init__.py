@@ -149,19 +149,14 @@ def read_data(
     as_numpy: bool | DTypeLike = False,
     verbose: bool = False,
 ) -> np.ndarray | pd.DataFrame:
-    """Read data from the data repository. The data is read from a numpy file, a pickle
-    file, or a CSV file, depending on which is found first. The data is returned as a
+    """Read data from the data repository, preferring NumPy, Feather, Parquet,
+    pickle and CSV in that order. An omitted suffix uses the subdirectory name
+    (by default, data). Use suffix="" for a bare filename. The data is returned as a
     numpy array or pandas DataFrame. If as_numpy is True, the data is converted to a
     numpy array before being returned. If as_numpy is a dtype, the data is converted to
     a numpy array with the given dtype before being returned. If the data is not found,
     a FileNotFoundError is raised."""
-    for reader_func in (
-        read_npy,
-        read_feather,
-        read_parquet,
-        read_pickle,
-        read_pandas_csv,
-    ):
+    for reader_func, _ in _DATA_READERS:
         try:
             data = reader_func(
                 dataset,
@@ -210,6 +205,7 @@ def read_npy(
 
 
 type PickleCompression = Literal["gzip", "bz2", ""]
+_PICKLE_READ_ORDER: list[PickleCompression] = ["bz2", "gzip", ""]
 
 
 def get_pkl_ext(compression: PickleCompression | None = None) -> str:
@@ -243,7 +239,7 @@ def read_pickle(
     specified, the function will try to read the file with each compression type in
     turn. If the file is not found, a FileNotFoundError is raised."""
     if compression == "any":
-        compression = ["bz2", "gzip", ""]
+        compression = _PICKLE_READ_ORDER
     if not isinstance(compression, list):
         compression = [compression]
     exts = [get_pkl_ext(c) for c in compression]
@@ -395,6 +391,36 @@ def read_feather(
         )
 
     return pd.read_feather(data_file_path)
+
+
+_DATA_READERS = (
+    (read_npy, ("npy",)),
+    (read_feather, ("feather",)),
+    (read_parquet, ("parquet",)),
+    (read_pickle, tuple(get_pkl_ext(c).removeprefix(".") for c in _PICKLE_READ_ORDER)),
+    (read_pandas_csv, ("csv",)),
+)
+
+
+def find_data_file(
+    name: str,
+    suffix: str | list[str] | None,
+    drnb_home: Path | str | None,
+    sub_dir: str | None,
+) -> Path | None:
+    """Find the first existing candidate in read_data order without loading it."""
+    try:
+        for _, extensions in _DATA_READERS:
+            for ext in extensions:
+                path = get_data_file_path(
+                    name, ext, suffix, drnb_home, sub_dir, create_sub_dir=False
+                )
+                if path.exists():
+                    return path
+    except FileNotFoundError:
+        # The directory does not exist yet.
+        return None
+    return None
 
 
 def write_csv(
@@ -595,10 +621,24 @@ def write_data(
     subdirectory of the data repository specified by sub_dir. If the subdirectory does
     not exist, it is created if create_sub_dir is True, otherwise an error is raised.
     The file type can be "parquet", "feather", "csv", "pkl" or "npy". The paths to
-    the files are returned."""
+    the files are returned.
+
+    With sub_dir="data", an omitted suffix writes name-data.ext, matching read_data.
+    Earlier versions wrote name.ext. If either already exists, choose suffix="data"
+    or suffix="" explicitly before writing. Without a subdirectory the default is
+    still a bare filename in the repository root (read with sub_dir=None).
+    """
     if isinstance(file_type, str):
         file_type = [file_type]
-    suffix = ensure_suffix(suffix)
+    if suffix is None and sub_dir:
+        # Check both names before the first write, even for multi-format exports.
+        for candidate in (None, ""):
+            existing = find_data_file(name, candidate, drnb_home, sub_dir)
+            if existing is not None:
+                raise FileExistsError(
+                    f"{existing} already exists. Choose suffix={sub_dir!r} "
+                    'or suffix="" for the bare filename.'
+                )
     args = (name, suffix, drnb_home, sub_dir, create_sub_dir, verbose)
     output_paths = []
     for ftype in file_type:

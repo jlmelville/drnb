@@ -1,18 +1,53 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from drnb.io import (
+    FileExporter,
     read_data,
     read_feather,
     read_pandas_csv,
     read_parquet,
     write_csv,
     write_feather,
+    write_npy,
     write_parquet,
 )
 from drnb.io.dataset import get_available_dataset_info
 from drnb.io.pipeline import create_data_pipeline
 from drnb.util import codes_to_categories
+
+
+def test_exporter_inherits_the_directory_suffix_unless_explicitly_empty(tmp_path):
+    rows = np.array([[2, 1], [3, 5]])
+    exporter = FileExporter(drnb_home=tmp_path, sub_dir="data", file_type="npy")
+    (default,) = exporter.export("toy", rows)
+    (bare,) = exporter.export("toy", rows[::-1], suffix="")
+    assert default.name == "toy-data.npy"
+    assert bare.name == "toy.npy"
+    np.testing.assert_array_equal(read_data("toy", drnb_home=tmp_path), rows)
+    np.testing.assert_array_equal(
+        read_data("toy", drnb_home=tmp_path, suffix=""), rows[::-1]
+    )
+
+
+@pytest.mark.parametrize("suffix", ["data", ""])
+def test_implicit_export_requires_a_choice_when_either_name_exists(tmp_path, suffix):
+    rows = np.array([[2, 1], [3, 5]])
+    original = write_npy(rows, "toy", suffix=suffix, drnb_home=tmp_path, sub_dir="data")
+    before = original.read_bytes()
+    exporter = FileExporter(
+        drnb_home=tmp_path, sub_dir="data", file_type=["csv", "npy"]
+    )
+    with pytest.raises(FileExistsError, match="suffix"):
+        exporter.export("toy", rows[::-1])
+    assert list(original.parent.iterdir()) == [original]
+    assert original.read_bytes() == before
+
+    exporter.export("toy", rows[::-1], suffix="data")
+    np.testing.assert_array_equal(read_data("toy", drnb_home=tmp_path), rows[::-1])
+    if suffix == "":
+        assert original.read_bytes() == before
 
 
 def test_csv_distinguishes_named_columns_from_raw_rows(tmp_path):
