@@ -158,7 +158,7 @@ jobs:
           - name: trimap
             workspace: plugins/trimap
             python: "3.13.14"
-            kind: embedder
+            kind: host
           - name: tsne
             workspace: plugins/tsne
             python: "3.13.14"

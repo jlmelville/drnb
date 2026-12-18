@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import numpy as np
@@ -17,6 +18,7 @@ from drnb_plugin_sdk.helpers.runner import run_plugin
 from drnb_plugin_sdk.helpers.version import build_version_payload
 
 VERSION_INFO = build_version_payload(package="trimap")
+logger = logging.getLogger(__name__)
 
 
 def _neighbor_tuple(
@@ -43,12 +45,6 @@ def run_trimap(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
         else params.pop("init", None)
     )
     return_every = params.pop("return_every", None)
-    neighbors = resolve_neighbors(req)
-    knn_tuple = _neighbor_tuple(neighbors)
-    if knn_tuple is not None:
-        params["knn_tuple"] = knn_tuple
-        log("Using precomputed KNN data for TriMap")
-
     return_seq = bool(params.get("return_seq", False))
     orig_return_every = trimap.trimap_._RETURN_EVERY
     if return_every is None:
@@ -59,6 +55,21 @@ def run_trimap(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
             trimap.trimap_._RETURN_EVERY = return_every
         log(f"Running TriMap with params={summarize_params(params)}")
         embedder = trimap.TRIMAP(n_dims=2, **params)
+        knn_tuple = _neighbor_tuple(resolve_neighbors(req))
+        if knn_tuple is not None:
+            # TriMap skips self and estimates local scale from columns 3:6.
+            width = knn_tuple[0].shape[1]
+            required = max(embedder.n_inliers + 1, 4)
+            if width < required:
+                logger.warning(
+                    "TriMap needs at least %d columns including self. "
+                    "The cache has %d. Searching for neighbors instead.",
+                    required,
+                    width,
+                )
+            else:
+                embedder.knn_tuple = knn_tuple
+                log("Using precomputed KNN data for TriMap")
         result = embedder.fit_transform(x, init=init)
     finally:
         if trimap.trimap_._RETURN_EVERY != orig_return_every:
