@@ -4,6 +4,12 @@ from sklearn.neighbors import NearestNeighbors
 from drnb.dimension import mle_global, mle_local
 
 
+def test_log_floor_leaves_coincident_neighbor_distances_intact():
+    distances = np.array([[0.0, 0.0, 1.0, 2.0]])
+    distances.setflags(write=False)
+    assert np.isfinite(mle_global(distances, remove_self=True))
+
+
 def _make_test_data(
     n_dim: int, embed_dim: int | None = None
 ) -> tuple[np.ndarray, np.ndarray]:

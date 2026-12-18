@@ -12,8 +12,6 @@ def _preprocess_knn_dist(
     if remove_self:
         knn_dist = knn_dist[:, 1:]
 
-    knn_dist[knn_dist < eps] = eps
-
     if n_neighbors is None:
         n_neighbors = knn_dist.shape[1]
     elif n_neighbors > knn_dist.shape[1]:
@@ -21,9 +19,8 @@ def _preprocess_knn_dist(
             f"n_neighbors must be <= {knn_dist.shape[1]} but was {n_neighbors}"
         )
 
-    # Use only requested number of neighbors
-    knn_dist = knn_dist[:, :n_neighbors]
-    log_knn = np.log(knn_dist)
+    # The floor is for the logarithm only. Keep the caller's distances intact.
+    log_knn = np.log(np.maximum(knn_dist[:, :n_neighbors], eps))
 
     return log_knn, n_neighbors
 
