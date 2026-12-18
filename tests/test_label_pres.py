@@ -2,13 +2,16 @@ import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
+from drnb.embed.context import EmbedContext
 from drnb.eval.labelpres import (
+    LabelPreservationEval,
     count_integers,
     get_counts,
     label_pres,
     label_presv,
     majority_vote,
 )
+from drnb.nnplugins import registry
 
 
 def test_majority_vote_all_ties():
@@ -124,7 +127,50 @@ def test_equal_class_frequencies_give_equal_averages():
         assert_allclose(label_pres(labels, idx, [1, 2], balanced), [1 / 4, 3 / 8])
 
 
-def test_missing_labels_preserve_output_shape():
-    idx = np.array([[1], [2], [0]])
-    assert_array_equal(label_pres(None, idx, [1, 2]), np.full(2, np.nan))
-    assert_array_equal(label_presv(None, idx, [1, 2]), np.full((2, 3), np.nan))
+@pytest.mark.parametrize(
+    ("metric", "expected"), [("euclidean", [0, 1, 0, 1]), ("cosine", [1, 1, 1, 1])]
+)
+def test_label_evaluator_uses_selected_target_and_metric(
+    tmp_path, monkeypatch, metric, expected
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    monkeypatch.setenv("DRNB_NN_PLUGINS_ROOT", str(tmp_path / "absent"))
+    monkeypatch.setattr(registry, "_registry", None)
+    coords = np.array([[1.0, 0.0], [10.0, 1.0], [0.0, 2.0], [1.0, 12.0]])
+    (tmp_path / "selected").mkdir()
+    np.save(tmp_path / "selected/toy-target.npy", [1, 1, 2, 2])
+    ctx = EmbedContext("toy", "demo", drnb_home=tmp_path, data_sub_dir="selected")
+    evaluator = LabelPreservationEval(metric=metric, n_neighbors=[1])
+
+    (score,) = evaluator.evaluate(coords, coords, ctx)
+    assert score.info["metric"] == metric
+    assert score.value == np.mean(expected)
+    assert_array_equal(evaluator.evaluatev(coords, coords, ctx), [expected])
+
+
+def test_missing_target_does_not_score_row_ids(tmp_path):
+    coords = np.eye(3)
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy.npy", coords)
+    ctx = EmbedContext("toy", "demo", drnb_home=tmp_path)
+    evaluator = LabelPreservationEval(n_neighbors=[1, 2])
+
+    scores = evaluator.evaluate(coords, coords, ctx)
+    assert_array_equal([s.value for s in scores], np.full(2, np.nan))
+    assert_array_equal(
+        evaluator.evaluatev(coords, coords, ctx), np.full((2, 3), np.nan)
+    )
+
+
+def test_incomplete_target_is_not_an_extra_class(tmp_path):
+    coords = np.eye(3)
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-target.npy", [0, 1, np.nan])
+    ctx = EmbedContext("toy", "demo", drnb_home=tmp_path)
+    with pytest.raises(ValueError, match="missing labels"):
+        LabelPreservationEval().evaluate(coords, coords, ctx)
+
+
+def test_labels_must_match_neighbor_rows():
+    with pytest.raises(ValueError, match="one label"):
+        label_pres(np.array([1, 1, 0]), np.array([[1], [0]]), [1])

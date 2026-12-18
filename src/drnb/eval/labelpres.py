@@ -7,7 +7,7 @@ from numba import njit
 from drnb._numba import prange
 from drnb.embed.context import EmbedContext
 from drnb.eval.base import EmbeddingEval, EvalResult
-from drnb.io.dataset import read_target
+from drnb.io import read_data
 from drnb.log import log
 from drnb.neighbors.compute import calculate_neighbors
 from drnb.neighbors.nbrinfo import NearestNeighbors
@@ -61,6 +61,8 @@ def _label_pres_impl(
     n_nbrs: int,
     counts: np.ndarray | None = None,
 ) -> np.ndarray:
+    if len(labels) != len(nbr_idxs):
+        raise ValueError("Expected one label per neighbor row")
     if n_nbrs > nbr_idxs.shape[1]:
         return np.full(len(labels), np.nan)
     predicted_labels = labels[nbr_idxs[:, :n_nbrs]]
@@ -163,17 +165,10 @@ def count_integers(lst: np.ndarray | list[int]) -> np.ndarray:
 
 
 def label_encode(arr: np.ndarray) -> np.ndarray:
-    """Encode an array of strings as integers. The integers are assigned in the order
-    that the unique values appear in the array. Returns a new array with the same shape
-    as the input array, but with the strings replaced by integers codes."""
-    # Get the unique values in the array
-    unique_values = np.unique(arr)
-
-    # Create a dictionary mapping each unique value to an integer
-    value_to_int = {value: i for i, value in enumerate(unique_values)}
-
-    # Use the dictionary to map each string value to its corresponding integer
-    return np.array([value_to_int[value] for value in arr])
+    """Encode a complete label column in sorted order."""
+    if pd.isna(arr).any():
+        raise ValueError("Target column contains missing labels")
+    return np.unique(arr, return_inverse=True)[1]
 
 
 def get_labels(
@@ -187,6 +182,8 @@ def get_labels(
     if isinstance(target, np.ndarray):
         if not isinstance(label_id, int):
             raise ValueError("label_id must be an integer when target is an array")
+        if target.ndim == 1:
+            target = target[:, None]
         return label_encode(target[:, label_id])
     if isinstance(target, pd.DataFrame):
         if isinstance(label_id, int):
@@ -199,10 +196,10 @@ def get_labels(
 
 @dataclass
 class LabelPreservationEval(EmbeddingEval):
-    """Evaluate the preservation of labels in the embedding. The evaluation is based on
-    the fraction of nearest neighbors of each sample that have the same label as the
-    sample itself. The evaluation is performed for multiple values of n_neighbors and
-    the result is the mean preservation score over all samples in the dataset.
+    """Classify each sample by a majority vote of its neighbors in the embedding.
+
+    Return NaN scores if no target file is available. A supplied target column
+    must have one nonmissing label per sample.
 
     Attributes:
     metric: str - the distance metric to use for nearest neighbor calculations
@@ -231,24 +228,22 @@ class LabelPreservationEval(EmbeddingEval):
             raise ValueError("ctx is None")
 
         try:
-            target = read_target(
+            # read_target substitutes row IDs for absent labels.
+            target = read_data(
                 ctx.dataset_name,
+                suffix="target",
                 drnb_home=ctx.drnb_home,
+                sub_dir=ctx.data_sub_dir,
             )
-        except FileNotFoundError as exc:
-            raise ValueError("Can't find target file") from exc
+        except FileNotFoundError:
+            return None, np.empty((len(coords), 0), dtype=np.intp)
 
         labels = get_labels(target, self.label_id)
-
-        max_n_nbrs = max(self.n_neighbors)
         nbr_idxs = get_nbr_idxs(
             data=coords,
-            n_nbrs=max_n_nbrs,
-            method="exact",
-            metric="euclidean",
-            method_kwds=None,
-            nbrs=None,
-            verbose=False,
+            n_nbrs=max(self.n_neighbors),
+            metric=self.metric,
+            verbose=self.verbose,
         )
 
         return labels, nbr_idxs
