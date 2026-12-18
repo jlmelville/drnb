@@ -13,7 +13,7 @@ from drnb.io import (
     write_npy,
     write_parquet,
 )
-from drnb.io.dataset import get_available_dataset_info
+from drnb.io.dataset import get_available_dataset_info, read_dataset
 from drnb.io.pipeline import create_data_pipeline
 from drnb.util import codes_to_categories
 
@@ -66,6 +66,45 @@ def test_csv_distinguishes_named_columns_from_raw_rows(tmp_path):
     write_csv(named, "named_labels", drnb_home=tmp_path)
     pd.testing.assert_frame_equal(
         read_pandas_csv("named_labels", drnb_home=tmp_path, header=0), named
+    )
+
+
+@pytest.mark.parametrize(
+    ("features", "labels", "conflict"),
+    [("csv", "feather", "toy-data.npy"), ("npy", "csv", "toy-target.feather")],
+)
+def test_pipeline_rejects_shadowed_exports_before_writing(
+    tmp_path, features, labels, conflict
+):
+    rows = np.array([[2, 1], [3, 5]])
+    target = pd.DataFrame({"label": ["a", "b"]})
+    create_data_pipeline("npy", target_export="feather", drnb_home=tmp_path).run(
+        "toy", rows, target=target
+    )
+    folder = tmp_path / "data"
+    before = {p: p.read_bytes() for p in folder.iterdir()}
+    update = create_data_pipeline(features, target_export=labels, drnb_home=tmp_path)
+    with pytest.raises(FileExistsError, match=conflict):
+        update.run("toy", rows[::-1], target=target[::-1])
+    assert {p: p.read_bytes() for p in folder.iterdir()} == before
+
+
+def test_pipeline_can_refresh_the_preferred_format_after_another_export(tmp_path):
+    rows = np.array([[2, 1], [3, 5]])
+    create_data_pipeline("npy", drnb_home=tmp_path).run("toy", rows)
+    create_data_pipeline(["csv", "npy"], drnb_home=tmp_path).run("toy", rows[::-1])
+    data, _ = read_dataset("toy", drnb_home=tmp_path)
+    np.testing.assert_array_equal(data, rows[::-1])
+
+
+def test_pipeline_requires_a_writable_feature_format(tmp_path):
+    frame = pd.DataFrame({"x": [1, 3], "y": [2, 5]})
+    with pytest.raises(ValueError, match="convert=False"):
+        create_data_pipeline("parquet", drnb_home=tmp_path).run("toy", frame)
+    assert not list(tmp_path.iterdir())
+    create_data_pipeline("parquet", convert=False, drnb_home=tmp_path).run("toy", frame)
+    pd.testing.assert_frame_equal(
+        read_parquet("toy", drnb_home=tmp_path, sub_dir="data"), frame
     )
 
 

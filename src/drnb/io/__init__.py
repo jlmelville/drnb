@@ -5,7 +5,7 @@ import gzip
 import json
 import os
 import pickle
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import asdict, dataclass, is_dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -407,11 +407,18 @@ def find_data_file(
     suffix: str | list[str] | None,
     drnb_home: Path | str | None,
     sub_dir: str | None,
+    *,
+    before: Collection[str] = (),
 ) -> Path | None:
-    """Find the first existing candidate in read_data order without loading it."""
+    """Find the first existing candidate in read_data order without loading it.
+
+    Stop before any format that an upcoming export will refresh.
+    """
     try:
         for _, extensions in _DATA_READERS:
             for ext in extensions:
+                if ext in before:
+                    return None
                 path = get_data_file_path(
                     name, ext, suffix, drnb_home, sub_dir, create_sub_dir=False
                 )

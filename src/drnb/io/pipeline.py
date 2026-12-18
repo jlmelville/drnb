@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import sklearn.decomposition
 
-from drnb.io import FileExporter, stringify_paths, write_json
+from drnb.io import FileExporter, find_data_file, stringify_paths, write_json
 from drnb.io.dataset import create_dataset_exporters
 from drnb.log import log, log_verbosity
 from drnb.neighbors.compute import NeighborsRequest, create_neighbors_request
@@ -48,7 +48,11 @@ class DatasetPipeline:
         tags=None,
         verbose=False,
     ):
-        """Run the data pipeline on the given data. Return the pipeline result."""
+        """Run the data pipeline on the given data. Return the pipeline result.
+
+        When changing formats, include any existing format that read_data would
+        prefer to the new files, or choose a new dataset name.
+        """
         with log_verbosity(verbose):
             return self._run(
                 name,
@@ -95,6 +99,13 @@ class DatasetPipeline:
         data = self.convert_data(data)
 
         (data, reduce_result) = self.reduce_dim(data)
+
+        # Check both before replacing features, labels or their derived graphs.
+        self._check_exports(
+            name, "data", self.data_exporters, dataframe=isinstance(data, pd.DataFrame)
+        )
+        if target is not None:
+            self._check_exports(name, "target", self.target_exporters, dataframe=True)
 
         data_output_paths = self.export_data(data, name)
 
@@ -276,6 +287,36 @@ class DatasetPipeline:
             )
             target_output_paths.append(stringify_paths([target_palette_path])[0])
         return target_shape, target_output_paths
+
+    def _check_exports(
+        self,
+        name: str,
+        suffix: str,
+        exporters: list[FileExporter] | None,
+        *,
+        dataframe: bool,
+    ) -> None:
+        if not exporters:
+            return
+        formats: set[str] = set()
+        for exporter in exporters:
+            fmt = exporter.file_type
+            formats.update([fmt] if isinstance(fmt, str) else fmt)
+        if not dataframe:
+            formats.difference_update({"feather", "parquet"})
+            if not formats:
+                raise ValueError(
+                    "Feather and Parquet require a DataFrame. Use convert=False "
+                    "with a DataFrame or include an array format such as npy."
+                )
+        conflict = find_data_file(
+            name, suffix, self.drnb_home, self.data_sub_dir, before=formats
+        )
+        if conflict is not None:
+            raise FileExistsError(
+                f"read_data would prefer {conflict} to the new {suffix} files. "
+                "Refresh that format too or choose a new dataset name."
+            )
 
     def export_data(
         self,
