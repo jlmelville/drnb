@@ -174,7 +174,10 @@ class DatasetPipeline:
         """Check for duplicates in the data. Return the number of duplicates found."""
         if not self.check_for_duplicates:
             return None
-        n_duplicates = data.shape[0] - np.unique(data, axis=0).shape[0]
+        if isinstance(data, pd.DataFrame):
+            n_duplicates = int(data.duplicated().sum())
+        else:
+            n_duplicates = data.shape[0] - np.unique(data, axis=0).shape[0]
         log.info("Checked for duplicates: found %d", n_duplicates)
         return n_duplicates
 

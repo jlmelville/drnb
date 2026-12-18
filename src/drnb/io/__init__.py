@@ -287,8 +287,14 @@ def read_pandas_csv(
     drnb_home: Path | str | None = None,
     sub_dir: str | None = None,
     verbose: bool = False,
+    *,
+    header: Literal["infer", 0] | None = "infer",
 ) -> pd.DataFrame:
-    """Read a CSV file from the data repository and return it as a pandas DataFrame."""
+    """Read CSV data, inferring a header from text above numeric values.
+
+    For ambiguous files such as all-text tables, specify header=0 for column
+    names or header=None for raw rows. By default keep ambiguous first rows.
+    """
     data_file_path = get_data_file_path(
         name,
         "csv",
@@ -303,13 +309,18 @@ def read_pandas_csv(
             "Looking for pandas csv format from %s", data_relative_path(data_file_path)
         )
 
-    data = pd.read_csv(data_file_path, header=None)
-    if np.any(data.dtypes.apply(pd.api.types.is_object_dtype)):
-        header = 0
-        if verbose:
-            log.info("csv may have a header, retrying...")
-        return pd.read_csv(data_file_path, header=header)
-    return data
+    if header == "infer":
+        # NumPy exports raw rows, pandas exports column names. Check only a
+        # preview so a header never forces the whole numeric matrix to strings.
+        preview = pd.read_csv(data_file_path, header=None, nrows=2)
+        header = None
+        if len(preview) == 2:
+            first, second = preview.iloc[0], preview.iloc[1]
+            text = first.notna() & pd.to_numeric(first, errors="coerce").isna()
+            numeric = pd.to_numeric(second, errors="coerce").notna()
+            if (text & numeric).any():
+                header = 0
+    return pd.read_csv(data_file_path, header=header)
 
 
 def read_json(

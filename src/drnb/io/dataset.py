@@ -50,9 +50,7 @@ def read_target(
                 sub_dir=sub_dir,
                 verbose=False,
             )
-        target = list(range(data.shape[0]))
-        target = pd.DataFrame(target, columns=["target"])
-        return target
+        return pd.DataFrame({"target": range(data.shape[0])})
 
 
 def read_dataset(
@@ -183,24 +181,22 @@ def filter_bad_data(df: pd.DataFrame) -> pd.DataFrame:
     """Filter out datasets with bad data, i.e., datasets with missing values for the
     number of items."""
     bad = df["n_items"].isna()
-    bad_df = df[bad]
-    if not bad_df.empty:
-        bad_names = list(bad_df.index)
-        log.warning("Bad datasets found: %s", bad_names)
-        df = df[~bad]
+    if bad.any():
+        log.warning("Bad datasets found: %s", df.index[bad].tolist())
+        return df.loc[~bad]
     return df
 
 
 def get_dataset_info(
-    names: str | list[str],
+    names: str | list[str] | tuple[str, ...],
     drnb_home: Path | str | None = None,
     sub_dir: str | None = "data",
 ) -> pd.DataFrame:
     """Get the dataset information for the given dataset names in the data repository
     specified by drnb_home and the optional sub_dir (default is "data"). The data
-    is returned as a DataFrame with the following columns:
+    is returned as a DataFrame indexed by dataset name. A single missing
+    dataset gets an empty row. Collections omit datasets without metadata.
 
-    - name: the dataset name
     - n_items: the number of items in the dataset
     - n_dim: the number of dimensions in the dataset
     - n_target_cols: the number of target columns in the dataset
@@ -213,67 +209,66 @@ def get_dataset_info(
     - updated_on: the last update date of the dataset
     - url: the URL of the dataset
     """
-    if not isinstance(names, (list, tuple)):
-        return _get_dataset_info(names, drnb_home=drnb_home, sub_dir=sub_dir)
-
-    df = pd.concat(
-        [_get_dataset_info(n, drnb_home=drnb_home, sub_dir=sub_dir) for n in names]
-    )
-
-    return filter_bad_data(df)
+    single = isinstance(names, str)
+    requested = [names] if single else names
+    rows = [_dataset_info_row(name, drnb_home, sub_dir) for name in requested]
+    df = pd.DataFrame(rows, columns=_DATASET_COLUMNS).set_index("name")
+    return df if single else filter_bad_data(df)
 
 
-def _get_dataset_info(
-    name: str, drnb_home: Path | str | None = None, sub_dir: str | None = "data"
-) -> pd.DataFrame:
-    """Get the dataset information for the given dataset name. The information is
-    extracted from the data pipeline for the dataset. If the pipeline is not found, the
-    default information is returned."""
+# Keep the same columns when the selected data directory is empty.
+_DATASET_COLUMNS = (
+    "name",
+    "n_items",
+    "n_dim",
+    "n_target_cols",
+    "n_na_rows",
+    "scale",
+    "dim_red",
+    "n_duplicates",
+    "tags",
+    "created_on",
+    "updated_on",
+    "url",
+)
 
-    default_info = {
-        "name": name,
-        "n_items": None,
-        "n_dim": None,
-        "n_target_cols": None,
-        "n_na_rows": None,
-        "scale": None,
-        "dim_red": None,
-        "n_duplicates": None,
-        "tags": None,
-        "created_on": None,
-        "updated_on": None,
-        "url": None,
-    }
 
+def _dataset_info_row(
+    name: str, drnb_home: Path | str | None, sub_dir: str | None
+) -> dict:
     try:
         pipeline = read_data_pipeline(name=name, drnb_home=drnb_home, sub_dir=sub_dir)
-        pipeline_info = pipeline["pipeline"]
-
-        dshape = pipeline.get("data_shape", (0, 0))
-        tshape = pipeline.get("target_shape", (0,))
-        n_target_cols = (
-            1 if tshape and len(tshape) == 1 else tshape[1] if len(tshape) > 1 else None
-        )
-
-        info = {
-            "n_items": dshape[0],
-            "n_dim": dshape[1],
-            "n_target_cols": n_target_cols,
-            "n_na_rows": pipeline.get("n_na_rows", 0),
-            "scale": pipeline_info.get("scale", {}).get("scale_type", "unknown"),
-            "dim_red": pipeline.get("reduce_result", pipeline_info.get("reduce", None)),
-            "n_duplicates": pipeline.get("n_duplicates", 0),
-            "tags": " ".join(pipeline.get("tags", [])),
-            "created_on": pipeline.get("created_on", "unknown"),
-            "updated_on": pipeline.get("updated_on", "unknown"),
-            "url": pipeline.get("url", ""),
-        }
-
-        default_info.update(info)
     except FileNotFoundError:
-        pass
+        return {"name": name}
 
-    return pd.DataFrame([default_info]).set_index("name")
+    config = pipeline["pipeline"]
+    shape = pipeline.get("data_shape", (0, 0))
+    target_shape = pipeline.get("target_shape")
+    n_target_cols = None
+    if target_shape:
+        n_target_cols = 1 if len(target_shape) == 1 else target_shape[1]
+
+    # Current pipelines store an action name or a [name, options] pair.
+    scale = config.get("scale_action")
+    if isinstance(scale, list):
+        scale = scale[0]
+    elif "scale_action" not in config:
+        scale = (config.get("scale") or {}).get("scale_type", "unknown")
+
+    return {
+        "name": name,
+        "n_items": shape[0],
+        "n_dim": shape[1],
+        "n_target_cols": n_target_cols,
+        "n_na_rows": pipeline.get("n_na_rows", 0),
+        "scale": scale,
+        "dim_red": pipeline.get("reduce_result", config.get("reduce")),
+        "n_duplicates": pipeline.get("n_duplicates", 0),
+        "tags": " ".join(pipeline.get("tags", [])),
+        "created_on": pipeline.get("created_on", "unknown"),
+        "updated_on": pipeline.get("updated_on", "unknown"),
+        "url": pipeline.get("url", ""),
+    }
 
 
 def list_available_datasets(
@@ -335,5 +330,4 @@ def get_available_dataset_info(
     names = list_available_datasets(
         drnb_home=drnb_home, sub_dir=sub_dir, with_target=False
     )
-    dfs = [get_dataset_info(name) for name in names]
-    return filter_bad_data(pd.concat(dfs))
+    return get_dataset_info(names, drnb_home=drnb_home, sub_dir=sub_dir)

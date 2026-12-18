@@ -89,16 +89,14 @@ def categorize(df: pd.DataFrame, colname: str):
     df[colname] = df[colname].astype("category")
 
 
-# convert the numpy array of integer codes or Pandas series to a Pandas category series with name
-# col_name using the list of category_names
 def codes_to_categories(
     y: pd.Series | np.ndarray, category_names: list[str], col_name: str
 ) -> pd.Series:
     """Convert the numpy array of integer codes or Pandas series to a Pandas category series with name
     col_name using the list of category_names."""
-    codes = y.astype(int)
-    cat = pd.Categorical.from_codes(codes, categories=category_names)
-    return pd.Series(cat, name=col_name)
+    index = y.index if isinstance(y, pd.Series) else None
+    cat = pd.Categorical.from_codes(np.asarray(y, dtype=int), categories=category_names)
+    return pd.Series(cat, index=index, name=col_name)
 
 
 def evenly_spaced(s: list | tuple, n: int) -> list:
