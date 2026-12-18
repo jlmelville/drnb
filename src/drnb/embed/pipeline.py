@@ -44,6 +44,7 @@ class EmbedPipelineExporter:
     ):
         """Cache derived data (neighbors, triplets) if needed."""
         embed_coords = embedding_result["coords"]
+        triplet_requests = []
 
         for requirer in requirers:
             requires = requirer.requires()
@@ -54,7 +55,9 @@ class EmbedPipelineExporter:
             for require in requires:
                 require_name = require.get("name", "unknown")
                 if require_name == "triplets":
-                    self.cache_triplets(require, embed_coords, ctx)
+                    if require not in triplet_requests:
+                        self.cache_triplets(require, embed_coords, ctx)
+                        triplet_requests.append(require)
                 elif require_name == "neighbors":
                     self.cache_neighbors(require, embed_coords, ctx)
                 else:
@@ -63,23 +66,12 @@ class EmbedPipelineExporter:
     def cache_triplets(
         self, require: dict, embed_coords: np.ndarray, ctx: EmbedContext
     ):
-        """Cache the triplets if needed."""
-        from drnb.triplets import create_triplets_request, find_triplet_files
+        """Refresh distances on the input sample for this embedding."""
+        from drnb.triplets import TripletsRequest, find_triplet_files
 
         if ctx.experiment_name is None:
             raise ValueError("Caching embedding triplets requires an experiment name")
-        triplet_info = find_triplet_files(
-            name=ctx.embed_triplets_name,
-            n_triplets_per_point=require["n_triplets_per_point"],
-            drnb_home=ctx.drnb_home,
-            sub_dir=ctx.experiment_name,
-            metric=require["metric"],
-            seed=require["random_state"],
-        )
-        if triplet_info:
-            return
-
-        triplet_info = find_triplet_files(
+        samples = find_triplet_files(
             name=ctx.dataset_name,
             n_triplets_per_point=require["n_triplets_per_point"],
             drnb_home=ctx.drnb_home,
@@ -87,24 +79,34 @@ class EmbedPipelineExporter:
             metric=require["metric"],
             seed=require["random_state"],
         )
-        if not triplet_info:
+        if not samples:
             return
 
-        triplet_info = triplet_info[0]
-        triplets_request = create_triplets_request(
-            {
-                "n_triplets_per_point": triplet_info.n_triplets_per_point,
-                "seed": triplet_info.seed,
-                "metric": require["metric"],
-            }
+        sample = samples[0]
+        triplets_request = TripletsRequest(
+            n_triplets_per_point=sample.n_triplets_per_point,
+            seed=sample.seed,
+            metric=require["metric"],
         )
-        if triplets_request is None:
-            return
+        # Refresh the format a reader will select on reopening the experiment.
+        existing = find_triplet_files(
+            name=ctx.embed_triplets_name,
+            n_triplets_per_point=sample.n_triplets_per_point,
+            drnb_home=ctx.drnb_home,
+            sub_dir=ctx.experiment_name,
+            metric=require["metric"],
+            seed=sample.seed,
+        )
+        if existing:
+            triplets_request.file_types = [
+                existing[0].idx_path.suffix.removeprefix(".")
+            ]
         triplet_output_paths = triplets_request.create_triplets(
             embed_coords,
             dataset_name=ctx.embed_triplets_name,
             triplet_dir=ctx.experiment_name,
             drnb_home=ctx.drnb_home,
+            indices=sample.read_indices(),
         )
 
         if "triplets" not in self.export_dict:

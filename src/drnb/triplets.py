@@ -40,6 +40,8 @@ def get_triplets(
     Returns a 3D array of indices into X, with shape (X.shape[0], n_triplets_per_point,
     2).
     """
+    if n_triplets_per_point < 1:
+        raise ValueError("At least one triplet per point is required")
     anchors = np.arange(X.shape[0])
     rng = np.random.default_rng(seed=seed)
     # for each row of X generate n_triplets_per_point pairs sampled from anchors
@@ -66,11 +68,17 @@ def calc_distances(
 
 
 def validate_triplets(triplets: np.ndarray, n_obs: int):
-    """Check that the triplets array has the correct shape."""
+    """Check shape and index bounds before using the compiled distance loop."""
     if len(triplets.shape) != 3 or triplets.shape[2] != 2 or triplets.shape[0] != n_obs:
         raise ValueError(
             f"triplets should have shape ({n_obs}, n_triplets_per_point, 2)"
         )
+    if triplets.shape[1] == 0:
+        raise ValueError("At least one triplet per point is required")
+    if not np.issubdtype(triplets.dtype, np.integer) or (
+        triplets.size and (triplets.min() < 0 or triplets.max() >= n_obs)
+    ):
+        raise ValueError("Triplet indices must be integers in range")
 
 
 # e.g. mnist.5.42.idx.npy
@@ -107,6 +115,34 @@ class TripletInfo:
         components = self.idx_path.name.split(".")
         components[3] = metric
         return self.idx_path.parent / ".".join(components)
+
+    def read_array(self, path: Path, verbose: bool = False) -> np.ndarray:
+        """Read the chosen file without searching again across formats."""
+        if verbose:
+            log.info("Reading %s", nbio.data_relative_path(path))
+        if path.suffix == ".npy":
+            return np.load(path)
+        if path.suffix == ".pkl":
+            return np.asarray(
+                nbio.read_pickle(path.stem, drnb_home=path.parent, compression="")
+            )
+        if path.suffix == ".csv":
+            # TripletsRequest flattens the two endpoints of each pair for CSV.
+            return np.loadtxt(path, delimiter=",").reshape(
+                -1, self.n_triplets_per_point, 2
+            )
+        raise ValueError(f"Unknown triplet file format: {path}")
+
+    def read_indices(self, verbose: bool = False) -> np.ndarray:
+        """Read integer indices for the sample described by this file."""
+        idx = self.read_array(self.idx_path, verbose)
+        if idx.ndim != 3 or idx.shape[1:] != (self.n_triplets_per_point, 2):
+            raise ValueError(f"Triplet shape inconsistent with {self.idx_path}")
+        if not np.issubdtype(idx.dtype, np.integer) and not np.array_equal(
+            idx, np.floor(idx)
+        ):
+            raise ValueError("Triplet indices must be integers")
+        return idx.astype(np.int64, copy=False)
 
     @classmethod
     def from_path(
@@ -146,11 +182,11 @@ def find_triplet_files(
 
     if not triplet_dir_path.exists():
         return []
-    triplet_file_paths = list(Path.glob(triplet_dir_path, name + ".*.idx.*"))
+    triplet_file_paths = sorted(triplet_dir_path.glob(name + ".*.idx.*"))
     triplet_infos = [
         TripletInfo.from_path(triplet_file_path, ignore_bad_path=True)
         for triplet_file_path in triplet_file_paths
-        if triplet_file_path.stem.startswith(name)
+        if triplet_file_path.suffix in {".npy", ".pkl", ".csv"}
     ]
     triplet_infos = [info for info in triplet_infos if info is not None]
     if not triplet_infos:
@@ -251,25 +287,14 @@ def read_triplets_from_info(
 ) -> tuple[np.ndarray, np.ndarray | None]:
     """Read triplets from a TripletInfo object. Returns a tuple of (idx, dist).
     If no distance file is found, dist is None."""
-    idx = nbio.read_data(
-        dataset=triplet_info.name,
-        suffix=triplet_info.idx_suffix,
-        sub_dir=None,
-        drnb_home=triplet_info.idx_path.parent,
-        verbose=verbose,
-    )
-    dist = None
-    if triplet_info.dist_path(metric).exists():
-        dist = nbio.read_data(
-            dataset=triplet_info.name,
-            suffix=triplet_info.dist_suffix(metric),
-            sub_dir=None,
-            drnb_home=triplet_info.idx_path.parent,
-            verbose=verbose,
-        )
-    return np.asarray(idx, dtype=np.int64), np.asarray(
-        dist
-    ) if dist is not None else None
+    idx = triplet_info.read_indices(verbose)
+    dist_path = triplet_info.dist_path(metric)
+    if not dist_path.exists():
+        return idx, None
+    dist = triplet_info.read_array(dist_path, verbose)
+    if dist.shape != idx.shape:
+        raise ValueError("Cached distances must match the triplet shape")
+    return idx, dist
 
 
 def find_precomputed_triplets(
@@ -278,8 +303,10 @@ def find_precomputed_triplets(
     n_triplets_per_point: int,
     metric: str = "euclidean",
     drnb_home: Path | str | None = None,
+    seed: int | None = None,
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
     """Find precomputed triplets for a dataset. Returns a tuple of (idx, dist).
+    An explicit seed restricts lookup to that sample.
     If no triplets are found, returns (None, None)."""
     log.info("Looking for precomputed triplets")
     triplet_infos = find_triplet_files(
@@ -288,6 +315,7 @@ def find_precomputed_triplets(
         drnb_home=drnb_home,
         sub_dir=triplet_sub_dir,
         metric=metric,
+        seed=seed,
     )
     if not triplet_infos:
         return None, None
@@ -317,23 +345,23 @@ class TripletsRequest(FromDict):
         triplet_dir: str,
         suffix: str | list[str] | None = None,
         drnb_home: Path | str | None = None,
+        indices: np.ndarray | None = None,
     ) -> list[Path]:
-        """Create triplets for a dataset. Returns a list of paths to the idx and dist
-        files."""
-        if not isinstance(self.metric, (list, tuple)):
-            metrics = [self.metric]
-        else:
-            metrics = self.metric
+        """Write distances for one shared sample, reusing supplied pairs if given."""
+        from drnb.distances import distance_function
 
+        if indices is None:
+            idx = get_triplets(data, self.seed, self.n_triplets_per_point)
+        else:
+            validate_triplets(indices, len(data))
+            if indices.shape[1] != self.n_triplets_per_point:
+                raise ValueError("Sample width must match n_triplets_per_point")
+            idx = indices
+
+        metrics = [self.metric] if isinstance(self.metric, str) else self.metric
         triplet_output_paths = []
         for metric in metrics:
-            idx, dist = calculate_triplets(
-                data,
-                seed=self.seed,
-                n_triplets_per_point=self.n_triplets_per_point,
-                return_distance=True,
-                metric=metric,
-            )
+            dist = calc_distances(data, idx, distance_function(metric))
 
             file_types = self.file_types
             if "csv" in file_types:

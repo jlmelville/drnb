@@ -3,55 +3,9 @@ from dataclasses import dataclass
 import numpy as np
 import scipy.stats
 
-from drnb.distances import distance_function
 from drnb.embed.context import EmbedContext
+from drnb.eval._triplets import cached_input, triplet_distances
 from drnb.eval.base import EmbeddingEval, EvalResult
-from drnb.log import log
-
-from ..triplets import (
-    calc_distances,
-    find_precomputed_triplets,
-    get_triplets,
-    validate_triplets,
-)
-
-
-def _random_pair_setup(
-    X: np.ndarray,
-    X_new: np.ndarray,
-    triplets: np.ndarray | None = None,
-    random_state: int | None = None,
-    n_triplets_per_point: int = 5,
-    X_dist: np.ndarray | None = None,
-    metric: str = "euclidean",
-    Xnew_dist: np.ndarray | None = None,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    dist_fun = distance_function(metric)
-
-    n_obs = X.shape[0]
-    if triplets is None:
-        triplets = get_triplets(
-            X, seed=random_state, n_triplets_per_point=n_triplets_per_point
-        )
-    else:
-        validate_triplets(triplets, n_obs)
-        n_triplets_per_point = triplets.shape[1]
-
-    if X_dist is None:
-        X_dist = calc_distances(X, triplets, dist_fun)
-    else:
-        validate_triplets(X_dist, n_obs)
-
-    if Xnew_dist is None:
-        Xnew_dist = calc_distances(X_new, triplets, dist_fun)
-    else:
-        validate_triplets(Xnew_dist, n_obs)
-
-    return (
-        X_dist,
-        Xnew_dist,
-        triplets,
-    )
 
 
 def _pair_correlation(original: np.ndarray, embedded: np.ndarray) -> float:
@@ -72,8 +26,8 @@ def random_pair_correl_eval(
     """Evaluate the correlation between distances in the original and new embeddings
     using random triplets. Return the Pearson correlation coefficient. If
     return_triplets is True, also return the triplets and the distances in the original
-    embedding."""
-    X_dist, Xnew_dist, triplets = _random_pair_setup(
+    embedding. Supply triplets or their seed with precomputed distances."""
+    X_dist, Xnew_dist, triplets = triplet_distances(
         X,
         X_new,
         triplets=triplets,
@@ -101,8 +55,8 @@ def random_pairv(
     Xnew_dist: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Calculate the distances in the original and new embeddings using random triplets.
-    Return the distances in the original and new embeddings."""
-    X_dist, Xnew_dist, triplets = _random_pair_setup(
+    Supply triplets or the seed that generated them with precomputed distances."""
+    X_dist, Xnew_dist, _ = triplet_distances(
         X,
         X_new,
         triplets=triplets,
@@ -124,7 +78,8 @@ class RandomPairCorrelEval(EmbeddingEval):
     Attributes:
     random_state: int - random seed
     n_triplets_per_point: int - number of triplets per point
-    use_precomputed_triplets: bool - whether to use precomputed triplets
+    use_precomputed_triplets: bool - reuse input pairs and distances.
+        Embedding distances always use the supplied coordinates.
     metric: str - distance metric
     """
 
@@ -134,37 +89,14 @@ class RandomPairCorrelEval(EmbeddingEval):
     metric: str = "euclidean"
 
     def requires(self):
+        if not self.use_precomputed_triplets:
+            return {}
         return {
             "name": "triplets",
             "n_triplets_per_point": self.n_triplets_per_point,
             "metric": self.metric,
             "random_state": self.random_state,
         }
-
-    def _evaluate_setup(self, ctx):
-        idx = None
-        X_dist = None
-        Xnew_dist = None
-
-        if self.use_precomputed_triplets and ctx is not None:
-            idx, X_dist = find_precomputed_triplets(
-                dataset_name=ctx.dataset_name,
-                triplet_sub_dir=ctx.triplet_sub_dir,
-                n_triplets_per_point=self.n_triplets_per_point,
-                metric=self.metric,
-                drnb_home=ctx.drnb_home,
-            )
-            if idx is None:
-                log.info("No precomputed triplets found")
-            _, Xnew_dist = find_precomputed_triplets(
-                dataset_name=ctx.embed_triplets_name,
-                triplet_sub_dir=ctx.experiment_name,
-                n_triplets_per_point=self.n_triplets_per_point,
-                metric=self.metric,
-                drnb_home=ctx.drnb_home,
-            )
-
-        return idx, X_dist, Xnew_dist
 
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
@@ -183,7 +115,12 @@ class RandomPairCorrelEval(EmbeddingEval):
     ) -> tuple[np.ndarray, np.ndarray]:
         """Evaluate the embedding using random triplets. Return the distances in the
         original and new embeddings."""
-        idx, X_dist, Xnew_dist = self._evaluate_setup(ctx=ctx)
+        idx, X_dist = cached_input(
+            ctx if self.use_precomputed_triplets else None,
+            self.n_triplets_per_point,
+            self.metric,
+            self.random_state,
+        )
 
         return random_pairv(
             X,
@@ -193,7 +130,6 @@ class RandomPairCorrelEval(EmbeddingEval):
             n_triplets_per_point=self.n_triplets_per_point,
             X_dist=X_dist,
             metric=self.metric,
-            Xnew_dist=Xnew_dist,
         )
 
     def __str__(self):
