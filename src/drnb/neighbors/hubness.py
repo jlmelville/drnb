@@ -14,9 +14,9 @@ from drnb.io import data_relative_path
 from drnb.io.dataset import get_dataset_info, list_available_datasets
 from drnb.log import log
 from drnb.neighbors.localscale import locally_scaled_neighbors
-from drnb.neighbors.nbrinfo import NearestNeighbors, replace_n_neighbors_in_path
+from drnb.neighbors.nbrinfo import NearestNeighbors, idx_to_dist
 from drnb.neighbors.random import random_sample_nbrs
-from drnb.neighbors.store import read_neighbors
+from drnb.neighbors.store import find_candidate_neighbors_info, read_neighbors
 
 
 def k_occurrences(idx: np.ndarray, n_neighbors: int | None = None) -> np.ndarray:
@@ -204,7 +204,13 @@ def describe(df: pd.Series | np.ndarray, count_zeros=True) -> pd.Series:
 
 
 def get_nbrs(
-    name: str, n_neighbors: int, metric: str = "euclidean"
+    name: str,
+    n_neighbors: int,
+    metric: str = "euclidean",
+    *,
+    drnb_home: Path | str | None = None,
+    sub_dir: str = "nn",
+    return_distance: bool = True,
 ) -> NearestNeighbors:
     """Retrieve exact nearest neighbors for a dataset.
 
@@ -216,6 +222,9 @@ def get_nbrs(
         name: Name of the dataset to retrieve neighbors for.
         n_neighbors: Number of neighbors to retrieve (excluding self).
         metric: Distance metric to use (default: "euclidean").
+        drnb_home: Data root containing the saved graph.
+        sub_dir: Neighbor directory relative to the data root.
+        return_distance: Whether to require and load the distances.
 
     Returns:
         NearestNeighbors: Object containing neighbor indices and distances.
@@ -228,9 +237,11 @@ def get_nbrs(
         n_neighbors=n_neighbors + 1,
         exact=True,
         metric=metric,
-        return_distance=True,
+        drnb_home=drnb_home,
+        sub_dir=sub_dir,
+        return_distance=return_distance,
     )
-    if nbrs is None or nbrs.dist is None:
+    if nbrs is None or not 0 < n_neighbors < len(nbrs.idx):
         log.warning(
             "Couldn't get exact %d neighbors with metric '%s' for '%s'",
             n_neighbors,
@@ -242,7 +253,8 @@ def get_nbrs(
             f" with metric '{metric}' for '{name}'"
         )
     nbrs.idx = nbrs.idx[:, 1:]
-    nbrs.dist = nbrs.dist[:, 1:]
+    if nbrs.dist is not None:
+        nbrs.dist = nbrs.dist[:, 1:]
     return nbrs
 
 
@@ -308,22 +320,15 @@ def calculate_nbr_stats(
 
     ko_desc, ko = ko_data(nbrs)
     so_desc, so = so_data(nbrs)
-    nc = n_components(nbrs)
-    mle_dint = mle_global(nbrs.require_distances(), remove_self=True)
-    data_info = get_dataset_info(name)
-
-    if nbrs.info is not None and nbrs.info.idx_path is not None:
-        idx_path = nbrs.info.idx_path
-        idx_path = replace_n_neighbors_in_path(idx_path, n_neighbors)
-    else:
-        idx_path = None
+    # get_nbrs already removed self. One neighbor gives no distance ratios.
+    mle_dint = mle_global(nbrs.require_distances()) if n_neighbors > 1 else np.nan
 
     return {
         "name": name,
-        "n_dim": data_info["n_dim"],
-        "n_items": data_info["n_items"],
-        "idx_path": idx_path,
-        "n_components": nc,
+        "n_dim": get_dataset_info(name).at[name, "n_dim"],
+        "n_items": len(nbrs.idx),
+        "idx_path": nbrs.info.idx_path if nbrs.info is not None else None,
+        "n_components": n_components(nbrs.idx),
         "dint": mle_dint,
         "n_neighbors": n_neighbors,
         "ko_desc": ko_desc,
@@ -359,36 +364,44 @@ def so_data(
     return so_desc, so
 
 
-def idx_to_stats_path(name: str, idx_path: Path) -> Path:
-    """Get the path to the neighbor stats file for a dataset, given the name and the
-    path to the index file."""
-    return idx_path.parent / "".join(
-        [name] + idx_path.suffixes[:-2] + [".stats", ".npy"]
-    )
+def idx_to_stats_path(idx_path: Path, n_neighbors: int) -> Path:
+    """Keep the source graph width and the requested nonself count distinct."""
+    # Legacy .stats.npy files could contain the wrong width and dimension.
+    source = idx_path.stem.removesuffix(".idx") + idx_path.suffix
+    return idx_path.with_name(f"{source}.k{n_neighbors}.stats.pkl")
+
+
+def _graph_mtimes(idx_path: Path) -> tuple[int, int]:
+    return idx_path.stat().st_mtime_ns, idx_to_dist(idx_path).stat().st_mtime_ns
 
 
 def write_nbr_stats(nbr_stats: dict, overwrite: bool = False):
     """Write neighbor statistics to a file."""
     idx_path = nbr_stats["idx_path"]
-    stats_path = idx_to_stats_path(nbr_stats["name"], idx_path)
+    stats_path = idx_to_stats_path(idx_path, nbr_stats["n_neighbors"])
     if not stats_path.exists() or overwrite:
         log.info("Writing pkl format to %s", data_relative_path(stats_path))
         with open(stats_path, "wb") as f:
-            pickle.dump(nbr_stats, f, pickle.HIGHEST_PROTOCOL)
+            pickle.dump(
+                (_graph_mtimes(idx_path), nbr_stats), f, pickle.HIGHEST_PROTOCOL
+            )
 
 
 def read_nbr_stats(name: str, n_neighbors: int, metric: str = "euclidean") -> dict:
     """Read neighbor statistics from a file."""
-    nbrs = get_nbrs(name, n_neighbors, metric=metric)
-    if nbrs.info is None or nbrs.info.idx_path is None:
-        raise ValueError("Neighborhood data has no file info")
-    # unlike the neighbor data itself, the stats file has to be an exact match
-    # otherwise we won't find it
-    if nbrs.info.n_nbrs != n_neighbors + 1:
-        raise FileNotFoundError(f"Couldn't find nbr stats for {name}, {n_neighbors}")
-    stats_path = idx_to_stats_path(nbrs.info.name, nbrs.info.idx_path)
+    info = find_candidate_neighbors_info(
+        name, n_neighbors=n_neighbors + 1, exact=True, metric=metric
+    )
+    if info is None or info.idx_path is None:
+        raise FileNotFoundError(f"No exact graph for {name}, {n_neighbors} neighbors")
+    stats_path = idx_to_stats_path(info.idx_path, n_neighbors)
     with open(stats_path, "rb") as f:
-        return pickle.load(f)
+        mtimes, stats = pickle.load(f)
+    if mtimes != _graph_mtimes(info.idx_path):
+        raise FileNotFoundError(f"Stale neighbor stats for {name}, {n_neighbors}")
+    stats["idx_path"] = info.idx_path
+    stats["n_dim"] = get_dataset_info(name).at[name, "n_dim"]
+    return stats
 
 
 def format_df(
@@ -449,7 +462,7 @@ def fetch_nbr_stats(
         transform: Optionally, transform the neighbors by random sampling (random) or
             local scaling (local). Note that both methods will increase the number of
             neighbors to n_neighbors + 50.
-        cache: Whether to cache computed statistics (default: True).
+        cache: Whether to read and write cached statistics (default: True).
         verbose: Whether to log verbose messages (default: False).
     Returns:
         dict: Dictionary containing neighbor statistics including:
@@ -468,7 +481,7 @@ def fetch_nbr_stats(
     Note:
         Returns an empty dict if n_neighbors is too high for the dataset.
     """
-    if transform is None:
+    if cache and transform is None:
         try:
             return read_nbr_stats(name, n_neighbors, metric=metric)
         except FileNotFoundError:
@@ -497,7 +510,7 @@ def fetch_nbr_stats(
                 name,
                 n_neighbors,
             )
-        write_nbr_stats(nbr_stats)
+        write_nbr_stats(nbr_stats, overwrite=True)
     return nbr_stats
 
 

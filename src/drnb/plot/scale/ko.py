@@ -34,7 +34,14 @@ class ColorByKo:
     ) -> np.ndarray:
         if ctx is None:
             return np.empty(0)
-        res = np.array(hub.fetch_nbr_stats(ctx.dataset_name, self.n_neighbors)["ko"])
+        nbrs = hub.get_nbrs(
+            ctx.dataset_name,
+            self.n_neighbors,
+            drnb_home=ctx.drnb_home,
+            sub_dir=ctx.nn_sub_dir,
+            return_distance=False,
+        )
+        res = hub.k_occurrences(nbrs.idx)
         if self.normalize:
             res = res / self.n_neighbors
         if self.log1p:
