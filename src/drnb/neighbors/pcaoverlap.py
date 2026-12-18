@@ -4,7 +4,6 @@ an alternative to looking at variance explained."""
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import seaborn as sns
 from sklearn.decomposition import PCA
 
 from drnb.eval.nbrpres import nn_acc
@@ -22,10 +21,13 @@ def pca_nn_overlap(
     n_neighbors_small: int | None = 15,
     components: list[int] | None = None,
     verbose: bool = False,
+    *,
+    random_state: int | None = None,
 ) -> pd.DataFrame:
     """Compute nearest neighbor overlap between PCA results and raw data. Plots the
     results as a line graph of overlap against the number of PCA components and returns
-    a DataFrame with the results. Assumes neighbors include self (include_self=True).
+    a DataFrame with the results. Both neighborhoods include self. Each row uses
+    a prefix of one PCA fit, up to the largest available component count.
 
     Args:
         dataset_name: name of the dataset
@@ -36,6 +38,8 @@ def pca_nn_overlap(
         components (optional): list of number of PCA components to compute overlap for.
         If not provided, a default list of components between 1 and 150 will be used.
         verbose: whether to print verbose output
+        random_state: Seed for randomized PCA. Changing the maximum number of
+            components can change the fit even with the same seed.
 
     Returns:
         A DataFrame with columns:
@@ -46,24 +50,15 @@ def pca_nn_overlap(
           - overlap_big_small (optional): overlap between raw data with k=n_neighbors
             and PCA with k=n_neighbors_small, i.e. does the original data contain the
             top PCA neighbors in an extended neighborhood? Only returned if
-            n_neighbors_small is provided.
+            n_neighbors_small is strictly smaller than the available neighborhood.
     """
-    if components is None:
-        components = DEFAULT_COMPONENTS
-
-    data = read_data(
-        dataset=dataset_name,
-        verbose=verbose,
-    )
-    n_items, n_features = data.shape
-
-    n_neighbors, n_neighbors_small, components, max_components = _validate(
-        n_neighbors,
-        n_neighbors_small,
-        components,
-        n_items,
-        n_features,
-    )
+    if n_neighbors < 1:
+        raise ValueError("n_neighbors must be positive")
+    data = read_data(dataset=dataset_name, verbose=verbose)
+    components = _component_counts(components, min(data.shape))
+    if n_neighbors > len(data):
+        log.warning("Limiting neighborhood to all %d observations", len(data))
+        n_neighbors = len(data)
 
     # get exact neighbors in the original space
     raw_neighbors = read_neighbors(
@@ -81,7 +76,7 @@ def pca_nn_overlap(
         )
 
     # PCA to the max components to get all needed scores
-    pca = PCA(n_components=max_components)
+    pca = PCA(n_components=components[-1], random_state=random_state)
     pca_scores = pca.fit_transform(data)
 
     curve = create_overlap_curve(
@@ -111,7 +106,7 @@ def create_overlap_curve(
     components: list[int] | None = None,
     verbose: bool = False,
 ) -> pd.DataFrame:
-    """compute nearest neighbor overlap between PCA results and raw data.
+    """Compute nearest neighbor overlap between score prefixes and raw data.
     Results are returned in a DataFrame with columns:
       - n_components: number of PCA components
       - overlap_big_big: overlap between PCA and raw data for k=n_neighbors
@@ -120,23 +115,37 @@ def create_overlap_curve(
       - overlap_big_small (optional): overlap between raw data with k=n_neighbors and
         PCA with k=n_neighbors_small, i.e. does the original data contain the top PCA
         neighbors in an extended neighborhood? Only returned if n_neighbors_small is
-        provided. Assumes neighbor indices include self (include_self=True).
-    If n_neighbors is omitted, use the full width of raw_idx.
+        strictly smaller than n_neighbors.
+    If n_neighbors is omitted, use the full width of raw_idx. Both neighborhoods
+    must include self. Oversized component counts use the last available column
+    and repeated counts are evaluated once.
     """
-
+    if len(raw_idx) != len(pca_scores):
+        raise ValueError("Raw neighbors and scores must have the same number of rows")
     if n_neighbors is None:
         n_neighbors = raw_idx.shape[1]
-    n_items, n_features = pca_scores.shape
-    # don't need max_components because we already did the PCA
-    n_neighbors, n_neighbors_small, components, _ = _validate(
-        n_neighbors,
-        n_neighbors_small,
-        components,
-        n_items,
-        n_features,
-    )
+    if not 1 <= n_neighbors <= min(raw_idx.shape):
+        raise ValueError("Requested neighbors must fit the supplied raw graph")
+    if n_neighbors_small is not None:
+        if n_neighbors_small < 1:
+            raise ValueError("n_neighbors_small must be positive")
+        if n_neighbors_small >= n_neighbors:
+            log.warning(
+                "Omitting k=%d comparison, which requires fewer than %d neighbors",
+                n_neighbors_small,
+                n_neighbors,
+            )
+            n_neighbors_small = None
 
-    # compute overlap for each component
+    # A comparison including self has at least one match per row, even at ties.
+    smallest = n_neighbors_small or n_neighbors
+    rows = np.arange(len(raw_idx))[:, None]
+    if not np.all(np.any(raw_idx[:, :smallest] == rows, axis=1)):
+        raise ValueError("Each raw neighborhood must include self")
+
+    components = _component_counts(components, pca_scores.shape[1])
+
+    raw_idx = raw_idx[:, :n_neighbors]
     overlaps_big_big = []
     overlaps_small_small = []
     overlaps_big_small = []
@@ -152,16 +161,14 @@ def create_overlap_curve(
             quiet_plugin_logs=True,
         )
         pca_idx = pca_neighbors.idx
-        overlaps_big_big.append(
-            nn_acc(pca_idx[:, :n_neighbors], raw_idx[:, :n_neighbors])
-        )
+        overlaps_big_big.append(nn_acc(pca_idx, raw_idx))
         if n_neighbors_small is not None:
+            projected = pca_idx[:, :n_neighbors_small]
             overlaps_small_small.append(
-                nn_acc(pca_idx[:, :n_neighbors_small], raw_idx[:, :n_neighbors_small])
+                nn_acc(projected, raw_idx[:, :n_neighbors_small])
             )
-            overlaps_big_small.append(
-                nn_acc(raw_idx[:, :n_neighbors], pca_idx[:, :n_neighbors_small])
-            )
+            # nn_acc divides by the width of the second argument.
+            overlaps_big_small.append(nn_acc(raw_idx, projected))
 
     curve = pd.DataFrame(
         {
@@ -177,89 +184,51 @@ def create_overlap_curve(
     return curve
 
 
+def _component_counts(components: list[int] | None, available: int) -> list[int]:
+    """Use the same distinct prefix lengths for fitting, scoring and plotting."""
+    if components is None:
+        components = DEFAULT_COMPONENTS
+    if len(components) == 0 or min(components) < 1 or available < 1:
+        raise ValueError("At least one positive component count is required")
+    if max(components) > available:
+        log.warning("Limiting component counts to %d available columns", available)
+    return sorted({min(count, available) for count in components})
+
+
 def plot_overlap_curve(
     curve: pd.DataFrame,
     n_neighbors: int,
     n_neighbors_small: int | None,
     dataset_name: str | None = None,
+    *,
+    projection: str = "PCA",
 ) -> None:
-    ax = sns.lineplot(
-        data=curve,
-        x="n_components",
-        y="overlap_big_big",
-        marker="o",
-        label=f"k={n_neighbors}",
-    )
-
+    """Plot one already-computed value per component count on a fresh figure."""
+    _, ax = plt.subplots(layout="constrained")
+    counts = curve["n_components"]
+    ax.plot(counts, curve["overlap_big_big"], marker="o", label=f"k={n_neighbors}")
     if "overlap_small_small" in curve.columns:
-        sns.lineplot(
-            data=curve,
-            x="n_components",
-            y="overlap_small_small",
+        ax.plot(
+            counts,
+            curve["overlap_small_small"],
             marker="o",
-            ax=ax,
             label=f"k={n_neighbors_small}",
         )
     if "overlap_big_small" in curve.columns:
-        sns.lineplot(
-            data=curve,
-            x="n_components",
-            y="overlap_big_small",
+        ax.plot(
+            counts,
+            curve["overlap_big_small"],
             marker="o",
-            ax=ax,
-            label=f"raw k={n_neighbors} vs PCA k={n_neighbors_small}",
+            label=f"{projection} k={n_neighbors_small} in raw k={n_neighbors}",
         )
 
-    plt.xlabel("PCA components")
-    plt.ylabel("Neighbor overlap")
-    plt.legend()
-    if dataset_name is not None:
-        title_prefix = f"{dataset_name}: "
-    else:
-        title_prefix = ""
-    plt.title(f"{title_prefix}neighbor overlap vs PCA components")
-    plt.tight_layout()
+    ax.set_xlabel(f"{projection} components")
+    ax.set_ylabel("Neighbor overlap")
+    ax.legend()
+    title = (
+        "Neighbor overlap"
+        if dataset_name is None
+        else f"Neighbor overlap for {dataset_name}"
+    )
+    ax.set_title(title)
     plt.show()
-
-
-def _validate(
-    n_neighbors: int,
-    n_neighbors_small: int | None,
-    components: list[int] | None,
-    n_items: int,
-    n_features: int,
-) -> tuple[int, int | None, list[int], int]:
-    # validation on number of neighbors, components
-
-    if n_neighbors > n_items:
-        log.warning(
-            "Requested %d neighbors but only %d are available",
-            n_neighbors,
-            n_items,
-        )
-        n_neighbors = n_items
-
-    if components is None:
-        components = DEFAULT_COMPONENTS
-    components = sorted(components)
-    max_components = components[-1]
-
-    max_rank = min(n_items, n_features)
-
-    if max_components > max_rank:
-        log.warning(
-            "Requested maximum %d components but data has max rank %d",
-            max_components,
-            max_rank,
-        )
-        max_components = max_rank
-
-    if n_neighbors_small is not None:
-        if n_neighbors_small > n_items or n_neighbors_small == n_neighbors:
-            log.warning(
-                "Requested %d invalid 'small' neighbors " + " setting to None",
-                n_neighbors_small,
-            )
-            n_neighbors_small = None
-
-    return n_neighbors, n_neighbors_small, components, max_components
