@@ -26,6 +26,7 @@ class EmbedContext:
         nn_sub_dir: Subdirectory where the nearest neighbors are stored.
         triplet_sub_dir: Subdirectory where the triplets are stored.
         experiment_name: Name of the experiment.
+        target_suffix: Suffix of the target file selected by the dataset reader.
     """
 
     dataset_name: str
@@ -36,6 +37,7 @@ class EmbedContext:
     nn_sub_dir: str = "nn"
     triplet_sub_dir: str = "triplets"
     experiment_name: str | None = None
+    target_suffix: str = "target"
 
     @property
     def embed_method_label(self) -> str:
@@ -133,5 +135,6 @@ def read_dataset_from_ctx(ctx: EmbedContext, verbose: bool = False) -> DataSet:
         dataset=ctx.dataset_name,
         drnb_home=ctx.drnb_home,
         sub_dir=ctx.data_sub_dir,
+        target_suffix=ctx.target_suffix,
         verbose=verbose,
     )

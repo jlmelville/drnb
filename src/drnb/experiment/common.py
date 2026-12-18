@@ -83,7 +83,7 @@ def eval_from_dict(data: dict):
 def context_to_dict(ctx: Any) -> dict | None:
     if ctx is None:
         return None
-    return {
+    data = {
         "dataset_name": getattr(ctx, "dataset_name", None),
         "embed_method_name": getattr(ctx, "embed_method_name", None),
         "embed_method_variant": getattr(ctx, "embed_method_variant", ""),
@@ -95,6 +95,10 @@ def context_to_dict(ctx: Any) -> dict | None:
         "triplet_sub_dir": getattr(ctx, "triplet_sub_dir", "triplets"),
         "experiment_name": getattr(ctx, "experiment_name", None),
     }
+    # Keep default contexts readable by versions without a target_suffix field.
+    if getattr(ctx, "target_suffix", "target") != "target":
+        data["target_suffix"] = ctx.target_suffix
+    return data
 
 
 def context_from_dict(data: dict | None):
