@@ -223,6 +223,11 @@ jobs:
         working-directory: ${{ matrix.workspace }}
         run: uv run --locked python drnb-nn-plugin-run.py --help
 
+      - name: Check Annoy neighbor counts
+        if: matrix.name == 'annoy'
+        working-directory: ${{ matrix.workspace }}
+        run: uv run --locked python check_annoy.py
+
       - name: PaCMAP plugin tests
         if: matrix.name == 'pacmap'
         working-directory: ${{ matrix.workspace }}

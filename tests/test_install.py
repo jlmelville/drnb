@@ -25,6 +25,7 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     uv.write_text(
         "#!/bin/sh\n"
         'echo "$*" >> calls\n'
+        'if [ "$1" = run ] && [ -f bad-search ]; then exit 1; fi\n'
         'test -z "$VIRTUAL_ENV$UV_PROJECT_ENVIRONMENT" && test ! -f fail\n'
     )
     uv.chmod(0o755)
@@ -90,9 +91,27 @@ def test_reinstall_all_uses_each_projects_package_and_sdk(repo):
         project = tomllib.loads(manifest.read_text())
         name = project["project"]["name"]
         sdk = next(key for key in project["tool"]["uv"]["sources"] if "-sdk-" in key)
-        assert (manifest.parent / "calls").read_text() == (
-            f"sync --locked --reinstall-package {name} --reinstall-package {sdk}\n"
+        sync, *checks = (manifest.parent / "calls").read_text().splitlines()
+        assert sync == (
+            f"sync --locked --reinstall-package {name} --reinstall-package {sdk}"
         )
+        if manifest.parent.name in {"annoy", "cne", "trimap"}:
+            assert checks == [
+                f"run --no-sync python {repo}/nn-plugins/annoy/check_annoy.py"
+            ]
+        else:
+            assert not checks
+
+
+def test_broken_annoy_search_is_retried_once_then_reported(repo):
+    plugin = repo / "plugins/trimap"
+    (plugin / "bad-search").touch()
+    result = install(repo, "-r", "trimap")
+    assert result.returncode == 0, result.stderr
+    assert "plugins/trimap" in result.stdout.partition("Summary:")[2]
+    _, check, retry, recheck = (plugin / "calls").read_text().splitlines()
+    assert retry == "sync --locked --no-cache --reinstall-package annoy"
+    assert recheck == check
 
 
 def test_reinstall_sdk_reaches_host_and_plugin_consumers(repo):

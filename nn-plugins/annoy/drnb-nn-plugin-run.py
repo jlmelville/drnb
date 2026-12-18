@@ -51,6 +51,12 @@ def _handler(req: NNPluginRequest) -> dict:
         nn_indices, nn_distances = index.get_nns_by_item(
             int(i), n_neighbors, search_k=search_k, include_distances=True
         )
+        # NumPy would silently broadcast a single neighbor across the row.
+        if len(nn_indices) != n_neighbors or len(nn_distances) != n_neighbors:
+            raise ValueError(
+                f"Annoy returned {len(nn_indices)} of {n_neighbors} neighbor IDs "
+                f"and {len(nn_distances)} of {n_neighbors} distances for row {i}."
+            )
         indices[i] = nn_indices
         distances[i] = nn_distances
 

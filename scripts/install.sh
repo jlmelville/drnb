@@ -107,24 +107,42 @@ run_uv() {
   env -u VIRTUAL_ENV -u UV_PROJECT_ENVIRONMENT "$UV_BIN" "$@"
 }
 
-sync_dir() {
+sync_dir() (
   local dir="$1"
   shift
-  local pkg
+  local pkg check=""
   local sync_args=(--locked)
+  cd "$dir" || exit 1
   if [[ $FRESH -eq 1 && -d "$dir/.venv" ]]; then
     echo "[drnb-install] Removing existing virtualenv at $dir/.venv"
     rm -rf "$dir/.venv" || return
   fi
   if [[ $REFRESH_LOCKS -eq 1 ]]; then
     echo "[drnb-install] Refreshing lockfile in $(display_dir "$dir")"
-    (cd "$dir" && run_uv lock) || return
+    run_uv lock || exit 1
   fi
   for pkg in "$@"; do
     sync_args+=(--reinstall-package "$pkg")
   done
-  (cd "$dir" && run_uv sync "${sync_args[@]}")
-}
+  case "${dir#"$ROOT_DIR"/}" in
+    nn-plugins/annoy|plugins/trimap|plugins/cne)
+      check="$ROOT_DIR/nn-plugins/annoy/check_annoy.py"
+      # Annoy 1.17.3 uses infinity during search, which Clang's fast-math
+      # optimizations can discard. Newer libc++ also needs <functional>.
+      if [[ $OSTYPE == darwin* ]]; then
+        export ANNOY_COMPILER_ARGS='-O3,-std=c++14,-DANNOYLIB_MULTITHREADED_BUILD,-include,functional'
+      fi
+      ;;
+  esac
+
+  run_uv sync "${sync_args[@]}" || exit 1
+  if [[ -n "$check" ]] && ! run_uv run --no-sync python "$check"; then
+    # A cached native extension can survive a normal reinstall.
+    echo "[drnb-install] Annoy check failed. Rebuilding Annoy without the cache." >&2
+    run_uv sync --locked --no-cache --reinstall-package annoy || exit 1
+    run_uv run --no-sync python "$check"
+  fi
+)
 
 sync_required() {
   echo "[drnb-install] Installing $(display_dir "$1")"

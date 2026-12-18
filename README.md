@@ -40,6 +40,11 @@ setup.
 
 Use `./scripts/install.sh --reinstall pacmap` to reinstall a plugin and its SDK by plugin folder
 name. Repeat `--reinstall <name>` to select more plugins, or use `--reinstall-all` for all of them.
+
+On macOS, use `./scripts/install.sh -r annoy -r trimap -r cne` to repair existing Annoy builds.
+The installer checks that Annoy returns enough distinct neighbors and rebuilds it once without
+the cache if the check fails. Recompute any affected neighbor graphs before reusing them.
+
 After editing an SDK without bumping its version, use `./scripts/install.sh --reinstall-sdk` to
 refresh its copies in the core and plugin environments.
 
