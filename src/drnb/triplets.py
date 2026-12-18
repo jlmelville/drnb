@@ -345,23 +345,23 @@ class TripletsRequest(FromDict):
         triplet_dir: str,
         suffix: str | list[str] | None = None,
         drnb_home: Path | str | None = None,
+        indices: np.ndarray | None = None,
     ) -> list[Path]:
-        """Create triplets for a dataset. Returns a list of paths to the idx and dist
-        files."""
-        if not isinstance(self.metric, (list, tuple)):
-            metrics = [self.metric]
-        else:
-            metrics = self.metric
+        """Write distances for one shared sample, reusing supplied pairs if given."""
+        from drnb.distances import distance_function
 
+        if indices is None:
+            idx = get_triplets(data, self.seed, self.n_triplets_per_point)
+        else:
+            validate_triplets(indices, len(data))
+            if indices.shape[1] != self.n_triplets_per_point:
+                raise ValueError("Sample width must match n_triplets_per_point")
+            idx = indices
+
+        metrics = [self.metric] if isinstance(self.metric, str) else self.metric
         triplet_output_paths = []
         for metric in metrics:
-            idx, dist = calculate_triplets(
-                data,
-                seed=self.seed,
-                n_triplets_per_point=self.n_triplets_per_point,
-                return_distance=True,
-                metric=metric,
-            )
+            dist = calc_distances(data, idx, distance_function(metric))
 
             file_types = self.file_types
             if "csv" in file_types:

@@ -28,6 +28,8 @@ class RandomTripletEval(EmbeddingEval):
     metric: str = "euclidean"
 
     def requires(self):
+        if not self.use_precomputed_triplets:
+            return {}
         return {
             "name": "triplets",
             "n_triplets_per_point": self.n_triplets_per_point,

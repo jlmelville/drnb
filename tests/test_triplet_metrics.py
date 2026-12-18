@@ -3,6 +3,7 @@ import pytest
 from numpy.testing import assert_array_equal
 
 from drnb.embed.context import EmbedContext
+from drnb.embed.pipeline import EmbedPipelineExporter
 from drnb.eval.rpc import RandomPairCorrelEval, random_pair_correl_eval
 from drnb.eval.rte import RandomTripletEval, random_triplet_eval
 from drnb.triplets import TripletsRequest, find_precomputed_triplets, write_triplets
@@ -82,3 +83,29 @@ def test_distances_must_match_the_actual_sample(score):
         score(X, X, triplets=IDX, X_dist=wrong_width, Xnew_dist=wrong_width)
     with pytest.raises(ValueError, match="triplets or a seed"):
         score(X, X, n_triplets_per_point=1, X_dist=distances(X, IDX))
+
+
+def test_repeated_exports_use_the_original_pairs_and_latest_coordinates(ctx):
+    write_triplets(IDX, "toy", 1, 42, dist=distances(X, IDX))
+    # A new pickle beside this NumPy cache would still leave the old result visible.
+    write_triplets(
+        IDX,
+        ctx.embed_triplets_name,
+        1,
+        42,
+        sub_dir=ctx.experiment_name,
+        dist=distances(X, IDX),
+    )
+    metrics = [
+        RandomTripletEval(n_triplets_per_point=1),
+        RandomPairCorrelEval(n_triplets_per_point=1),
+    ]
+    for coords in (Y, X):
+        exporter = EmbedPipelineExporter()
+        exporter.cache_data(metrics, {"coords": coords}, ctx)
+        assert len(exporter.export_dict["triplets"]) == 1
+        idx, dist = find_precomputed_triplets(
+            ctx.embed_triplets_name, ctx.experiment_name, 1, seed=42
+        )
+        assert_array_equal(idx, IDX)
+        assert_array_equal(dist, distances(coords, IDX))
