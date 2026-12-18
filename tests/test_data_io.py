@@ -14,6 +14,7 @@ from drnb.io import (
     write_parquet,
 )
 from drnb.io.dataset import get_available_dataset_info, read_dataset
+from drnb.io.embed import FileEmbedExporter
 from drnb.io.pipeline import create_data_pipeline
 from drnb.util import codes_to_categories
 
@@ -48,6 +49,24 @@ def test_implicit_export_requires_a_choice_when_either_name_exists(tmp_path, suf
     np.testing.assert_array_equal(read_data("toy", drnb_home=tmp_path), rows[::-1])
     if suffix == "":
         assert original.read_bytes() == before
+
+
+def test_embedding_name_conflict_leaves_extra_scores_with_their_coordinates(tmp_path):
+    rows = np.array([[2, 1], [3, 5]])
+    exporter = FileEmbedExporter.new(drnb_home=tmp_path, sub_dir="run", file_type="npy")
+    exporter.export("toy", {"coords": rows, "scores": rows[:, 0]})
+    with pytest.raises(FileExistsError):
+        exporter.export("toy", {"coords": rows[::-1], "scores": rows[::-1, 0]})
+    folder = tmp_path / "run"
+    np.testing.assert_array_equal(np.load(folder / "toy-run.npy"), rows)
+    np.testing.assert_array_equal(np.load(folder / "toy-run-scores.npy"), rows[:, 0])
+
+    bare = FileEmbedExporter.new(
+        drnb_home=tmp_path, sub_dir="run", file_type="npy", suffix=""
+    )
+    bare.export("toy", {"coords": rows[::-1], "scores": rows[::-1, 0]})
+    np.testing.assert_array_equal(np.load(folder / "toy.npy"), rows[::-1])
+    np.testing.assert_array_equal(np.load(folder / "toy-scores.npy"), rows[::-1, 0])
 
 
 def test_csv_distinguishes_named_columns_from_raw_rows(tmp_path):

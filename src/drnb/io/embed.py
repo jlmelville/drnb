@@ -3,7 +3,7 @@ from pathlib import Path
 
 import numpy as np
 
-from drnb.io import FileExporter, ensure_suffix
+from drnb.io import FileExporter, check_export_name, ensure_suffix
 
 
 class NoEmbedExporter:
@@ -37,6 +37,10 @@ class FileEmbedExporter:
         """Export the embedded data."""
         if isinstance(embedded, dict):
             coords = embedded["coords"]
+            exporter = self.file_exporter
+            check_export_name(
+                name, exporter.suffix, exporter.drnb_home, exporter.sub_dir
+            )
             self.export_extra(name, embedded)
         else:
             coords = embedded
@@ -48,18 +52,15 @@ class FileEmbedExporter:
         """Export extra data from the `embedded` dict."""
         if suffix is None:
             suffix = self.file_exporter.suffix
-        suffix = ensure_suffix(suffix, self.file_exporter.sub_dir)
-        if not isinstance(suffix, (list, tuple)):
-            suffix = [suffix]
+        prefix = ensure_suffix(suffix, self.file_exporter.sub_dir)
         for extra_data_name, extra_data in embedded.items():
             if extra_data_name == "coords":
                 continue
+            extra_suffix = [prefix, extra_data_name] if prefix else [extra_data_name]
             if isinstance(extra_data, dict):
-                self.export_extra(name, extra_data, suffix=suffix + [extra_data_name])
+                self.export_extra(name, extra_data, suffix=extra_suffix)
             else:
-                self.file_exporter.export(
-                    name, extra_data, suffix=suffix + [extra_data_name]
-                )
+                self.file_exporter.export(name, extra_data, suffix=extra_suffix)
 
 
 # export=dict(ext=["pkl", "csv"], sub_dir="umap-pl", embed_method_label="densvis")

@@ -612,6 +612,24 @@ def is_file_type(
     )
 
 
+def check_export_name(
+    name: str,
+    suffix: str | list[str] | None,
+    drnb_home: Path | str | None,
+    sub_dir: str | None,
+) -> None:
+    """Check both implicit names before writing any part of an export."""
+    if suffix is not None or not sub_dir:
+        return
+    for candidate in (None, ""):
+        existing = find_data_file(name, candidate, drnb_home, sub_dir)
+        if existing is not None:
+            raise FileExistsError(
+                f"{existing} already exists. Choose suffix={sub_dir!r} "
+                'or suffix="" for the bare filename.'
+            )
+
+
 def write_data(
     x: pd.DataFrame | pd.Series | np.ndarray,
     name: str,
@@ -637,15 +655,7 @@ def write_data(
     """
     if isinstance(file_type, str):
         file_type = [file_type]
-    if suffix is None and sub_dir:
-        # Check both names before the first write, even for multi-format exports.
-        for candidate in (None, ""):
-            existing = find_data_file(name, candidate, drnb_home, sub_dir)
-            if existing is not None:
-                raise FileExistsError(
-                    f"{existing} already exists. Choose suffix={sub_dir!r} "
-                    'or suffix="" for the bare filename.'
-                )
+    check_export_name(name, suffix, drnb_home, sub_dir)
     args = (name, suffix, drnb_home, sub_dir, create_sub_dir, verbose)
     output_paths = []
     for ftype in file_type:
