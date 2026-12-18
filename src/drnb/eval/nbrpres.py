@@ -312,6 +312,7 @@ class _NeighborEval(EmbeddingEval):
         if ctx.experiment_name:
             y_nbrs = read_neighbors(
                 name=ctx.embed_nn_name,
+                embedding_coords=coords,
                 n_neighbors=width,
                 metric="euclidean",
                 exact=True,

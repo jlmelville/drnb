@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import pickle
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -108,6 +109,23 @@ def nbr_info_from_path(path: Path) -> NbrInfo | None:
     )
 
 
+def embedding_marker_path(base_dir: Path, name: str, metric: str) -> Path:
+    """One active exact graph per embedding and metric, shared across widths."""
+    return base_dir / f"{name}.{metric}.exact.coords"
+
+
+def _coords_digest(coords: np.ndarray) -> str:
+    """Identify ordered coordinates independently of array strides."""
+    digest = hashlib.sha256(f"{coords.shape}:{coords.dtype.str}".encode())
+    digest.update(memoryview(np.ascontiguousarray(coords)).cast("B"))
+    return digest.hexdigest()
+
+
+def write_embedding_marker(marker: Path, coords: np.ndarray, idx_path: Path) -> None:
+    """Associate a completed graph with its coordinates."""
+    marker.write_text(f"{_coords_digest(coords)}\n{idx_path.name}")
+
+
 def find_candidate_neighbors_info(
     base_dir: Path,
     name: str,
@@ -117,9 +135,21 @@ def find_candidate_neighbors_info(
     method: str | None = None,
     exact: bool | None = None,
     require_distance: bool = True,
+    embedding_coords: np.ndarray | None = None,
 ) -> NbrInfo | None:
     base_dir = Path(base_dir)
     if not base_dir.exists():
+        return None
+    # A smaller graph or another backend can belong to a previous fit. Only
+    # the recorded file is current, even when a reader asks for fewer columns.
+    marker = embedding_marker_path(base_dir, name, metric)
+    active_idx = None
+    if marker.is_file():
+        digest, _, active_idx = marker.read_text().partition("\n")
+        if embedding_coords is not None and digest != _coords_digest(embedding_coords):
+            return None
+    elif embedding_coords is not None:
+        # Older exports have no evidence that their graph matches these rows.
         return None
     pattern = f"{name}.*.idx.*"
     files = list(base_dir.glob(pattern))
@@ -127,6 +157,8 @@ def find_candidate_neighbors_info(
     for file in files:
         info = nbr_info_from_path(file)
         if info is not None and info.metric == metric:
+            if info.exact and active_idx is not None and file.name != active_idx:
+                continue
             nn_infos.append(info)
     if exact is not None:
         nn_infos = [info for info in nn_infos if info.exact is exact]
@@ -189,6 +221,7 @@ def read_neighbors(
     method: str | None = None,
     exact: bool | None = None,
     require_distance: bool = True,
+    embedding_coords: np.ndarray | None = None,
 ) -> NearestNeighbors | None:
     info = find_candidate_neighbors_info(
         base_dir,
@@ -198,6 +231,7 @@ def read_neighbors(
         method=method,
         exact=exact,
         require_distance=require_distance,
+        embedding_coords=embedding_coords,
     )
     if info is None:
         return None

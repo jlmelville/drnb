@@ -13,7 +13,7 @@ from drnb_nn_plugin_sdk import env_flag
 
 from drnb.log import log
 from drnb.neighbors.nbrinfo import NbrInfo, NearestNeighbors, put_self_first
-from drnb.neighbors.store import read_neighbors, write_neighbors
+from drnb.neighbors.store import has_embedding_graph, read_neighbors, write_neighbors
 from drnb.preprocess import numpyfy
 from drnb.types import DataSet
 from drnb.util import FromDict
@@ -365,6 +365,17 @@ def get_neighbors(
         read_exact = None
         read_method = None
 
+    embedding_coords = None
+    if (
+        name
+        and data is not None
+        and (read_exact or _is_exact_method(method))
+        and has_embedding_graph(name, metric, drnb_home, sub_dir)
+    ):
+        embedding_coords = data
+        # An index-only lookup must not replace half of a saved graph.
+        cache = cache and return_distance
+
     neighbor_data = read_neighbors(
         name,
         n_neighbors=n_neighbors,
@@ -375,6 +386,7 @@ def get_neighbors(
         sub_dir=sub_dir,
         return_distance=return_distance,
         verbose=verbose,
+        embedding_coords=embedding_coords,
     )
     if neighbor_data is not None:
         return neighbor_data
@@ -405,6 +417,7 @@ def get_neighbors(
             sub_dir=sub_dir,
             create_sub_dir=True,
             verbose=verbose,
+            embedding_coords=embedding_coords,
         )
     return neighbor_data
 
@@ -565,6 +578,8 @@ class NeighborsRequest(FromDict):
         nbr_dir: str = "nn",
         suffix: str | None = None,
         drnb_home: Path | str | None = None,
+        *,
+        embedding: bool = False,
     ) -> list[Path]:
         """Create neighbors for a given dataset."""
         if not self.n_neighbors:
@@ -605,6 +620,7 @@ class NeighborsRequest(FromDict):
                         create_sub_dir=True,
                         file_type=self.file_types,
                         verbose=self.verbose,
+                        embedding_coords=data if embedding else None,
                     )
                     neighbors_output_paths += idx_paths + dist_paths
                 except ValueError:

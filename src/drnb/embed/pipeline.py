@@ -121,7 +121,7 @@ class EmbedPipelineExporter:
     def cache_neighbors(
         self, require: dict, embed_coords: np.ndarray, ctx: EmbedContext
     ):
-        """Cache the nearest neighbors if needed."""
+        """Reuse an exact embedding graph only for the same ordered coordinates."""
         from drnb.eval.nbrpres import neighbor_search_width
         from drnb.neighbors.compute import create_neighbors_request
         from drnb.neighbors.store import find_candidate_neighbors_info
@@ -138,6 +138,7 @@ class EmbedPipelineExporter:
         embedding_metric = require.get("embedding_metric", require["metric"])
         neighbors_info = find_candidate_neighbors_info(
             name=ctx.embed_nn_name,
+            embedding_coords=embed_coords,
             n_neighbors=width,
             metric=embedding_metric,
             exact=True,
@@ -170,6 +171,7 @@ class EmbedPipelineExporter:
         neighbors_output_paths = neighbors_request.create_neighbors(
             embed_coords,
             dataset_name=ctx.embed_nn_name,
+            embedding=True,
             nbr_dir=ctx.experiment_name,
             drnb_home=ctx.drnb_home,
         )

@@ -1,10 +1,13 @@
 """Check individual points as well as averages at each neighborhood size."""
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose
 
 from drnb.embed.context import EmbedContext
+from drnb.embed.pipeline import EmbedPipelineExporter
 from drnb.eval.nbrpres import NbrPreservationEval, nbr_pres, nbr_presv
 from drnb.eval.soccur import SOccurrenceEval
 from drnb.eval.unbrpres import (
@@ -159,8 +162,6 @@ def test_color_and_histogram_use_the_requested_units(context, monkeypatch, norma
 
 @pytest.mark.parametrize("include_self", [False, True])
 def test_export_uses_largest_feasible_size(context, include_self):
-    from drnb.embed.pipeline import EmbedPipelineExporter
-
     width = 2 if include_self else 3
     get_exact_neighbors("toy", width, data=X)
     evaluation = NbrPreservationEval(n_neighbors=[2, 6, 1], include_self=include_self)
@@ -174,3 +175,51 @@ def test_export_uses_largest_feasible_size(context, include_self):
     again = EmbedPipelineExporter()
     again.cache_neighbors(evaluation.requires(), Y, context)
     assert not again.export_dict
+
+
+def test_changed_fit_refreshes_neighbors_and_earlier_fit_still_scores(context):
+    get_exact_neighbors("toy", 3, data=X)
+    evaluation = NbrPreservationEval(n_neighbors=[1, 2])
+    for coords in (Y, X):
+        EmbedPipelineExporter().cache_data([evaluation], {"coords": coords}, context)
+        cached = get_exact_neighbors(context.embed_nn_name, 3, sub_dir="run")
+        assert_allclose(cached.idx, neighbors(coords).idx)
+        assert_allclose(
+            cached.require_distances(), np.abs(coords - coords[cached.idx, 0])
+        )
+
+    # A new reader can score either set of coordinates under the same name.
+    reopened = replace(context)
+    assert_allclose(evaluation.evaluatev(X, Y, reopened)[0], [0, 1, 1, 1, 0])
+    assert_allclose(evaluation.evaluatev(X, X, reopened), np.ones((2, len(X))))
+
+
+def test_direct_lookup_replaces_only_a_complete_cached_pair(context):
+    get_exact_neighbors("toy", 3, data=X)
+    require = NbrPreservationEval(n_neighbors=2).requires()
+    EmbedPipelineExporter().cache_neighbors(require, Y, context)
+
+    def lookup(data=None, **kwargs):
+        return get_exact_neighbors(
+            context.embed_nn_name, 3, sub_dir="run", data=data, **kwargs
+        ).idx
+
+    assert_allclose(lookup(X, cache=False), neighbors(X).idx)
+    assert_allclose(lookup(), neighbors(Y).idx)
+    assert_allclose(lookup(X, return_distance=False), neighbors(X).idx)
+    assert_allclose(lookup(), neighbors(Y).idx)
+    assert_allclose(lookup(X), neighbors(X).idx)
+    assert_allclose(lookup(), neighbors(X).idx)
+
+
+def test_legacy_graphs_cannot_shadow_a_new_fit(context):
+    get_exact_neighbors("toy", 3, data=X)
+    for width in (2, 3):
+        get_exact_neighbors(context.embed_nn_name, width, data=Y, sub_dir="run")
+
+    evaluation = NbrPreservationEval(n_neighbors=[1, 2])
+    assert_allclose(evaluation.evaluatev(X, X, context), np.ones((2, len(X))))
+    EmbedPipelineExporter().cache_neighbors(evaluation.requires(), X, context)
+    # A narrow request would normally prefer the smaller file from the old fit.
+    cached = get_exact_neighbors(context.embed_nn_name, 2, sub_dir="run")
+    assert_allclose(cached.idx, neighbors(X).idx[:, :2])
