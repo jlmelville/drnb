@@ -3,6 +3,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
 from drnb.embed.context import EmbedContext
+from drnb.embed.pipeline import create_pipeline
 from drnb.eval.labelpres import (
     LabelPreservationEval,
     count_integers,
@@ -11,6 +12,7 @@ from drnb.eval.labelpres import (
     label_presv,
     majority_vote,
 )
+from drnb.experiment import Experiment, read_experiment
 from drnb.nnplugins import registry
 
 
@@ -128,7 +130,7 @@ def test_equal_class_frequencies_give_equal_averages():
 
 
 @pytest.mark.parametrize(
-    ("metric", "expected"), [("euclidean", [0, 1, 0, 1]), ("cosine", [1, 1, 1, 1])]
+    ("metric", "expected"), [("euclidean", [1, 0, 0, 1]), ("cosine", [1, 1, 1, 1])]
 )
 def test_label_evaluator_uses_selected_target_and_metric(
     tmp_path, monkeypatch, metric, expected
@@ -136,16 +138,33 @@ def test_label_evaluator_uses_selected_target_and_metric(
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
     monkeypatch.setenv("DRNB_NN_PLUGINS_ROOT", str(tmp_path / "absent"))
     monkeypatch.setattr(registry, "_registry", None)
-    coords = np.array([[1.0, 0.0], [10.0, 1.0], [0.0, 2.0], [1.0, 12.0]])
+    # Centered 2D points. Full PCA preserves distances and angles.
+    data = np.array([[-5.0, -5.0], [1.0, -3.0], [-1.0, 1.0], [5.0, 7.0]])
     (tmp_path / "selected").mkdir()
-    np.save(tmp_path / "selected/toy-target.npy", [1, 1, 2, 2])
-    ctx = EmbedContext("toy", "demo", drnb_home=tmp_path, data_sub_dir="selected")
-    evaluator = LabelPreservationEval(metric=metric, n_neighbors=[1])
+    np.save(tmp_path / "selected/toy-data.npy", data)
+    np.save(tmp_path / "selected/toy-target.npy", [1, 2, 1, 2])
+    np.save(tmp_path / "selected/toy-group.npy", [1, 1, 2, 2])
+    pipeline = create_pipeline(
+        "pca",
+        data_config={"sub_dir": "selected", "target_suffix": "group"},
+        plot=False,
+        eval_metrics=[("lp", {"metric": metric, "n_neighbors": [1]})],
+    )
 
-    (score,) = evaluator.evaluate(coords, coords, ctx)
+    result = pipeline.run("toy")
+    (score,) = result["evaluations"]
     assert score.info["metric"] == metric
     assert score.value == np.mean(expected)
-    assert_array_equal(evaluator.evaluatev(coords, coords, ctx), [expected])
+
+    experiment = Experiment(name="trial", datasets=["toy"])
+    experiment.add_method("pca")
+    experiment.results = {"pca": {"toy": result}}
+    experiment.save()
+    saved = read_experiment("trial").results["pca"]["toy"]
+    evaluator = LabelPreservationEval(metric=metric, n_neighbors=[1])
+    assert_array_equal(
+        evaluator.evaluatev(data, saved["coords"], saved["context"]), [expected]
+    )
 
 
 def test_missing_target_does_not_score_row_ids(tmp_path):

@@ -231,7 +231,7 @@ class LabelPreservationEval(EmbeddingEval):
             # read_target substitutes row IDs for absent labels.
             target = read_data(
                 ctx.dataset_name,
-                suffix="target",
+                suffix=ctx.target_suffix,
                 drnb_home=ctx.drnb_home,
                 sub_dir=ctx.data_sub_dir,
             )

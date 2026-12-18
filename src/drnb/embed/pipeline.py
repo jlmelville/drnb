@@ -261,6 +261,7 @@ class EmbedderPipeline:
             dataset_name=dataset_name,
             drnb_home=self.reader.drnb_home,
             data_sub_dir=self.reader.sub_dir,
+            target_suffix=self.reader.target_suffix,
             experiment_name=self.pipeline_name,
         )
         log.info("Getting dataset %s", ctx.dataset_name)
