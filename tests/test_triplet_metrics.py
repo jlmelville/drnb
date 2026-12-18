@@ -3,9 +3,12 @@ import pytest
 from numpy.testing import assert_array_equal
 
 from drnb.embed.context import EmbedContext
+from drnb.eval.rpc import RandomPairCorrelEval, random_pair_correl_eval
+from drnb.eval.rte import RandomTripletEval, random_triplet_eval
 from drnb.triplets import TripletsRequest, find_precomputed_triplets, write_triplets
 
 X = np.array([[0.0], [1.0], [3.0]])
+Y = np.array([[0.0], [3.0], [1.0]])
 IDX = np.array([[[1, 2]], [[0, 2]], [[1, 0]]])
 
 
@@ -35,3 +38,47 @@ def test_csv_triplets_restore_the_sampled_pairs(ctx):
     expected = np.random.default_rng(17).choice(3, size=(3, 3, 2))
     assert_array_equal(idx, expected)
     assert_array_equal(dist, distances(X, expected))
+
+
+@pytest.mark.parametrize(
+    ("cached_coords", "cached_idx"), [(X, IDX[:, :, ::-1]), (Y, IDX)]
+)
+def test_scores_follow_input_pairs_and_current_coordinates(
+    ctx, cached_coords, cached_idx
+):
+    write_triplets(IDX, "toy", 1, 42, dist=distances(X, IDX))
+    write_triplets(
+        cached_idx,
+        ctx.embed_triplets_name,
+        1,
+        42,
+        sub_dir=ctx.experiment_name,
+        dist=distances(cached_coords, cached_idx),
+    )
+    rte = RandomTripletEval(n_triplets_per_point=1)
+    rpc = RandomPairCorrelEval(n_triplets_per_point=1)
+
+    # Swapping the last two points reverses every comparison in this sample.
+    for coords, accuracy, correlation in [(X, 1, 1), (Y, 0, -1)]:
+        assert_array_equal(rte.evaluatev(X, coords, ctx), np.full(3, accuracy))
+        assert rte.evaluate(X, coords, ctx).value == accuracy
+        original, embedded = rpc.evaluatev(X, coords, ctx)
+        assert_array_equal(original, distances(X, IDX).ravel())
+        assert_array_equal(embedded, distances(coords, IDX).ravel())
+        assert rpc.evaluate(X, coords, ctx).value == pytest.approx(correlation)
+
+
+@pytest.mark.parametrize("evaluator", [RandomTripletEval, RandomPairCorrelEval])
+def test_explicit_seed_skips_other_samples(ctx, evaluator):
+    write_triplets(IDX, "toy", 1, 42, dist=distances(X, IDX))
+    metric = evaluator(random_state=19, n_triplets_per_point=1)
+    assert_array_equal(metric.evaluatev(X, Y, ctx), metric.evaluatev(X, Y))
+
+
+@pytest.mark.parametrize("score", [random_triplet_eval, random_pair_correl_eval])
+def test_distances_must_match_the_actual_sample(score):
+    wrong_width = np.arange(12).reshape(3, 2, 2)
+    with pytest.raises(ValueError, match="shape"):
+        score(X, X, triplets=IDX, X_dist=wrong_width, Xnew_dist=wrong_width)
+    with pytest.raises(ValueError, match="triplets or a seed"):
+        score(X, X, n_triplets_per_point=1, X_dist=distances(X, IDX))

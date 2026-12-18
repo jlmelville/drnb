@@ -40,6 +40,8 @@ def get_triplets(
     Returns a 3D array of indices into X, with shape (X.shape[0], n_triplets_per_point,
     2).
     """
+    if n_triplets_per_point < 1:
+        raise ValueError("At least one triplet per point is required")
     anchors = np.arange(X.shape[0])
     rng = np.random.default_rng(seed=seed)
     # for each row of X generate n_triplets_per_point pairs sampled from anchors
@@ -66,11 +68,17 @@ def calc_distances(
 
 
 def validate_triplets(triplets: np.ndarray, n_obs: int):
-    """Check that the triplets array has the correct shape."""
+    """Check shape and index bounds before using the compiled distance loop."""
     if len(triplets.shape) != 3 or triplets.shape[2] != 2 or triplets.shape[0] != n_obs:
         raise ValueError(
             f"triplets should have shape ({n_obs}, n_triplets_per_point, 2)"
         )
+    if triplets.shape[1] == 0:
+        raise ValueError("At least one triplet per point is required")
+    if not np.issubdtype(triplets.dtype, np.integer) or (
+        triplets.size and (triplets.min() < 0 or triplets.max() >= n_obs)
+    ):
+        raise ValueError("Triplet indices must be integers in range")
 
 
 # e.g. mnist.5.42.idx.npy

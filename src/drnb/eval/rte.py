@@ -2,30 +2,23 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from drnb.distances import distance_function
 from drnb.embed.context import EmbedContext
+from drnb.eval._triplets import cached_input, triplet_distances
 from drnb.eval.base import EmbeddingEval, EvalResult
-from drnb.log import log
-
-from ..triplets import (
-    calc_distances,
-    find_precomputed_triplets,
-    get_triplets,
-    validate_triplets,
-)
 
 
 @dataclass
 class RandomTripletEval(EmbeddingEval):
-    """Random Triplet Evaluation (RTE) score. The RTE score is the fraction of
-    triplets that are correctly ordered in the new embedding. A triplet is correctly
-    ordered if the distance between the anchor and the positive point is smaller than
-    the distance between the anchor and the negative point.
+    """Fraction of sampled comparisons preserved in the embedding.
+
+    For each anchor, compare whether the first endpoint is closer than the
+    second in both spaces. A tie makes that strict comparison false.
 
     Attributes:
         random_state: Random seed for sampling triplets.
         n_triplets_per_point: Number of triplets to sample per point.
-        use_precomputed_triplets: Whether to use precomputed triplets.
+        use_precomputed_triplets: Reuse the input sample and its distances.
+            Embedding distances always use the supplied coordinates.
         metric: Distance metric to use for calculating the RTE score.
     """
 
@@ -42,31 +35,6 @@ class RandomTripletEval(EmbeddingEval):
             "random_state": self.random_state,
         }
 
-    def _evaluate_setup(self, ctx=None):
-        idx = None
-        X_dist = None
-        Xnew_dist = None
-
-        if self.use_precomputed_triplets and ctx is not None:
-            idx, X_dist = find_precomputed_triplets(
-                dataset_name=ctx.dataset_name,
-                triplet_sub_dir=ctx.triplet_sub_dir,
-                n_triplets_per_point=self.n_triplets_per_point,
-                metric=self.metric,
-                drnb_home=ctx.drnb_home,
-            )
-            if idx is None:
-                log.info("No precomputed triplets found")
-
-            _, Xnew_dist = find_precomputed_triplets(
-                dataset_name=ctx.embed_triplets_name,
-                triplet_sub_dir=ctx.experiment_name,
-                n_triplets_per_point=self.n_triplets_per_point,
-                metric=self.metric,
-                drnb_home=ctx.drnb_home,
-            )
-        return idx, X_dist, Xnew_dist
-
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> EvalResult:
@@ -82,12 +50,13 @@ class RandomTripletEval(EmbeddingEval):
     def evaluatev(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> np.ndarray:
-        """Evaluate the Random Triplet Evaluation (RTE) score for each point in the
-        dataset. The RTE score is the fraction of triplets that are correctly ordered
-        in the new embedding. A triplet is correctly ordered if the distance between
-        the anchor and the positive point is smaller than the distance between the
-        anchor and the negative point."""
-        idx, X_dist, Xnew_dist = self._evaluate_setup(ctx=ctx)
+        """Return the fraction of matching comparisons for each anchor."""
+        idx, X_dist = cached_input(
+            ctx if self.use_precomputed_triplets else None,
+            self.n_triplets_per_point,
+            self.metric,
+            self.random_state,
+        )
 
         scores = random_triplet_evalv(
             X,
@@ -97,7 +66,6 @@ class RandomTripletEval(EmbeddingEval):
             triplets=idx,
             X_dist=X_dist,
             metric=self.metric,
-            Xnew_dist=Xnew_dist,
         )
         assert isinstance(scores, np.ndarray)
         return scores
@@ -120,41 +88,25 @@ def random_triplet_evalv(
     metric: str = "euclidean",
     Xnew_dist: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, int] | np.ndarray:
-    """Calculate the Random Triplet Evaluation (RTE) score. The RTE score is the
-    fraction of triplets that are correctly ordered in the new embedding. A triplet
-    is correctly ordered if the distance between the anchor and the positive point
-    is smaller than the distance between the anchor and the negative point.
-    If return_triplets is True, also return the original distances and the
-    number of triplets per point.
-    If normalize is True, the accuracy will be normalized by the number of triplets
-    per point.
+    """Return matching distance comparisons per anchor, normalized by default.
+
+    Both spaces use the same ordered pairs and strict less-than comparison.
+    Supply triplets or the seed that generated them with precomputed distances.
+    With return_triplets, also return input distances and the sample width.
     """
-    dist_fun = distance_function(metric)
-    n_obs = X.shape[0]
-
-    # Sampling Triplets
-    if triplets is None:
-        triplets = get_triplets(
-            X, seed=random_state, n_triplets_per_point=n_triplets_per_point
-        )
-    else:
-        validate_triplets(triplets, n_obs)
-        n_triplets_per_point = triplets.shape[1]
-
-    # Calculate the distances and generate labels
-    if X_dist is None:
-        X_dist = calc_distances(X, triplets, dist_fun)
-    else:
-        validate_triplets(X_dist, n_obs)
+    X_dist, Xnew_dist, triplets = triplet_distances(
+        X,
+        X_new,
+        triplets=triplets,
+        random_state=random_state,
+        n_triplets_per_point=n_triplets_per_point,
+        X_dist=X_dist,
+        metric=metric,
+        Xnew_dist=Xnew_dist,
+    )
+    n_triplets_per_point = triplets.shape[1]
     labels = X_dist[:, :, 0] < X_dist[:, :, 1]
-
-    # Calculate distances for LD
-    if Xnew_dist is None:
-        Xnew_dist = calc_distances(X_new, triplets, dist_fun)
-    else:
-        validate_triplets(Xnew_dist, n_obs)
     pred_vals = Xnew_dist[:, :, 0] < Xnew_dist[:, :, 1]
-
     accv = np.sum(pred_vals == labels, axis=1, dtype=float)
     if normalize:
         accv /= float(n_triplets_per_point)
@@ -175,15 +127,10 @@ def random_triplet_eval(
     metric: str = "euclidean",
     Xnew_dist: np.ndarray | None = None,
 ) -> tuple[float, np.ndarray, int] | float:
-    """Calculate the mean Random Triplet Evaluation (RTE) score over all points in the
-    dataset. The RTE score is the fraction of triplets that are correctly ordered in
-    in the new embedding. A triplet is correctly ordered if the distance between the
-    anchor and the positive point is smaller than the distance between the anchor and
-    the negative point.
-    If return_triplets is True, also return the original distances and the
-    number of triplets per point.
-    If normalize is True, the accuracy will be normalized by the number of triplets
-    per point.
+    """Average the per-anchor scores from random_triplet_evalv.
+
+    Supply triplets or the seed that generated them with precomputed distances.
+    With return_triplets, also return input distances and the sample width.
     """
     res = random_triplet_evalv(
         X,
