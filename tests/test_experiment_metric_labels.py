@@ -79,10 +79,18 @@ def test_merge_checks_features_even_when_coordinates_match(tmp_path, monkeypatch
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
     first = _save("one", "euclidean", 0.25, input_digest="a")
     second = _save("two", "cosine", 0.5, input_digest="b")
+    # The first dataset can be copied. The conflict is in the second dataset.
+    early = _save("early", "euclidean", 0.125, dataset="other")
+    left = merge_experiments(early, first)
+    _save("dest", "euclidean", 0.75, dataset="other")
     with pytest.raises(ValueError, match="different inputs"):
-        merge_experiments(first, second)
+        merge_experiments(left, second, name="dest", overwrite=True)
+    assert read_experiment("dest").to_df().iloc[0, 0] == 0.75
+
+    with pytest.raises(ValueError, match="different inputs"):
+        merge_experiments(first, second, name="retry")
     same = _save("another", "cosine", 0.5, input_digest="a")
-    assert merge_experiments(first, same).to_df().shape == (1, 2)
+    assert merge_experiments(first, same, name="retry").to_df().shape == (1, 2)
 
 
 def test_run_rejects_duplicate_full_labels_before_embedding(tmp_path):
