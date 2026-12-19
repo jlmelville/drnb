@@ -1,4 +1,4 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -7,7 +7,7 @@ import seaborn as sns
 from matplotlib.axes import Axes
 
 from drnb.embed import get_coords
-from drnb.embed.context import EmbedContext, read_dataset_from_ctx
+from drnb.embed.context import EmbedContext
 from drnb.plot.scale.lid import ColorByLid
 from drnb.plot.util import plot_axes
 from drnb.types import EmbedResult
@@ -15,13 +15,13 @@ from drnb.types import EmbedResult
 
 @dataclass
 class LidHistogram:
-    """A histogram of Levina-Bickel local intrinsic dimensionality (LID)."""
+    """Histogram of the same input-space estimates used by ColorByLid."""
 
     n_neighbors: int = 15
     metric: str = "euclidean"
     remove_self: bool = True
     eps: float = 1.0e-10
-    knn_params: dict | None = field(default_factory=lambda: {"method": "sklearn"})
+    knn_params: dict | None = None
 
     def lid(self) -> ColorByLid:
         """Create a ColorByLid helper with matching parameters."""
@@ -43,12 +43,7 @@ class LidHistogram:
         ax: Axes | None = None,
     ) -> Axes | None:
         """Plot a histogram of local intrinsic dimensionality values."""
-        lid_fn = self.lid()
-        if data is None:
-            if ctx is None:
-                raise ValueError("Must provide data or ctx to compute LID histogram")
-            data = np.asarray(read_dataset_from_ctx(ctx)[0])
-        vec = lid_fn(np.asarray(data), None, get_coords(embedding_result), ctx)
+        vec = self.lid()(data, None, get_coords(embedding_result), ctx)
         plot = sns.histplot(x=vec, ax=plot_axes(ax), bins="auto")
         plot.set(title=str(self))
         plot.set_xlabel("local intrinsic dimensionality")
@@ -57,12 +52,8 @@ class LidHistogram:
         return plot
 
     def requires(self) -> dict:
-        """Return the requirements for the LidHistogram object."""
-        return {
-            "name": "neighbors",
-            "metric": self.metric,
-            "n_neighbors": self.n_neighbors,
-        }
+        """LID uses only input distances. No embedding graph needs exporting."""
+        return {}
 
     def __str__(self) -> str:
         return str(self.lid())

@@ -40,3 +40,38 @@ def test_color_by_lid_clamps_neighbor_count():
 
     expected = _lid_expected(data, n_neighbors=4, remove_self=True)
     np.testing.assert_allclose(lid_values, expected)
+
+
+def test_saved_input_distances_suffice_for_both_lid_plots(tmp_path):
+    from matplotlib import colormaps
+    from matplotlib.colors import Normalize
+    from matplotlib.figure import Figure
+
+    from drnb.embed.context import EmbedContext
+    from drnb.embed.pipeline import EmbedPipelineExporter
+    from drnb.neighbors.compute import get_exact_neighbors
+    from drnb.plot.factory import create_plotters
+
+    # Reopen with the input graph but no feature file on this machine.
+    data = np.random.default_rng(66).normal(size=(60, 5))
+    coords = data[:, :2]
+    ctx = EmbedContext("toy", "pca", drnb_home=tmp_path, experiment_name="run")
+    get_exact_neighbors("toy", 16, data=data, drnb_home=tmp_path)
+    _, colors, histogram = create_plotters(
+        {"color_by": "lid", "extras": "lidhist", "alpha_scale": 1}
+    )
+    result = {"coords": coords}
+    left, right = Figure().subplots(1, 2)
+    colors.plot(result, ctx=ctx, ax=left)
+    histogram.plot(result, ctx=ctx, ax=right)
+    expected = _lid_expected(data, 15, True)
+    np.testing.assert_allclose(
+        left.collections[0].get_facecolor(),
+        colormaps["Spectral"](Normalize()(expected)),
+    )
+    np.testing.assert_array_equal(
+        [p.get_height() for p in right.patches], np.histogram(expected, bins="auto")[0]
+    )
+    exporter = EmbedPipelineExporter()
+    exporter.cache_data([colors, histogram], result, ctx)
+    assert not exporter.export_dict

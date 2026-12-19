@@ -7,99 +7,94 @@ from drnb.dimension import mle_local
 from drnb.embed.context import (
     EmbedContext,
     get_neighbors_with_ctx,
+    read_dataset_from_ctx,
     read_neighbors_with_ctx,
 )
-from drnb.neighbors.nbrinfo import NearestNeighbors
 from drnb.plot.scale import ColorScale
 
 
 @dataclass
 class ColorByLid:
-    """Color by the Levina-Bickel local intrinsic dimensionality estimate."""
+    """Color by the Levina-Bickel local intrinsic dimensionality estimate.
 
+    Use saved input distances when available. Otherwise the color plot and
+    histogram both default to exact search. Pass knn_params to select a backend.
+    """
+
+    # Load features only when the input graph lacks distances.
+    needs_features = False
     n_neighbors: int = 15
     metric: str = "euclidean"
     scale: ColorScale = field(default_factory=ColorScale)
     remove_self: bool = True
     eps: float = 1.0e-10
-    knn_params: dict | None = field(default_factory=lambda: {"method": "sklearn"})
+    knn_params: dict | None = None
 
-    def _target_neighbor_count(self) -> int:
-        return self.n_neighbors + (1 if self.remove_self else 0)
-
-    def _neighbor_method(self) -> str | None:
-        if self.knn_params is None:
-            return None
-        method = self.knn_params.get("method")
-        return method if isinstance(method, str) else None
-
-    def _read_neighbors(
-        self, ctx: EmbedContext | None, required_neighbors: int
-    ) -> NearestNeighbors | None:
-        if ctx is None:
-            return None
-        return read_neighbors_with_ctx(
-            metric=self.metric,
-            n_neighbors=required_neighbors,
-            ctx=ctx,
-            return_distance=True,
-        )
-
-    def _get_neighbor_distances(
-        self, data: np.ndarray, ctx: EmbedContext | None
-    ) -> tuple[np.ndarray, int]:
-        required_neighbors = self._target_neighbor_count()
-        neighbors = self._read_neighbors(ctx, required_neighbors)
+    def _distances(
+        self, data: np.ndarray | None, ctx: EmbedContext | None
+    ) -> np.ndarray:
+        width = self.n_neighbors + int(self.remove_self)
+        neighbors = read_neighbors_with_ctx(self.metric, width, ctx)
         if neighbors is None:
+            if data is None:
+                if ctx is None:
+                    raise ValueError("Must provide data or context to compute LID")
+                data = np.asarray(read_dataset_from_ctx(ctx)[0])
             neighbors = get_neighbors_with_ctx(
-                data=data,
+                data=np.asarray(data),
                 metric=self.metric,
-                n_neighbors=required_neighbors,
+                n_neighbors=width,
                 knn_params=self.knn_params,
                 ctx=ctx,
                 return_distance=True,
                 quiet_failures=True,
             )
-
-        if neighbors.dist is None:
-            raise ValueError(
-                "Nearest neighbor distances are required to compute intrinsic dimensionality"
-            )
-
-        available_neighbors = neighbors.dist.shape[1]
-        if self.remove_self:
-            available_neighbors -= 1
-        if available_neighbors < 2:
-            raise ValueError(
-                f"Need at least two neighbors to estimate intrinsic dimensionality, "
-                f"found {available_neighbors}"
-            )
-
-        effective_n_neighbors = min(self.n_neighbors, available_neighbors)
-        columns_needed = effective_n_neighbors + (1 if self.remove_self else 0)
-        distances = neighbors.dist[:, :columns_needed]
-        return distances, effective_n_neighbors
+        return neighbors.require_distances()
 
     def __call__(
         self,
-        data: np.ndarray,
+        data: np.ndarray | None,
         _: pd.DataFrame | pd.Series | np.ndarray | range | None,
-        __: np.ndarray,
+        coords: np.ndarray,
         ctx: EmbedContext | None = None,
     ) -> np.ndarray:
-        distances, effective_n_neighbors = self._get_neighbor_distances(
-            np.asarray(data), ctx
+        # Custom search options can contain arbitrary arrays or backend objects.
+        params = self.knn_params or {}
+        run = (
+            ctx.diagnostics_for(data, coords)
+            if ctx is not None and params.keys() <= {"method"}
+            else None
         )
-        return mle_local(
+        key = (
+            self.metric,
+            self.n_neighbors,
+            self.remove_self,
+            self.eps,
+            params.get("method"),
+        )
+        if run is not None and key in run.lid:
+            return run.lid[key]
+
+        distances = self._distances(data, ctx)
+        available = distances.shape[1] - int(self.remove_self)
+        if available < 2:
+            raise ValueError(
+                f"Need at least two neighbors to estimate intrinsic dimensionality, "
+                f"found {available}"
+            )
+        values = mle_local(
             distances,
             eps=self.eps,
-            n_neighbors=effective_n_neighbors,
+            n_neighbors=min(self.n_neighbors, available),
             remove_self=self.remove_self,
         )
+        if run is not None:
+            run.lid[key] = values
+        return values
 
     def __str__(self) -> str:
         base = f"lid-{self.n_neighbors}-{self.metric}"
-        method = self._neighbor_method()
+        method = (self.knn_params or {}).get("method")
         if method is not None and method != "sklearn":
             base = f"{base}-{method}"
         if not self.remove_self:
