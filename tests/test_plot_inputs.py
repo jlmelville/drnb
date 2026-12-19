@@ -80,6 +80,23 @@ def test_plot_reads_selected_labels_without_the_feature_matrix(tmp_path):
     np.testing.assert_array_equal(fig.data[0].marker.color, [5, 7, 4])
 
 
+def test_snapshots_fill_supplied_panels_in_iteration_order():
+    from drnb.plot.snapshotplot import plot_embedding_snapshots
+
+    coords = np.eye(3, 2)
+    panels = Figure().subplots(1, 3)
+    result = {"snapshots": {"it_10": coords, "it_2": coords + 1}}
+    plot_embedding_snapshots(
+        result, axes=panels, labels=pd.Series(["a", "b", "a"]), align=False, legend=True
+    )
+    first, second, spare = panels
+    assert [first.get_title(), second.get_title()] == ["Iteration 2", "Iteration 10"]
+    np.testing.assert_array_equal(first.collections[0].get_offsets(), coords + 1)
+    assert first.get_legend() is None
+    assert [t.get_text() for t in second.get_legend().get_texts()] == ["a", "b"]
+    assert spare.get_visible() and not spare.has_data()
+
+
 def test_plot_options_can_be_reused():
     options = {"backend": "plotly", "color_by": ["lid"], "extras": ["lidhist"]}
     first = create_plotters(options)

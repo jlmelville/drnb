@@ -112,13 +112,15 @@ def plot(
     figsize: tuple[float, float] | None = None,
     align: bool = True,
     grid_color: str = "#dddddd",
+    *,
+    show: bool = True,
     **kwargs,
 ):
     """Plot the results of the experiment, datasets on the rows and methods on the columns."""
     import matplotlib.pyplot as plt
 
     from drnb.embed import get_coords
-    from drnb.plot.common import result_plot
+    from drnb.plot import plot_embedding
 
     if not experiment.results:
         raise ValueError("No results to plot")
@@ -132,13 +134,29 @@ def plot(
         figsize = (len(methods) * 6, len(datasets) * 4)
 
     fig, axes = plt.subplots(
-        nrows=len(datasets), ncols=len(methods), figsize=figsize, squeeze=False
+        len(datasets),
+        len(methods),
+        figsize=figsize,
+        squeeze=False,
+        layout="constrained",
     )
 
     kwargs.setdefault("legend", False)
-    for i, dataset in enumerate(datasets):
+    for dataset, row in zip(datasets, axes, strict=True):
         fixed = None
-        for j, method in enumerate(methods):
+        for method, ax in zip(methods, row, strict=True):
+            if grid_color and ax is not row[0]:
+                # Anchor separators to the panel so they follow layout and resizing.
+                ax.add_artist(
+                    plt.Line2D(
+                        [0, 0],
+                        [0, 1],
+                        color=grid_color,
+                        linewidth=1,
+                        transform=ax.transAxes,
+                        clip_on=False,
+                    )
+                )
             result = experiment.results.get(method, {}).get(dataset)
             if isinstance(result, LazyResult):
                 result = result.materialize()
@@ -147,43 +165,31 @@ def plot(
                 or "coords" not in result
                 or result.get("context") is None
             ):
-                axes[i, j].axis("off")
-                axes[i, j].text(
+                ax.set_axis_off()
+                ax.set_title(f"{method} on {dataset}")
+                ax.text(
                     0.5,
                     0.5,
                     "No result",
                     ha="center",
                     va="center",
-                    transform=axes[i, j].transAxes,
+                    transform=ax.transAxes,
                 )
                 continue
-            result_plot(
+            plot_embedding(
                 result,
-                ax=axes[i, j],
+                ax=ax,
                 title=f"{method} on {dataset}",
                 fixed=fixed,
                 **kwargs,
             )
             if align and fixed is None:
                 fixed = get_coords(result)
-    plt.tight_layout()
 
-    if grid_color:
-        for i in range(len(datasets)):
-            for j in range(1, len(methods)):
-                pos = axes[i, j].get_position()
-                fig.add_artist(
-                    plt.Line2D(
-                        [pos.x0, pos.x0],
-                        [pos.y0, pos.y1],
-                        color=grid_color,
-                        linewidth=1,
-                        transform=fig.transFigure,
-                        clip_on=False,
-                    )
-                )
-
-    plt.show()
+    if show:
+        plt.show()
+        return None
+    return fig, axes
 
 
 def _score_rows(results: dict[str, Any], datasets: list[str]) -> list[dict[str, float]]:

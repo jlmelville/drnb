@@ -2,12 +2,13 @@ from dataclasses import dataclass
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 from matplotlib.axes import Axes
 
 from drnb.embed.context import EmbedContext
 from drnb.log import log
-from drnb.plot.align import kabsch_best_align
-from drnb.plot.common import result_plot
+from drnb.plot import plot_embedding
+from drnb.plot.color_helpers import get_ctx_from_embed_result, get_palette, plot_inputs
 from drnb.types import EmbedResult
 
 
@@ -22,6 +23,7 @@ class EmbeddingSnapshotPlot:
         align: Whether to align snapshots using Kabsch alignment to the final embedding.
         cex: The size of the points in the scatterplots.
         alpha_scale: The alpha value for the points in the scatterplots.
+        legend: Draw one legend beside the last snapshot.
     """
 
     figsize: tuple[float, float] = (8, 6)
@@ -29,14 +31,15 @@ class EmbeddingSnapshotPlot:
     align: bool = True
     cex: int | None = 1
     alpha_scale: float | None = 0.5
+    legend: bool = False
 
     def plot(
         self,
         embedding_result: EmbedResult,
         data: np.ndarray | None = None,
-        y: np.ndarray | None = None,
+        y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,
-        ax: Axes | None = None,
+        ax: Axes | np.ndarray | None = None,
     ) -> np.ndarray | None:
         """Plot snapshots of the embedding evolution.
 
@@ -49,61 +52,48 @@ class EmbeddingSnapshotPlot:
             return None
 
         if ctx is None:
-            ctx = embedding_result["context"]
+            ctx = get_ctx_from_embed_result(embedding_result)
 
         snapshots = embedding_result["snapshots"]
-        n_snapshots = len(snapshots)
-        n_rows = (n_snapshots + self.n_cols - 1) // self.n_cols
-
-        # Calculate total figure size based on subplot size
-        total_figsize = (
-            self.figsize[0] * self.n_cols,
-            self.figsize[1] * n_rows,
+        iterations = sorted(
+            (int(key.removeprefix("it_")), coords) for key, coords in snapshots.items()
         )
+        count = len(iterations)
+        if ax is None:
+            n_rows = (count + self.n_cols - 1) // self.n_cols
+            width, height = self.figsize
+            _, axes = plt.subplots(
+                n_rows,
+                self.n_cols,
+                figsize=(width * self.n_cols, height * n_rows),
+                squeeze=False,
+                layout="constrained",
+            )
+            for unused in axes.flat[count:]:
+                unused.set_visible(False)
+        else:
+            axes = np.array(ax, dtype=object, ndmin=2)
+            if axes.size < count:
+                raise ValueError(f"Expected at least {count} axes for the snapshots")
 
-        _, axes = plt.subplots(
-            nrows=n_rows,
-            ncols=self.n_cols,
-            figsize=total_figsize,
-            squeeze=False,
-        )
-
-        # Get reference coords for alignment if needed
-        ref_coords = embedding_result["coords"] if self.align else None
-
-        # Sort snapshot keys to ensure chronological order
-        snapshot_keys = sorted(
-            snapshots.keys(),
-            key=lambda x: int(x.split("_")[1]),
-        )
-
-        for idx, key in enumerate(snapshot_keys):
-            row = idx // self.n_cols
-            col = idx % self.n_cols
-            coords = snapshots[key]
-
-            if self.align and ref_coords is not None:
-                coords = kabsch_best_align(ref_coords, coords)
-
-            ax = axes[row, col]
-            snapshot_result = {"coords": coords, "context": ctx}
-
-            result_plot(
-                snapshot_result,
-                ax=ax,
-                legend=False,
-                title=f"Iteration {key.split('_')[1]}",
+        # All iterations refer to the same points in the same order.
+        fixed = embedding_result["coords"] if self.align else None
+        _, labels = plot_inputs(iterations[0][1], data, y, ctx, None)
+        palette = get_palette(ctx)
+        for panel, (iteration, coords) in zip(
+            axes.flat[:count], iterations, strict=True
+        ):
+            plot_embedding(
+                coords,
+                ax=panel,
+                fixed=fixed,
+                labels=labels,
+                palette=palette,
+                legend=self.legend and panel is axes.flat[count - 1],
+                title=f"Iteration {iteration}",
                 cex=self.cex,
                 alpha_scale=self.alpha_scale,
             )
-
-        # Hide empty subplots
-        for idx in range(n_snapshots, n_rows * self.n_cols):
-            row = idx // self.n_cols
-            col = idx % self.n_cols
-            axes[row, col].set_visible(False)
-
-        plt.tight_layout()
         return axes
 
     def requires(self) -> dict:
@@ -122,6 +112,9 @@ def plot_embedding_snapshots(
     align: bool = True,
     cex: int | None = None,
     alpha_scale: float | None = None,
+    labels: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
+    axes: Axes | np.ndarray | None = None,
+    legend: bool = False,
 ) -> np.ndarray | None:
     """Plot snapshots showing the evolution of an embedding.
 
@@ -132,6 +125,9 @@ def plot_embedding_snapshots(
         align: Whether to align snapshots to the final embedding.
         cex: Size of the points in the scatterplots.
         alpha_scale: Alpha value for the points.
+        labels: Labels in the same row order as the embedding.
+        axes: Existing panels to fill in row-major order. Extra axes are untouched.
+        legend: Draw one legend beside the last snapshot.
 
     Returns:
         The matplotlib axes array if successful, None if no snapshots found.
@@ -142,7 +138,6 @@ def plot_embedding_snapshots(
         align=align,
         cex=cex,
         alpha_scale=alpha_scale,
+        legend=legend,
     )
-    return plotter.plot(
-        embedding_result=embedding_result,
-    )
+    return plotter.plot(embedding_result, y=labels, ax=axes)

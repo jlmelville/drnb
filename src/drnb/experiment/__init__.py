@@ -537,8 +537,15 @@ class Experiment:
         figsize: tuple[float, float] | None = None,
         align: bool = True,
         grid_color: str = "#dddddd",
+        *,
+        show: bool = True,
         **kwargs,
     ):
+        """Display the experiment grid, or return (figure, axes) with show=False.
+
+        Rows are datasets, columns are methods. Axes are always two-dimensional,
+        even for a single panel. Set legend=True for per-panel legends.
+        """
         return plot_report(
             self,
             datasets=datasets,
@@ -546,6 +553,7 @@ class Experiment:
             figsize=figsize,
             align=align,
             grid_color=grid_color,
+            show=show,
             **kwargs,
         )
 

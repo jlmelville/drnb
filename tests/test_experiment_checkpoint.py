@@ -218,7 +218,6 @@ def test_plot_aligns_to_first_available_result(monkeypatch, tmp_path):
     from matplotlib.collections import PathCollection
 
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
-    monkeypatch.setattr(plt, "show", lambda: None)
     coords = np.array([[0.0, 0.0], [3.0, 0.0], [0.0, 1.0]])
     (tmp_path / "data").mkdir()
     np.save(tmp_path / "data/toy-data.npy", coords)
@@ -228,10 +227,11 @@ def test_plot_aligns_to_first_available_result(monkeypatch, tmp_path):
         name: {"toy": {"coords": points, "context": EmbedContext("toy", name)}}
         for name, points in [("first", coords), ("second", coords[:, ::-1] + 10)]
     }
-    exp.plot(datasets=["toy"], methods=["missing", "first", "second"])
-    fig = plt.gcf()
+    fig, axes = exp.plot(
+        datasets=["toy"], methods=["missing", "first", "second"], show=False
+    )
     try:
-        missing, first, second = fig.axes
+        missing, first, second = axes[0]
         assert missing.texts[0].get_text() == "No result"
         for ax in (first, second):
             points = ax.collections[0]
