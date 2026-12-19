@@ -5,7 +5,7 @@ import pytest
 
 from drnb.embed import embedder
 from drnb.embed.pipeline import create_pipeline
-from drnb.embed.skmmds import lcmmds
+from drnb.embed.skmmds import lcmmds, sikmmds, skmmds
 from drnb.sampling import create_sample_plan
 
 
@@ -55,6 +55,62 @@ def test_sikmmds_sampling_on_column_major_data(tmp_path):
     expected = pipeline.run("rows")["coords"]
     actual = pipeline.run("columns")["coords"]
     np.testing.assert_allclose(actual, expected, atol=1e-5)
+
+
+@pytest.mark.parametrize("method", [skmmds, sikmmds, lcmmds])
+@pytest.mark.parametrize("samples", [0, 1])
+def test_mds_fixed_negatives_reach_every_row(method, samples):
+    # Two positive edges per point. One sample per edge covers the entire
+    # fixed graph. Only the first pair is closer than its target distance.
+    x = np.array([[0, 0], [2, 0], [8, 0]], dtype=np.float32)
+    init = np.array([[0, 0], [1, 0], [9, 0]], dtype=np.float32)
+    coords = method(
+        x,
+        np.array([[1, 2], [0, 2], [1, 0]]),
+        np.array([[2, 8], [2, 6], [6, 8]]),
+        init=init,
+        init_scale=None,
+        opt="steepd",
+        learning_rate=0.25,
+        n_epochs=1,
+        n_samples=samples,
+        n_random_neighbors=2,
+    )
+    # Signed displacements of the left endpoints of pairs 01, 02 and 12.
+    a, b, c = -1, 1, 2
+    if method is lcmmds:
+        a, b, c = np.tanh([a, b, c])
+    positive = np.array([a + b, c - a, -b - c])
+    fixed = np.array([-1, 1, 0]) if method is sikmmds else positive
+    expected = init[:, 0] + 0.25 * (positive + samples * fixed)
+    np.testing.assert_allclose(coords[:, 0], expected - expected.mean(), atol=1e-6)
+
+
+def test_sikmmds_fixed_and_dynamic_share_the_row_budget():
+    x = np.array([[0, 0], [2, 0], [8, 0], [10, 0]], dtype=np.float32)
+    init = x / 2
+    # The fixed graph for seed 42 is a star centered on row 1. Even a
+    # large multiplier leaves at most three attempts per row in total.
+    coords = sikmmds(
+        x,
+        np.array([[1], [0], [3], [2]]),
+        np.full((4, 1), 2.0),
+        init=init,
+        init_scale=None,
+        opt="steepd",
+        learning_rate=0.25,
+        n_epochs=1,
+        n_samples=5,
+        n_random_neighbors=1,
+        random_state=42,
+    )
+    # Remaining draws are [0, 0], [], [3, 3], [3, 0]. Repetitions and
+    # self draws count against the budget even when no force is applied.
+    positive = np.array([-1, 1, -1, 1])
+    fixed = np.array([-1, -6, 3, 4])
+    dynamic = np.array([0, 0, -2, 5])
+    expected = init[:, 0] + 0.25 * (positive + fixed + dynamic)
+    np.testing.assert_allclose(coords[:, 0], expected - expected.mean(), atol=1e-6)
 
 
 @pytest.mark.parametrize("strategy", ["inc", "dec"])

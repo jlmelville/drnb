@@ -1,3 +1,13 @@
+"""Stochastic MDS with a nearest-neighbor graph.
+
+In SKMMDS, SIKMMDS and LCMMDS, the scheduled `n_samples` is the number of
+negative attempts per positive edge, capped at N - 1 attempts per point.
+By default all attempts draw fresh targets. With `n_random_neighbors`, each
+point first uses a fixed list of random pairs, then draws any remainder.
+Symmetrization can change the list length. If only part of a list fits,
+the same shuffled order is used throughout the fit.
+"""
+
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
@@ -188,11 +198,77 @@ def random_neighbors_init(
     if n_random_neighbors == 0:
         log.info("Using dynamically allocated random neighbors only")
         nobs = X.shape[0]
-        return csr_matrix((nobs, nobs))
+        return csr_matrix((nobs, nobs), dtype=np.float32)
     log.info("Using %d pre-allocated random non-neighbors graph", n_random_neighbors)
     return symmetrized_random_neighbors(
         X, n_random_neighbors, nnbr_dist_strategy, symmetrize=symmetrize
     )
+
+
+def _fixed_negative_rows(
+    graph: csr_matrix,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Give fixed pairs a stable order independent of the dynamic draw stream."""
+    ptr = graph.indptr
+    if not graph.nnz:
+        return ptr, graph.indices, graph.data
+
+    # Sparse rows are sorted by column. Shuffle once so a small budget
+    # doesn't systematically favor low point IDs. Keep distances paired.
+    rng = np.random.default_rng(0)
+    order = np.arange(graph.nnz)
+    for start, stop in zip(ptr[:-1], ptr[1:], strict=True):
+        rng.shuffle(order[start:stop])
+    return ptr, graph.indices[order], graph.data[order]
+
+
+@numba.njit(inline="always")
+def _log_cosh_gradient(dij: float, rij: float, t: float, eps: float) -> float:
+    """Use the bounded derivative directly to avoid overflow at large distances."""
+    return t * np.tanh(t * (dij - rij)) / (dij + eps)
+
+
+@numba.njit(fastmath=True, parallel=True)
+def _sample_negatives(
+    X: np.ndarray,
+    Y: np.ndarray,
+    ptr: np.ndarray,
+    fixed: tuple[np.ndarray, np.ndarray, np.ndarray],
+    n_samples: int,
+    rng_state: np.ndarray,
+    eps: float,
+    grads: np.ndarray,
+    isometric: bool = False,
+    t: float | None = None,
+):
+    """Repeated targets and self draws still consume a dynamic attempt."""
+    nobs, ndim = Y.shape
+    fixed_ptr, indices, distances = fixed
+    for i in prange(nobs):
+        degree = ptr[i + 1] - ptr[i]
+        budget = min(degree * n_samples, nobs - 1)
+        start, stop = fixed_ptr[i], fixed_ptr[i + 1]
+        Yi = Y[i]
+        for offset in range(budget):
+            if offset < stop - start:
+                j = indices[start + offset]
+                rij = distances[start + offset]
+            else:
+                j = tau_rand_int(rng_state[i]) % nobs
+                if i == j:
+                    continue
+                rij = euclidean(X[i], X[j])
+
+            Yj = Y[j]
+            dij = euclidean(Yi, Yj)
+            if isometric and dij >= rij:
+                continue
+            if t is None:
+                grad_coeff = (dij - rij) / (dij + eps)
+            else:
+                grad_coeff = _log_cosh_gradient(dij, rij, t, eps)
+            for d in range(ndim):
+                grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
 
 
 def lcmmds(
@@ -280,30 +356,17 @@ def _lcmmds(
 ) -> np.ndarray:
     nobs, ndim = Y.shape
     graph_j, graph_dist, ptr = nbr_graph.indices, nbr_graph.data, nbr_graph.indptr
-    rgraph_j, rgraph_dist, rptr = rnbr_graph.indices, rnbr_graph.data, rnbr_graph.indptr
-
-    n_rand_nbrs = np.diff(rptr)
+    fixed = _fixed_negative_rows(rnbr_graph)
 
     for n in range(n_epochs):
         grads = np.zeros((nobs, ndim), dtype=np.float32)
         _glcmmds_nbrs(Y, graph_j, graph_dist, ptr, eps, tnbr, grads)
-        _glcmmds_non_nbrs_fixed(
-            Y, samples[n], rgraph_j, rgraph_dist, rptr, eps, tnnbr, grads
-        )
-        _glcmmds_non_nbrs(
-            X, Y, n_rand_nbrs, samples[n], ptr, rng_state, eps, tnnbr, grads
-        )
+        _sample_negatives(X, Y, ptr, fixed, samples[n], rng_state, eps, grads, t=tnnbr)
 
         Y = opt.opt(Y, grads, n, n_epochs)
         center(Y)
 
     return Y
-
-
-@numba.njit(inline="always")
-def _log_cosh_gradient(dij: float, rij: float, t: float, eps: float) -> float:
-    """Use the bounded derivative directly to avoid overflow at large distances."""
-    return t * np.tanh(t * (dij - rij)) / (dij + eps)
 
 
 @numba.jit(nopython=True, fastmath=True, parallel=True)
@@ -327,72 +390,6 @@ def _glcmmds_nbrs(
             dij = euclidean(Yi, Yj)
             grad_coeff = _log_cosh_gradient(dij, rij, t, eps)
 
-            for d in range(ndim):
-                grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
-
-
-@numba.jit(nopython=True, fastmath=True, parallel=True)
-def _glcmmds_non_nbrs(
-    X: np.ndarray,
-    Y: np.ndarray,
-    n_rand_nbrs: np.ndarray,
-    n_samples: int,
-    ptr: np.ndarray,
-    rng_state: np.ndarray,
-    eps: float,
-    t: float,
-    grads: np.ndarray,
-):
-    nobs, ndim = Y.shape
-    nobs_minus_1 = nobs - 1
-    for i in prange(nobs):
-        n_nbr_edges = ptr[i + 1] - ptr[i]
-        n_nnbr_edges_to_sample = (n_nbr_edges * n_samples) - n_rand_nbrs[i]
-        if n_nnbr_edges_to_sample <= 0:
-            continue
-        n_nnbr_edges_to_sample = min(n_nnbr_edges_to_sample, nobs_minus_1)
-        Xi = X[i]
-        Yi = Y[i]
-        # number of edges in i is ptr[i + 1] - ptr[i]
-        for _ in range(n_nnbr_edges_to_sample):
-            j = tau_rand_int(rng_state[i]) % nobs
-            if i == j:
-                continue
-            Yj = Y[j]
-
-            rij = euclidean(Xi, X[j])
-            dij = euclidean(Yi, Yj)
-            grad_coeff = _log_cosh_gradient(dij, rij, t, eps)
-
-            for d in range(ndim):
-                grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
-
-
-@numba.jit(nopython=True, fastmath=True, parallel=True)
-def _glcmmds_non_nbrs_fixed(
-    Y: np.ndarray,
-    n_samples: int,
-    graph_j: np.ndarray,
-    graph_dist: np.ndarray,
-    ptr: np.ndarray,
-    eps: float,
-    t: float,
-    grads: np.ndarray,
-):
-    nobs, ndim = Y.shape
-    for i in prange(nobs):
-        Yi = Y[i]
-        for edge in range(ptr[i], ptr[i + 1]):
-            if edge > n_samples:
-                break
-
-            j = graph_j[edge]
-            rij = graph_dist[edge]
-            Yj = Y[j]
-
-            dij = euclidean(Yi, Yj)
-
-            grad_coeff = _log_cosh_gradient(dij, rij, t, eps)
             for d in range(ndim):
                 grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
 
@@ -494,15 +491,12 @@ def _skmmds(
 ) -> np.ndarray:
     nobs, ndim = Y.shape
     graph_j, graph_dist, ptr = nbr_graph.indices, nbr_graph.data, nbr_graph.indptr
-    rgraph_j, rgraph_dist, rptr = rnbr_graph.indices, rnbr_graph.data, rnbr_graph.indptr
-
-    n_rand_nbrs = np.diff(rptr)
+    fixed = _fixed_negative_rows(rnbr_graph)
 
     for n in range(n_epochs):
         grads = np.zeros((nobs, ndim), dtype=np.float32)
         _skmmds_nbrs(Y, graph_j, graph_dist, ptr, eps, grads)
-        _skmmds_non_nbrs_fixed(Y, samples[n], rgraph_j, rgraph_dist, rptr, eps, grads)
-        _skmmds_non_nbrs(X, Y, n_rand_nbrs, samples[n], ptr, rng_state, eps, grads)
+        _sample_negatives(X, Y, ptr, fixed, samples[n], rng_state, eps, grads)
 
         Y = opt.opt(Y, grads, n, n_epochs)
         center(Y)
@@ -534,76 +528,11 @@ def _skmmds_nbrs(
                 grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
-def _skmmds_non_nbrs(
-    X: np.ndarray,
-    Y: np.ndarray,
-    n_rand_nbrs: np.ndarray,
-    n_samples: int,
-    ptr: np.ndarray,
-    rng_state: np.ndarray,
-    eps: float,
-    grads: np.ndarray,
-):
-    nobs, ndim = Y.shape
-    nobs_minus_1 = nobs - 1
-    for i in prange(nobs):
-        n_nbr_edges = ptr[i + 1] - ptr[i]
-        n_nnbr_edges_to_sample = (n_nbr_edges * n_samples) - n_rand_nbrs[i]
-        if n_nnbr_edges_to_sample <= 0:
-            continue
-        n_nnbr_edges_to_sample = min(n_nnbr_edges_to_sample, nobs_minus_1)
-        Xi = X[i]
-        Yi = Y[i]
-        # number of edges in i is ptr[i + 1] - ptr[i]
-        for _ in range(n_nnbr_edges_to_sample):
-            j = tau_rand_int(rng_state[i]) % nobs
-            if i == j:
-                continue
-            Yj = Y[j]
-
-            rij = euclidean(Xi, X[j])
-            dij = euclidean(Yi, Yj)
-
-            grad_coeff = (dij - rij) / (dij + eps)
-            for d in range(ndim):
-                grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
-
-
-@numba.jit(nopython=True, fastmath=True, parallel=True)
-def _skmmds_non_nbrs_fixed(
-    Y: np.ndarray,
-    n_samples: int,
-    graph_j: np.ndarray,
-    graph_dist: np.ndarray,
-    ptr: np.ndarray,
-    eps: float,
-    grads: np.ndarray,
-):
-    nobs, ndim = Y.shape
-    for i in prange(nobs):
-        Yi = Y[i]
-        for edge in range(ptr[i], ptr[i + 1]):
-            if edge > n_samples:
-                break
-
-            j = graph_j[edge]
-            rij = graph_dist[edge]
-            Yj = Y[j]
-
-            dij = euclidean(Yi, Yj)
-
-            grad_coeff = (dij - rij) / (dij + eps)
-            for d in range(ndim):
-                grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
-
-
 @dataclass
 class Skmmds(InitMixin, KNNMixin, drnb.embed.base.Embedder):
-    """Stochastic k-Metric Multidimensional Scaling
-    Attractive forces are on the symmetrized k-nearest neighbor edges
-    Repulsive forces are on per-epoch random negative sampling plus some fixed random
-    negatives determined before the optimization begins.
+    """Stochastic k-Metric Multidimensional Scaling.
+
+    Fit the distances of both nearest neighbors and sampled pairs.
     """
 
     def embed_impl(
@@ -703,14 +632,14 @@ def _sikmmds(
 ) -> np.ndarray:
     nobs, ndim = Y.shape
     graph_j, graph_dist, ptr = nbr_graph.indices, nbr_graph.data, nbr_graph.indptr
-    rgraph_j, rgraph_dist, rptr = rnbr_graph.indices, rnbr_graph.data, rnbr_graph.indptr
-    n_rand_nbrs = np.diff(rptr)
+    fixed = _fixed_negative_rows(rnbr_graph)
 
     for n in range(n_epochs):
         grads = np.zeros((nobs, ndim), dtype=np.float32)
         _skmmds_nbrs(Y, graph_j, graph_dist, ptr, eps, grads)
-        _sikmmds_non_nbrs_fixed(Y, samples[n], rgraph_j, rgraph_dist, rptr, eps, grads)
-        _sikmmds_non_nbrs(X, Y, n_rand_nbrs, samples[n], ptr, rng_state, eps, grads)
+        _sample_negatives(
+            X, Y, ptr, fixed, samples[n], rng_state, eps, grads, isometric=True
+        )
 
         Y = opt.opt(Y, grads, n, n_epochs)
         center(Y)
@@ -718,86 +647,12 @@ def _sikmmds(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
-def _sikmmds_non_nbrs(
-    X: np.ndarray,
-    Y: np.ndarray,
-    n_rand_nbrs: np.ndarray,
-    n_samples: int,
-    ptr: np.ndarray,
-    rng_state: np.ndarray,
-    eps: float,
-    grads: np.ndarray,
-):
-    nobs, ndim = Y.shape
-    nobs_minus_1 = nobs - 1
-    for i in prange(nobs):
-        n_nbr_edges = ptr[i + 1] - ptr[i]
-        n_nnbr_edges_to_sample = (n_nbr_edges * n_samples) - n_rand_nbrs[i]
-        if n_nnbr_edges_to_sample <= 0:
-            continue
-        n_nnbr_edges_to_sample = min(n_nnbr_edges_to_sample, nobs_minus_1)
-        Xi = X[i]
-        Yi = Y[i]
-        # number of edges in i is ptr[i + 1] - ptr[i]
-        for _ in range(n_nnbr_edges_to_sample):
-            j = tau_rand_int(rng_state[i]) % nobs
-            if i == j:
-                continue
-            Yj = Y[j]
-
-            rij = euclidean(Xi, X[j])
-            dij = euclidean(Yi, Yj)
-
-            # assuming rij are meaningful for lower dimensions (they aren't but...)
-            # then rij is the lower-bound on what dij should be: if dij is smaller,
-            # update it to match rij, if dij is larger then we don't update
-            if dij >= rij:
-                continue
-
-            grad_coeff = (dij - rij) / (dij + eps)
-            for d in range(ndim):
-                grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
-
-
-@numba.jit(nopython=True, fastmath=True, parallel=True)
-def _sikmmds_non_nbrs_fixed(
-    Y: np.ndarray,
-    n_samples: int,
-    graph_j: np.ndarray,
-    graph_dist: np.ndarray,
-    ptr: np.ndarray,
-    eps: float,
-    grads: np.ndarray,
-):
-    nobs, ndim = Y.shape
-    for i in prange(nobs):
-        Yi = Y[i]
-        for edge in range(ptr[i], ptr[i + 1]):
-            if edge > n_samples:
-                break
-
-            j = graph_j[edge]
-            rij = graph_dist[edge]
-            Yj = Y[j]
-
-            dij = euclidean(Yi, Yj)
-            if dij >= rij:
-                continue
-
-            grad_coeff = (dij - rij) / (dij + eps)
-            for d in range(ndim):
-                grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
-
-
 @dataclass
 class Sikmmds(InitMixin, KNNMixin, drnb.embed.base.Embedder):
-    """Stochastic Isometric k-Metric Multidimensional Scaling
-    Attractive forces are on the symmetrized k-nearest neighbor edges
-    Repulsive forces are on per-epoch random negative sampling plus some fixed random
-    negatives determined before the optimization begins.
-    If the embedded distance is larger than the ambient distance, the repulsive
-    force is not updated.
+    """Stochastic Isometric k-Metric Multidimensional Scaling.
+
+    Fit nearest-neighbor distances. For sampled pairs, the ambient distance
+    is a lower bound, so only pairs that are too close repel each other.
     """
 
     def embed_impl(
