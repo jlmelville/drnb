@@ -18,7 +18,7 @@ from umap.layouts import (
     rdist,
     tau_rand_int,
 )
-from umap.spectral import spectral_layout
+from umap.spectral import spectral_layout, tswspectral_layout
 from umap.umap_ import INT32_MAX, INT32_MIN, make_epochs_per_sample
 
 import drnb.embed.umap
@@ -32,12 +32,12 @@ def initialize_coords(
     data: np.ndarray | scipy.sparse.coo_matrix | scipy.sparse.csr_matrix,
     graph: scipy.sparse.coo_matrix,
     n_components: int,
-    init: Literal["random", "pca", "spectral"] | np.ndarray,
+    init: Literal["random", "pca", "spectral", "tswspectral"] | np.ndarray,
     random_state: RandomState,
     metric: str,
     metric_kwds: dict | None,
 ) -> np.ndarray:
-    """Initialize the embedding: random, PCA, spectral or use a given array."""
+    """Scale a random, PCA, spectral, warm spectral or caller-supplied start."""
     if isinstance(init, str) and init == "random":
         embedding = random_state.uniform(
             low=-10.0, high=10.0, size=(graph.shape[0], n_components)
@@ -51,8 +51,9 @@ def initialize_coords(
         embedding = noisy_scale_coords(
             embedding, random_state, max_coord=10, noise=0.0001
         )
-    elif isinstance(init, str) and init == "spectral":
-        embedding = spectral_layout(
+    elif isinstance(init, str) and init in ("spectral", "tswspectral"):
+        layout = spectral_layout if init == "spectral" else tswspectral_layout
+        embedding = layout(
             data,
             graph,
             n_components,
@@ -65,24 +66,28 @@ def initialize_coords(
             embedding, random_state, max_coord=10, noise=0.0001
         )
     else:
-        init_data = np.array(init)
-        if len(init_data.shape) == 2:
-            # 2D only: calculate nearest neighbors to find a good jitter scale
-            if np.unique(init_data, axis=0).shape[0] < init_data.shape[0]:
-                tree = KDTree(init_data)
-                dist, _ = tree.query(init_data, k=2)
-                nndist = np.mean(dist[:, 1])
-                embedding = init_data + random_state.normal(
-                    scale=0.001 * nndist, size=init_data.shape
-                ).astype(np.float32)
-            else:
-                embedding = init_data
-    embedding = (
-        10.0
-        * (embedding - np.min(embedding, 0))
-        / (np.max(embedding, 0) - np.min(embedding, 0))
-    ).astype(np.float32, order="C")
-    return embedding
+        if isinstance(init, str):
+            raise ValueError(f"Unsupported custom UMAP initialization {init!r}")
+        embedding = np.asarray(init)
+        expected = (graph.shape[0], n_components)
+        if embedding.shape != expected:
+            raise ValueError(
+                f"Expected initial coordinates of shape {expected}, got {embedding.shape}"
+            )
+        if np.unique(embedding, axis=0).shape[0] < embedding.shape[0]:
+            # Jitter duplicate starts using the typical nearest-neighbor distance.
+            dist, _ = KDTree(embedding).query(embedding, k=2)
+            embedding = embedding + random_state.normal(
+                scale=0.001 * np.mean(dist[:, 1]), size=embedding.shape
+            ).astype(np.float32)
+
+    lower = np.min(embedding, axis=0)
+    span = np.max(embedding, axis=0) - lower
+    if not np.all(np.isfinite(span) & (span > 0)):
+        raise ValueError(
+            "Initial coordinates need a finite, nonzero range in each dimension"
+        )
+    return (10.0 * (embedding - lower) / span).astype(np.float32, order="C")
 
 
 def noisy_scale_coords(

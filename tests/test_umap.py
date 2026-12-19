@@ -1,8 +1,8 @@
-"""Check the input geometry delivered to UMAP, before stochastic layout."""
+"""Check the input geometry and initial coordinates delivered to UMAP."""
 
 import numpy as np
 import pytest
-from scipy.sparse import csr_matrix
+from scipy.sparse import coo_matrix, csr_matrix
 from scipy.spatial.distance import cdist
 
 from drnb.embed.context import EmbedContext, read_neighbors_with_ctx
@@ -46,3 +46,35 @@ def test_umap_uses_requested_neighbor_options_for_every_dataset(tmp_path):
         graph = read_neighbors_with_ctx("euclidean", 5, ctx, method="sklearn")
         assert graph is not None
         np.testing.assert_array_equal(graph.idx, cdist(x, x).argsort(axis=1)[:, :5])
+
+
+def test_custom_umap_accepts_the_warm_spectral_initializer():
+    from drnb.embed.umap.custom import Umap as CustomUmap
+
+    x = np.random.default_rng(75).normal(size=(36, 5))
+    coords = CustomUmap(
+        params=dict(
+            init="tswspectral", n_neighbors=8, n_epochs=10, random_state=42, n_jobs=1
+        )
+    ).embed(x)
+    assert isinstance(coords, np.ndarray)
+    assert coords.shape == (len(x), 2)
+    assert np.isfinite(coords).all()
+
+
+@pytest.mark.parametrize(
+    ("initial", "reason"),
+    [
+        (np.arange(6).reshape(3, 2), "shape"),
+        (np.column_stack([np.arange(4), np.ones(4)]), "range"),
+    ],
+)
+def test_custom_umap_rejects_invalid_starts_before_optimization(initial, reason):
+    from drnb.embed.umap.custom import initialize_coords
+
+    # Check the boundary before a compiled layout can index a short array.
+    x = np.eye(4)
+    with pytest.raises(ValueError, match=reason):
+        initialize_coords(
+            x, coo_matrix(x), 2, initial, np.random.RandomState(42), "euclidean", {}
+        )

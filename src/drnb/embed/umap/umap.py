@@ -151,6 +151,14 @@ class Umap(drnb.embed.base.Embedder):
             if drnb_init == "spca":
                 params["init"] = spca(x)
             elif drnb_init == "global_spectral":
+                global_neighbors = init_params.get("global_neighbors", "random")
+                if metric == "precomputed" and (
+                    params.get("precomputed_knn") is None
+                    or global_neighbors is not None
+                ):
+                    raise ValueError(
+                        "global_spectral needs feature data to search for neighbors"
+                    )
                 params["init"] = umap_graph_spectral_init(
                     x,
                     knn=params.get("precomputed_knn"),
@@ -159,13 +167,18 @@ class Umap(drnb.embed.base.Embedder):
                     op=init_params.get("op", "intersection"),
                     global_weight=init_params.get("global_weight", 0.2),
                     random_state=params.get("random_state", 42),
-                    global_neighbors=init_params.get("global_neighbors", "random"),
+                    global_neighbors=global_neighbors,
                     n_global_neighbors=init_params.get("n_global_neighbors"),
                     tsvdw=init_params.get("tsvdw", False),
                     tsvdw_tol=init_params.get("tsvdw_tol", 1e-5),
                 )
             elif drnb_init == "tsvd_spectral":
                 log.info("Initializing via truncated SVD-warmed spectral")
+                if params.get("precomputed_knn") is None:
+                    raise ValueError(
+                        "tsvd_spectral requires a neighbor graph. "
+                        "Use init='tswspectral' for UMAP's built-in warm start."
+                    )
                 graph = umap_graph(params["precomputed_knn"], x)
                 params["init"] = tsvd_warm_spectral(
                     graph,
