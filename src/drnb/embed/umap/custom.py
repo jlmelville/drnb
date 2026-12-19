@@ -223,7 +223,7 @@ def optimize_layout_euclidean(
 
     epoch_fn = numba.njit(custom_epoch_func, fastmath=True, parallel=parallel)
     grad_attr_fn = numba.njit(custom_grad_coeff_attr, fastmath=True)
-    grap_rep_fn = numba.njit(custom_grad_coeff_rep, fastmath=True)
+    grad_rep_fn = numba.njit(custom_grad_coeff_rep, fastmath=True)
 
     if tqdm_kwds is None:
         tqdm_kwds = {}
@@ -237,6 +237,7 @@ def optimize_layout_euclidean(
     if "disable" not in tqdm_kwds:
         tqdm_kwds["disable"] = not verbose
 
+    report_every = max(1, n_epochs // 10)
     for n in tqdm(range(n_epochs), **tqdm_kwds):
         epoch_fn(
             head_embedding,
@@ -254,14 +255,14 @@ def optimize_layout_euclidean(
             n,
             alpha,
             grad_attr_fn,
-            grap_rep_fn,
+            grad_rep_fn,
             grad_args,
         )
 
         if anneal_lr:
             alpha = initial_alpha * (1.0 - (float(n) / float(n_epochs)))
 
-        if verbose and n % int(n_epochs / 10) == 0:
+        if verbose and n % report_every == 0:
             print("\tcompleted ", n, " / ", n_epochs, "epochs")
 
         if epochs_list is not None and n in epochs_list:
@@ -382,6 +383,18 @@ class CustomGradientUMAP(umap.UMAP, abc.ABC):
     def get_gradient_args(self) -> Any:
         """Return a custom class (usually a NamedTuple) that contains the parameters
         needed for the custom gradient functions."""
+
+    def _validate_parameters(self):
+        super()._validate_parameters()
+        if self.transform_mode == "graph":
+            return
+        if self.densmap or self.output_dens:
+            raise ValueError("Custom UMAP does not support densMAP or density output")
+        if self.output_metric not in ("euclidean", "l2"):
+            raise ValueError("Custom UMAP requires Euclidean output")
+        # UMAP 0.6 resolves the optimizer and its defaults during validation.
+        if not getattr(self, "_compatibility_layout", True):
+            raise ValueError("Custom UMAP implements only the classic SGD layout")
 
     def _fit_embed_data(self, X, n_epochs, init, random_state, **_):
         grad_args = self.get_gradient_args()
