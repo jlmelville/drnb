@@ -1,11 +1,28 @@
 import datetime
+from collections.abc import Sequence
 
-# pylint: disable=unused-import
-# import json_fix
 import numpy as np
 import pandas as pd
 
 from drnb.types import ActionConfig
+
+
+def as_action_list(
+    actions: ActionConfig | Sequence[ActionConfig] | None,
+) -> list[ActionConfig]:
+    """Keep a single (name, options) pair together, even inside a plotting recipe."""
+    if actions is None:
+        return []
+    if isinstance(actions, str) or not isinstance(actions, Sequence):
+        return [actions]
+    if (
+        isinstance(actions, tuple)
+        and len(actions) == 2
+        and isinstance(actions[0], str)
+        and isinstance(actions[1], dict)
+    ):
+        return [actions]
+    return list(actions)
 
 
 def get_method_and_args(

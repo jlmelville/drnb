@@ -1,13 +1,13 @@
 from collections.abc import Sequence
 
 from drnb.types import ActionConfig
-from drnb.util import get_method_and_args
+from drnb.util import as_action_list, get_method_and_args
 
 from .base import EmbeddingEval
 
 
 def create_evaluators(
-    eval_metrics: str | Sequence[ActionConfig] | None = None,
+    eval_metrics: ActionConfig | Sequence[ActionConfig] | None = None,
 ) -> list[EmbeddingEval]:
     """Create a list of embedding evaluators based on the given list of evaluation
     metrics. If eval_metrics is None, return an empty list.
@@ -24,14 +24,8 @@ def create_evaluators(
     - "exact-stress": Exact stress evaluation
     """
 
-    if eval_metrics is None:
-        return []
-
-    if isinstance(eval_metrics, str):
-        eval_metrics = [eval_metrics]
-
     evaluators = []
-    for embed_eval in eval_metrics:
+    for embed_eval in as_action_list(eval_metrics):
         embed_eval_name, eval_kwds = get_method_and_args(embed_eval, {})
 
         embed_eval_name = embed_eval_name.lower()

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from drnb.plot.protocol import PlotterProtocol
-from drnb.util import get_method_and_args
+from drnb.util import as_action_list, get_method_and_args
 
 
 def create_plotters(
@@ -48,21 +48,16 @@ def create_plotters(
     plotters: list[PlotterProtocol] = []
     plotter_cls = plotter_cls_factory()
 
-    color_by = plot_kwargs.pop("color_by", [])
-    if not isinstance(color_by, (list, tuple)):
-        color_by = [color_by]
-
+    color_by = as_action_list(plot_kwargs.pop("color_by", None))
+    extras = as_action_list(plot_kwargs.pop("extras", None))
+    plotters.append(plotter_cls.new(**plot_kwargs))
     if color_by:
         from drnb.plot.colorby import create_color_by
 
-        color_by = [create_color_by(cby) for cby in color_by]
-
-    extras = plot_kwargs.pop("extras", [])
-    plotters.append(plotter_cls.new(**plot_kwargs))
-    for cby in color_by:
-        pkwargs1 = dict(plot_kwargs)
-        pkwargs1["color_by"] = cby
-        plotters.append(plotter_cls.new(**pkwargs1))
+        for spec in color_by:
+            plotters.append(
+                plotter_cls.new(color_by=create_color_by(spec), **plot_kwargs)
+            )
 
     for extra in extras:
         extra, extra_kwds = get_method_and_args(extra, {})

@@ -23,7 +23,7 @@ from drnb.eval.factory import create_evaluators
 from drnb.io.embed import create_embed_exporter
 from drnb.log import log, log_verbosity
 from drnb.types import ActionConfig, EmbedConfig
-from drnb.util import dts_to_str
+from drnb.util import as_action_list, dts_to_str
 
 if TYPE_CHECKING:
     from drnb.plot.protocol import PlotterProtocol
@@ -348,7 +348,7 @@ def create_pipeline(
     method: EmbedConfig | ActionConfig | list | Callable,
     data_config: dict | None = None,
     plot: bool | dict | str = True,
-    eval_metrics: str | Sequence[ActionConfig] | None = None,
+    eval_metrics: ActionConfig | Sequence[ActionConfig] | None = None,
     export: str | list[str] | bool | None = None,
     verbose: bool = False,
     embed_method_variant: str = "",
@@ -359,7 +359,8 @@ def create_pipeline(
         method: Embedding method or a list of embedding methods.
         data_config: Configuration for reading the dataset.
         plot: Whether to plot the embedding or a dictionary of plot options.
-        eval_metrics: Evaluation metrics to use.
+        eval_metrics: A metric name, a (name, options) pair or a sequence.
+            Plot color_by and extras accept the same forms.
         export: File types to export the embedding to.
         verbose: Whether to log verbosely.
         embed_method_variant: A way to refer to a specific parameterization of an
@@ -461,7 +462,7 @@ def standard_pipeline(
     *,
     params: dict | None = None,
     verbose: bool = False,
-    extra_eval: str | Sequence[ActionConfig] | None = None,
+    extra_eval: ActionConfig | Sequence[ActionConfig] | None = None,
     extra_plot: bool | dict | str | None = None,
 ) -> EmbedderPipeline:
     """Create a standard embedding pipeline, with default evaluation metrics and
@@ -469,11 +470,7 @@ def standard_pipeline(
     method = check_embed_method(method, params)
 
     plot = True if extra_plot is None else extra_plot
-    metrics = standard_metrics()
-    if isinstance(extra_eval, str):
-        metrics.append(extra_eval)
-    elif extra_eval is not None:
-        metrics.extend(extra_eval)
+    metrics = standard_metrics() + as_action_list(extra_eval)
     return create_pipeline(
         method=method,
         eval_metrics=metrics,
@@ -488,7 +485,7 @@ def standard_eval(
     *,
     params: dict | None = None,
     verbose: bool = False,
-    extra_eval: str | Sequence[ActionConfig] | None = None,
+    extra_eval: ActionConfig | Sequence[ActionConfig] | None = None,
     extra_plot: bool | dict | str | None = None,
 ) -> list[EvalResult]:
     """Run a one-off standard pipeline and return the evaluation results."""

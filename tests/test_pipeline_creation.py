@@ -59,7 +59,7 @@ def test_mixed_chain_keeps_wrapper_and_plugin_options_separate(tmp_path, monkeyp
     assert tsne.params == {"perplexity": 7}
 
 
-@pytest.mark.parametrize("extra", ["gs", ["gs"]])
+@pytest.mark.parametrize("extra", ["gs", ["gs"], ("gs", {})])
 def test_extra_evaluator_appends_to_standard_metrics(extra):
     pipeline = standard_pipeline("pca", extra_eval=extra, extra_plot=False)
     assert pipeline.evaluators[-1] == GlobalScore()
@@ -137,7 +137,7 @@ def test_replot_uses_selected_features_even_with_same_size_default_caches(tmp_pa
     run = create_pipeline(
         "pca",
         data_config={"drnb_home": tmp_path, "data_suffix": "other"},
-        eval_metrics=[spec],
+        eval_metrics=spec,
         plot=False,
     ).run("toy")
     assert run["evaluations"][0].value == 1

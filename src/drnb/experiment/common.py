@@ -12,6 +12,7 @@ import numpy as np
 
 from drnb.eval.factory import create_evaluators
 from drnb.io.dataset import DATA_SUFFIX, TARGET_SUFFIX
+from drnb.util import as_action_list
 
 EXPERIMENT_FORMAT_VERSION = 2
 RESULT_FORMAT_VERSION = 1
@@ -217,17 +218,7 @@ def merge_evaluations(eval1: list[Any], eval2: list[Any]) -> list[Any]:
 
 def normalize_evaluations(evaluations: Any | list[Any]) -> list[Any]:
     """Normalize evaluation input to a list without breaking tuple-based eval specs."""
-    if evaluations is None:
-        return []
-    if (
-        isinstance(evaluations, tuple)
-        and len(evaluations) == 2
-        and isinstance(evaluations[0], str)
-    ):
-        return [evaluations]
-    if isinstance(evaluations, (list, tuple)):
-        return list(evaluations)
-    return [evaluations]
+    return as_action_list(evaluations)
 
 
 def eval_label_set(res: Mapping[str, Any] | None) -> set[str]:

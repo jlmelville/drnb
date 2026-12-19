@@ -144,13 +144,32 @@ def test_plot_options_can_be_reused():
     assert options == {"backend": "plotly", "color_by": ["lid"], "extras": ["lidhist"]}
 
 
+def test_pipeline_accepts_one_configured_diagnostic_or_an_ordered_sequence(tmp_path):
+    from drnb.embed.pipeline import create_pipeline
+
+    options = {"n_triplets_per_point": 7, "metric": "cosine", "random_state": 42}
+    score = ("rte", options)
+    pipeline = create_pipeline(
+        "pca",
+        data_config={"drnb_home": tmp_path},
+        eval_metrics=score,
+        plot={"color_by": score, "extras": ("rthist", options)},
+    )
+    _, colors, histogram = pipeline.plotters
+    assert (
+        colors.requires() == histogram.requires() == pipeline.evaluators[0].requires()
+    )
+    assert colors.requires() == {"name": "triplets", **options}
+    assert len(create_plotters({"color_by": ("rte", "lid")})) == 3
+
+
 @pytest.mark.parametrize("extra", ["nnphist", "lidhist", "rthist"])
 def test_diagnostic_histogram_uses_tuple_coords_and_supplied_axes(extra, tmp_path):
     data = np.random.default_rng(34).normal(size=(22, 4))
     ctx = EmbedContext("toy", "demo", drnb_home=tmp_path)
     if extra == "nnphist":
         get_exact_neighbors("toy", 16, data=data, drnb_home=tmp_path)
-    plotter = create_plotters({"extras": [extra]})[-1]
+    plotter = create_plotters({"extras": extra})[-1]
     ax = Figure().subplots()
     assert plotter.plot((data[:, :2], {}), data=data, ctx=ctx, ax=ax) is ax
     bars = ax.containers[0]
