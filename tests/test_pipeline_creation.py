@@ -144,6 +144,41 @@ def test_same_named_datasets_keep_their_own_graph_and_triplets(tmp_path):
         assert [score.value for score in result["evaluations"]] == [1, 1]
 
 
+def test_replacing_rows_requires_refreshing_all_graph_widths(tmp_path):
+    from drnb.io.pipeline import create_data_pipeline
+
+    def prepare(rows, widths):
+        return create_data_pipeline(
+            "npy",
+            neighbors={"method": "sklearn", "n_neighbors": widths},
+            drnb_home=tmp_path,
+        ).run("toy", rows)
+
+    data = np.random.default_rng(84).normal(size=(32, 2))
+    prepare(data, 5)
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    # The old width would win a five-neighbor lookup even with a fresh wider graph.
+    with pytest.raises(FileExistsError, match="toy.6.euclidean"):
+        prepare(data[::-1], 15)
+    # Requesting the old width does not mean a shorter dataset can supply it.
+    with pytest.raises(FileExistsError, match="toy.6.euclidean"):
+        prepare(data[:3], 5)
+    assert before == {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+    # Rewriting the same converted rows can add another width.
+    prepare(data.astype(np.float32), 15)
+    with pytest.raises(FileExistsError, match="toy.16.euclidean"):
+        prepare(data[::-1], 5)
+    prepare(data[::-1], [5, 15])
+    result = create_pipeline(
+        "pca",
+        data_config={"drnb_home": tmp_path},
+        eval_metrics=[("nnp", {"n_neighbors": k}) for k in (5, 15)],
+        plot=False,
+    ).run("toy")
+    assert [score.value for score in result["evaluations"]] == [1, 1]
+
+
 @pytest.mark.parametrize(
     ("folder", "suffix"), [("data", "other"), ("alternate", "data")]
 )

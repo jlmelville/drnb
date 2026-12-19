@@ -1,12 +1,23 @@
-from dataclasses import dataclass, field
+from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+from glob import escape
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
 
 import numpy as np
 import pandas as pd
 import sklearn.decomposition
 
-from drnb.io import FileExporter, find_data_file, stringify_paths, write_json
+from drnb.io import (
+    FileExporter,
+    find_data_file,
+    get_path,
+    read_data,
+    stringify_paths,
+    write_json,
+)
 from drnb.io.dataset import (
     DATA_SUFFIX,
     TARGET_SUFFIX,
@@ -57,6 +68,8 @@ class DatasetPipeline:
 
         When changing formats, include any existing format that read_data would
         prefer to the new files, or choose a new dataset name.
+        When replacing rows, refresh all saved graphs, triplets and labels.
+        Unchanged features can still acquire additional caches independently.
         """
         with log_verbosity(verbose):
             return self._run(
@@ -117,33 +130,32 @@ class DatasetPipeline:
                 name, TARGET_SUFFIX, self.target_exporters, dataframe=True
             )
 
-        data_output_paths = self.export_data(data, name)
+        with self._output_writer(name, data, target is not None) as writer:
+            data_output_paths = writer.export_data(data, name)
+            target_shape, target_output_paths = writer.process_target(
+                target, name, dropna_index, target_cols, target_palette
+            )
+            neighbors_output_paths = writer.calculate_neighbors(data, name)
+            triplets_output_paths = writer.calculate_triplets(data, name)
 
-        target_shape, target_output_paths = self.process_target(
-            target,
-            name,
-            dropna_index,
-            target_cols=target_cols,
-            target_palette=target_palette,
-        )
-
-        neighbors_output_paths = self.calculate_neighbors(data, name)
-
-        triplets_output_paths = self.calculate_triplets(data, name)
+        def published(paths: list[str]) -> list[str]:
+            if writer is self:
+                return paths
+            return stringify_paths(self._destination(Path(p)) for p in paths)
 
         created_on = dts_to_str()
 
         result = DatasetPipelineResult(
             self,
             data_shape=data.shape,
-            data_output_paths=data_output_paths,
+            data_output_paths=published(data_output_paths),
             target_shape=target_shape,
-            target_output_paths=target_output_paths,
+            target_output_paths=published(target_output_paths),
             started_on=started_on,
             created_on=created_on,
             updated_on=created_on,
-            neighbors_output_paths=neighbors_output_paths,
-            triplets_output_paths=triplets_output_paths,
+            neighbors_output_paths=published(neighbors_output_paths),
+            triplets_output_paths=published(triplets_output_paths),
             tags=tags,
             url=url,
             n_na_rows=n_na_rows,
@@ -162,6 +174,84 @@ class DatasetPipeline:
         )
 
         return result
+
+    def _destination(self, staged: Path) -> Path:
+        """Map a standard layout in staging back to this pipeline's folders."""
+        folder = staged.parent.name
+        sub_dir = (
+            self.data_sub_dir
+            if folder == "data"
+            else dataset_cache_dir(self.data_sub_dir, folder)
+        )
+        return get_path(self.drnb_home) / sub_dir / staged.name
+
+    @contextmanager
+    def _output_writer(
+        self, name: str, data: np.ndarray | pd.DataFrame, has_target: bool
+    ) -> Generator["DatasetPipeline"]:
+        """Check actual replacement files before publishing a different set of rows."""
+        dependencies = self._replacement_dependencies(name, data, has_target)
+        if not dependencies:
+            yield self
+            return
+
+        # The backend can change at runtime and short datasets skip impossible
+        # widths. Requests alone cannot tell us which files will be refreshed.
+        with TemporaryDirectory(dir=get_path(self.drnb_home)) as tmp:
+            yield replace(self, drnb_home=tmp, data_sub_dir="data")
+            outputs = {
+                self._destination(p): p for p in Path(tmp).glob("*/*") if p.is_file()
+            }
+            missing = dependencies.difference(outputs)
+            if missing:
+                raise FileExistsError(
+                    f"Replacing {name} would leave stale data in {min(missing)}. "
+                    "Refresh all saved caches or choose a new dataset name."
+                )
+            for dest, path in outputs.items():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                path.replace(dest)
+
+    def _replacement_dependencies(
+        self, name: str, data: np.ndarray | pd.DataFrame, has_target: bool
+    ) -> set[Path]:
+        """Identify files that could silently refer to a different set of rows."""
+        home = get_path(self.drnb_home)
+        graphs = home / dataset_cache_dir(self.data_sub_dir, "nn")
+        samples = home / dataset_cache_dir(self.data_sub_dir, "triplets")
+        prefix = escape(name)
+        dependencies = set(graphs.glob(f"{prefix}.*.idx.*"))
+        # Several metrics share name.count.seed.idx, so check distances too.
+        dependencies.update(
+            p
+            for p in samples.glob(f"{prefix}.[0-9]*.[0-9]*.*.*")
+            if p.suffix in {".csv", ".pkl", ".npy"}
+        )
+        labels = None
+        if not has_target or not self.target_exporters:
+            labels = find_data_file(name, TARGET_SUFFIX, home, self.data_sub_dir)
+        if not dependencies and labels is None and self.data_exporters:
+            return set()
+
+        path = find_data_file(name, DATA_SUFFIX, home, self.data_sub_dir)
+        if path is not None:
+            previous = (
+                np.load(path, mmap_mode="r")
+                if path.suffix == ".npy"
+                else read_data(name, DATA_SUFFIX, home, self.data_sub_dir)
+            )
+            if np.array_equal(previous, data):
+                return set()
+            if not self.data_exporters:
+                raise FileExistsError(
+                    f"Cannot write caches for different rows than {path}"
+                )
+        if labels is not None:
+            raise FileExistsError(
+                f"Replacing {name} would leave stale labels in {labels}. "
+                "Refresh the labels or choose a new dataset name."
+            )
+        return dependencies
 
     def dropna(
         self, data: np.ndarray | pd.DataFrame

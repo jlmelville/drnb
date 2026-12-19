@@ -125,6 +125,12 @@ Run [Iris](notebooks/data-pipeline/iris.ipynb) and [s1k](notebooks/data-pipeline
 from their notebook directory to prepare the datasets for the first comparison below. The
 [data pipelines](notebooks/data-pipeline) save features, plot labels, neighbors and triplets.
 
+You can add graph widths or metrics to the same input. If the features or row order change,
+use a new dataset name or refresh all saved graphs, triplets and labels together. The data
+pipeline stages replacements when caches exist, so allow space for a second copy during
+the write. Start a new experiment after changing the rows. Resuming an old one can reuse
+coordinates from the previous input.
+
 ### Embedding
 
 The first part of [Experiments](notebooks/basics/experiments.ipynb) compares PCA and random

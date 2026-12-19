@@ -116,6 +116,42 @@ def test_pipeline_can_refresh_the_preferred_format_after_another_export(tmp_path
     np.testing.assert_array_equal(data, rows[::-1])
 
 
+def test_new_features_cannot_inherit_old_labels(tmp_path):
+    rows = np.array([[2, 1], [3, 5]])
+    writer = create_data_pipeline("npy", target_export="feather", drnb_home=tmp_path)
+    writer.run("toy", rows, target=np.array(["a", "b"]))
+    with pytest.raises(FileExistsError, match="toy-target.feather"):
+        writer.run("toy", rows[::-1])
+    np.testing.assert_array_equal(read_data("toy", drnb_home=tmp_path), rows)
+
+
+def test_replacing_triplet_indices_does_not_refresh_every_metric(tmp_path):
+    data = np.random.default_rng(11).normal(size=(12, 2))
+
+    def prepare(rows, metric):
+        writer = create_data_pipeline(
+            "npy",
+            triplets={"metric": metric, "seed": 42, "file_types": ["npy"]},
+            drnb_home=tmp_path,
+        )
+        writer.data_sub_dir = "examples"
+        return writer.run("toy", rows)
+
+    prepare(data, "euclidean")
+    with pytest.raises(FileExistsError, match="toy.5.42.euclidean"):
+        prepare(data[::-1], "manhattan")
+    result = prepare(data[::-1], ["euclidean", "manhattan"])
+    folder = tmp_path / "examples" / "triplets"
+    assert set(result.triplets_output_paths) == {str(p) for p in folder.iterdir()}
+    idx = np.load(folder / "toy.5.42.idx.npy")
+    x = data[::-1].astype(np.float32)
+    np.testing.assert_allclose(
+        np.load(folder / "toy.5.42.euclidean.npy"),
+        np.linalg.norm(x[:, None, None] - x[idx], axis=-1),
+        rtol=1e-6,
+    )
+
+
 @pytest.mark.parametrize(
     ("scale", "expected"),
     [
