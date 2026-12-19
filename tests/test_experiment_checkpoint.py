@@ -540,6 +540,14 @@ def test_resume_and_replot_keep_scores_with_their_input_rows(monkeypatch, tmp_pa
     with pytest.raises(ValueError, match="toy"):
         plot_embedding(old, backend="plotly", color_by=metric)
 
+    # Adding a metric changes the run signature and would overwrite the old fit.
+    saved.add_evaluations([("rpc", {"random_state": 42})])
+    with pytest.raises(ValueError, match="toy"):
+        saved.run()
+    np.testing.assert_array_equal(
+        read_experiment("original").result("pca", "toy")["coords"], coords
+    )
+
     # The same rows work again, even after moving the entire dataset and store.
     writer.run("toy", np.asfortranarray(data))
     moved = home.rename(tmp_path / "moved")

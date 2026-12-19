@@ -190,6 +190,27 @@ def read_data_pipeline(
     return read_json(name=name, suffix="pipeline", drnb_home=drnb_home, sub_dir=sub_dir)
 
 
+def prepared_input_digest(
+    name: str,
+    drnb_home: Path | str | None,
+    sub_dir: str = "data",
+    *,
+    expected: str | None = None,
+) -> str | None:
+    """Read or check the prepared row identity without loading the features."""
+    try:
+        digest = read_data_pipeline(name, drnb_home, sub_dir).get("input_digest")
+    except FileNotFoundError:
+        digest = None
+    if expected is not None and digest != expected:
+        raise ValueError(
+            f"Cannot match the current input for {name!r} to the saved embedding. "
+            "Restore the original dataset or start a new experiment. "
+            "Saved coordinates and scores are still available."
+        )
+    return digest
+
+
 def filter_bad_data(df: pd.DataFrame) -> pd.DataFrame:
     """Filter out datasets with bad data, i.e., datasets with missing values for the
     number of items."""

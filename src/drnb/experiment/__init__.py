@@ -43,6 +43,7 @@ from drnb.experiment.report import (
 )
 from drnb.experiment.runner import result_progress, run_missing_evaluations
 from drnb.io import get_path
+from drnb.io.dataset import prepared_input_digest
 from drnb.log import log
 from drnb.util import dts_to_str
 
@@ -237,6 +238,13 @@ class Experiment:
                     )
                     method_results[dataset] = embed_result
                 else:
+                    # A changed signature refits in the experiment's home, which
+                    # can differ from the original source after a merge.
+                    ctx = existing.get("context") if existing else None
+                    if ctx is not None and ctx.input_digest is not None:
+                        prepared_input_digest(
+                            dataset, self.drnb_home, expected=ctx.input_digest
+                        )
                     log.info("Running %s on %s", method_name, dataset)
                     embed_result = pipeline.run(dataset)
                     method_results[dataset] = embed_result

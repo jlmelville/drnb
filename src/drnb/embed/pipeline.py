@@ -280,7 +280,13 @@ class EmbedderPipeline:
         )
         log.info("Getting dataset %s", ctx.dataset_name)
         x, y = self.reader.read_data(ctx.dataset_name)
-        input_digest = ctx.current_input_digest() if ctx.input_cache_name else None
+        input_digest = (
+            dataio.prepared_input_digest(
+                ctx.dataset_name, ctx.drnb_home, ctx.data_sub_dir
+            )
+            if ctx.input_cache_name is not None
+            else None
+        )
 
         log.info("Embedding")
         if isinstance(self.embedder, list):
