@@ -213,36 +213,35 @@ def test_to_df_respects_dataset_order(monkeypatch, tmp_path):
     assert list(df.index) == ["ds1", "ds2"]
 
 
-def test_plot_with_partial_results(monkeypatch, tmp_path):
-    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
-    import matplotlib
-
-    matplotlib.use("Agg", force=True)
+def test_plot_aligns_to_first_available_result(monkeypatch, tmp_path):
     from matplotlib import pyplot as plt
+    from matplotlib.collections import PathCollection
 
-    # I accept having to mock away the matplotlib show function because it's not
-    # what we are testing for here: we just want to test that an exception is not
-    # raised.
-    monkeypatch.setattr("matplotlib.pyplot.show", lambda *args, **kwargs: None)
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    monkeypatch.setattr(plt, "show", lambda: None)
+    coords = np.array([[0.0, 0.0], [3.0, 0.0], [0.0, 1.0]])
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", coords)
 
     exp = Experiment(name="exp-partial")
-    exp.datasets = ["ds1", "ds2"]
-    exp.methods = [(("dummy", {"params": {}}), "dummy")]
     exp.results = {
-        "dummy": {
-            "ds1": {
-                "coords": np.array([[0.0, 0.0]]),
-                "evaluations": [
-                    EvalResult(eval_type="dummy", label="score", value=1.0)
-                ],
-                "context": None,
-            }
-        }
+        name: {"toy": {"coords": points, "context": EmbedContext("toy", name)}}
+        for name, points in [("first", coords), ("second", coords[:, ::-1] + 10)]
     }
-
-    fig, _ = plt.subplots()
-    exp.plot()
-    plt.close(fig)
+    exp.plot(datasets=["toy"], methods=["missing", "first", "second"])
+    fig = plt.gcf()
+    try:
+        missing, first, second = fig.axes
+        assert missing.texts[0].get_text() == "No result"
+        for ax in (first, second):
+            points = ax.collections[0]
+            assert isinstance(points, PathCollection)
+            np.testing.assert_allclose(
+                np.asarray(points.get_offsets()), coords, atol=1e-12
+            )
+            assert ax.get_aspect() == 1
+    finally:
+        plt.close(fig)
 
 
 def test_warn_on_existing_in_post_init(monkeypatch, tmp_path, caplog):

@@ -22,7 +22,7 @@ from drnb.plot.color_helpers import (
 )
 from drnb.plot.palette import Palette, prepare_colors
 from drnb.plot.scale import ColorScale
-from drnb.plot.util import is_hex
+from drnb.plot.util import DEFAULT_EQUAL_AXES, is_hex
 from drnb.types import EmbedResult
 
 
@@ -41,7 +41,7 @@ def sns_embed_plot(
     flipx: bool = False,
     flipy: bool = False,
     show_axes: bool = False,
-    equal_axes: bool = False,
+    equal_axes: bool = DEFAULT_EQUAL_AXES,
     ax: Axes | None = None,
 ) -> Axes:
     """Create a Seaborn scatter plot of the embedded data.
@@ -60,7 +60,7 @@ def sns_embed_plot(
         flipx: Whether to flip the x-axis.
         flipy: Whether to flip the y-axis.
         show_axes: Whether to show the axes.
-        equal_axes: Whether to make the axes equal.
+        equal_axes: Use the same scale on both axes. Set False to fill the panel.
         ax: The axes to use for the plot.
     """
     if title is None:
@@ -134,19 +134,7 @@ def sns_embed_plot(
         plot.xaxis.set_major_locator(AutoLocator())
         plot.yaxis.set_major_locator(AutoLocator())
 
-    if equal_axes:
-        # make the plot square with equal scales
-        xlim = plot.get_xlim()
-        ylim = plot.get_ylim()
-        max_range = max(xlim[1] - xlim[0], ylim[1] - ylim[0])
-
-        xmid = (xlim[1] + xlim[0]) / 2
-        ymid = (ylim[1] + ylim[0]) / 2
-
-        plot.set_xlim(xmid - max_range / 2, xmid + max_range / 2)
-        plot.set_ylim(ymid - max_range / 2, ymid + max_range / 2)
-
-        plot.set_aspect("equal")
+    plot.set_aspect("equal" if equal_axes else "auto")
 
     if legend and (nlegcol == 1 or force_legend):
         leg_title = None
@@ -193,7 +181,7 @@ class SeabornPlotter:
         flipx: Whether to flip the x-axis (default False).
         flipy: Whether to flip the y-axis (default False).
         show_axes: Whether to show the axes (default False).
-        equal_axes: Whether to make the axes equal (default False).
+        equal_axes: Use the same scale on both axes (default True).
     """
 
     cex: int | None = None
@@ -209,7 +197,7 @@ class SeabornPlotter:
     flipx: bool = False
     flipy: bool = False
     show_axes: bool = False
-    equal_axes: bool = False
+    equal_axes: bool = DEFAULT_EQUAL_AXES
 
     @classmethod
     def new(cls, **kwargs) -> Self:

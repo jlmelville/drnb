@@ -23,6 +23,7 @@ def test_axis_flips_are_display_only(backend):
     else:
         fig = plotly_embed_plot(coords, flipx=True, flipy=True)
         displayed = np.column_stack((fig.data[0].x, fig.data[0].y))
+        assert fig.layout.yaxis.scaleanchor == "x"
     np.testing.assert_array_equal(displayed, -original)
     np.testing.assert_array_equal(coords, original)
 

@@ -4,6 +4,9 @@ import matplotlib
 import numpy as np
 import pandas as pd
 
+# Keep one unit the same length in both directions on embedding plots.
+DEFAULT_EQUAL_AXES = True
+
 
 def preservation_bins(total: int, normalize: bool) -> np.ndarray:
     """Center a bar on every possible count or fraction, including both endpoints."""

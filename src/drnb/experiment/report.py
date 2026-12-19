@@ -135,23 +135,10 @@ def plot(
         nrows=len(datasets), ncols=len(methods), figsize=figsize, squeeze=False
     )
 
-    fixed = None
     for i, dataset in enumerate(datasets):
+        fixed = None
         for j, method in enumerate(methods):
-            if j == 0:
-                fixed = None
             result = experiment.results.get(method, {}).get(dataset)
-            if result is None:
-                axes[i, j].axis("off")
-                axes[i, j].text(
-                    0.5,
-                    0.5,
-                    "No result",
-                    ha="center",
-                    va="center",
-                    transform=axes[i, j].transAxes,
-                )
-                continue
             if isinstance(result, LazyResult):
                 result = result.materialize()
             if (
@@ -169,9 +156,6 @@ def plot(
                     transform=axes[i, j].transAxes,
                 )
                 continue
-            if align and j == 0:
-                fixed = get_coords(result)
-
             result_plot(
                 result,
                 ax=axes[i, j],
@@ -179,6 +163,8 @@ def plot(
                 fixed=fixed,
                 **kwargs,
             )
+            if align and fixed is None:
+                fixed = get_coords(result)
     plt.tight_layout()
 
     if grid_color:
