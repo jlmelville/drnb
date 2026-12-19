@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from drnb.embed.context import EmbedContext
 from drnb.eval.base import EvalResult
 from drnb.experiment import Experiment, merge_experiments, read_experiment
 from drnb.experiment.report import results_to_df
@@ -15,7 +16,7 @@ EUCLIDEAN = "nnp-15-noself-euclidean"
 COSINE = "nnp-15-noself-cosine"
 
 
-def _save(name, metric, value, dataset="toy", offset=0):
+def _save(name, metric, value, dataset="toy", offset=0, *, input_digest=None):
     exp = Experiment(name=name, datasets=[dataset], evaluations=[_nnp(metric)])
     exp.add_method("pca")
     result = EvalResult("NNP", f"nnp-15-noself-{metric}", value)
@@ -27,6 +28,10 @@ def _save(name, metric, value, dataset="toy", offset=0):
             }
         }
     }
+    if input_digest is not None:
+        exp.results["pca"][dataset]["context"] = EmbedContext(
+            dataset, "pca", input_digest=input_digest
+        )
     exp.save()
     return read_experiment(name)
 
@@ -68,6 +73,16 @@ def test_merge_cannot_mix_scores_from_different_coordinates(tmp_path, monkeypatc
     second = _save("two", "cosine", 0.5, offset=1)
     with pytest.raises(ValueError, match="coordinates"):
         merge_experiments(first, second)
+
+
+def test_merge_checks_features_even_when_coordinates_match(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    first = _save("one", "euclidean", 0.25, input_digest="a")
+    second = _save("two", "cosine", 0.5, input_digest="b")
+    with pytest.raises(ValueError, match="different inputs"):
+        merge_experiments(first, second)
+    same = _save("another", "cosine", 0.5, input_digest="a")
+    assert merge_experiments(first, same).to_df().shape == (1, 2)
 
 
 def test_run_rejects_duplicate_full_labels_before_embedding(tmp_path):

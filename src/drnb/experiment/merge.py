@@ -129,6 +129,16 @@ def merge_experiments(
                             f"Cannot combine evaluations for {method_name} on {dataset} "
                             "with different coordinates. Use distinct method names."
                         )
+                    # A projection can drop a feature that affects the scores.
+                    first_input = getattr(first.get("context"), "input_digest", None)
+                    second_input = getattr(
+                        materialized.get("context"), "input_digest", None
+                    )
+                    if first_input and second_input and first_input != second_input:
+                        raise ValueError(
+                            f"Cannot combine evaluations for {method_name} on {dataset} "
+                            "from different inputs. Use distinct dataset names."
+                        )
                     materialized = dict(materialized)
                     materialized["evaluations"] = merge_eval_results_by_label(
                         first["evaluations"],
