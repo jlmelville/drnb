@@ -76,6 +76,30 @@ def test_explicit_seed_skips_other_samples(ctx, evaluator):
     assert_array_equal(metric.evaluatev(X, Y, ctx), metric.evaluatev(X, Y))
 
 
+@pytest.mark.parametrize("normalize", [True, False])
+def test_triplet_colors_and_bars_use_the_requested_units(ctx, normalize):
+    from matplotlib.container import BarContainer
+    from matplotlib.figure import Figure
+
+    from drnb.plot.colorby import color_by_rte
+    from drnb.plot.rthistogram import RandomTripletHistogram
+
+    # The first comparison reverses at each anchor. The second is always tied.
+    idx = np.concatenate((IDX, np.zeros_like(IDX)), axis=1)
+    write_triplets(idx, "toy", 2, 42, dist=distances(X, idx))
+    expected = 0.5 if normalize else 1
+    colors = color_by_rte(n_triplets_per_point=2, normalize=normalize)
+    assert_array_equal(colors(X, None, Y, ctx), np.full(len(X), expected))
+    ax = Figure().subplots()
+    histogram = RandomTripletHistogram(n_triplets_per_point=2, normalize=normalize)
+    histogram.plot(Y, data=X, ctx=ctx, ax=ax)
+    bars = ax.containers[0]
+    assert isinstance(bars, BarContainer)
+    assert_array_equal([bar.get_height() for bar in bars], [0, 3, 0])
+    middle = bars[1]
+    assert middle.get_x() + middle.get_width() / 2 == pytest.approx(expected)
+
+
 @pytest.mark.parametrize("score", [random_triplet_eval, random_pair_correl_eval])
 def test_distances_must_match_the_actual_sample(score):
     wrong_width = np.arange(12).reshape(3, 2, 2)

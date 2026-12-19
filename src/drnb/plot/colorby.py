@@ -104,6 +104,7 @@ def color_by_rte(
     normalize: bool = True,
     color_scale: dict | None = None,
     metric: str = "euclidean",
+    random_state: int | None = None,
 ):
     from drnb.plot.scale.rte import ColorByRte
 
@@ -112,6 +113,7 @@ def color_by_rte(
 
     return ColorByRte(
         n_triplets_per_point=n_triplets_per_point,
+        random_state=random_state,
         normalize=normalize,
         scale=_color_scale(color_scale),
         metric=metric,

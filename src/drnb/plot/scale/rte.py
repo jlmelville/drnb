@@ -45,7 +45,7 @@ class ColorByRte:
         coords: np.ndarray,
         ctx: EmbedContext | None = None,
     ) -> np.ndarray:
-        return self.rte().evaluatev(data, coords, ctx)
+        return self.rte().evaluatev(data, coords, ctx, normalize=self.normalize)
 
     def __str__(self):
         return str(self.rte()) + f"{' norm' if self.normalize else ''}"

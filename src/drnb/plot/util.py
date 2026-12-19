@@ -1,7 +1,14 @@
 from typing import TypeGuard
 
 import matplotlib
+import numpy as np
 import pandas as pd
+
+
+def preservation_bins(total: int, normalize: bool) -> np.ndarray:
+    """Center a bar on every possible count or fraction, including both endpoints."""
+    edges = np.arange(total + 2) - 0.5
+    return edges / total if normalize else edges
 
 
 def rgb_to_hex(rgb: tuple[float, float, float]) -> str:

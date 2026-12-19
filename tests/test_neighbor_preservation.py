@@ -148,9 +148,9 @@ def test_approximate_input_is_only_a_fallback_for_directed_overlap(context):
 
 
 @pytest.mark.parametrize("normalize", [True, False])
-def test_color_and_histogram_use_the_requested_units(context, monkeypatch, normalize):
-    import matplotlib.pyplot as plt
-    from matplotlib.patches import Rectangle
+def test_color_and_histogram_use_the_requested_units(context, normalize):
+    from matplotlib.container import BarContainer
+    from matplotlib.figure import Figure
 
     from drnb.plot.colorby import color_by_nbr_pres
     from drnb.plot.nphistogram import NbrPreservationHistogram
@@ -160,19 +160,17 @@ def test_color_and_histogram_use_the_requested_units(context, monkeypatch, norma
     counts = np.array([1, 1, 2, 2, 0])
     assert_allclose(colors(X, None, Y, context), counts / 2 if normalize else counts)
 
-    monkeypatch.setattr(plt, "show", lambda: None)
-    fig, ax = plt.subplots()
-    try:
-        histogram = NbrPreservationHistogram(n_neighbors=2, normalize=normalize)
-        histogram.plot({"coords": Y}, ctx=context)
-        heights = [bar.get_height() for bar in ax.patches if isinstance(bar, Rectangle)]
-        assert_allclose(heights, [1, 2, 2])
-        assert ax.dataLim.xmax == pytest.approx(1 if normalize else 2)
-        assert ax.get_xlabel() == (
-            "neighbor preservation" if normalize else "preserved neighbors"
-        )
-    finally:
-        plt.close(fig)
+    ax = Figure().subplots()
+    histogram = NbrPreservationHistogram(n_neighbors=2, normalize=normalize)
+    histogram.plot({"coords": Y}, ctx=context, ax=ax)
+    bars = ax.containers[0]
+    assert isinstance(bars, BarContainer)
+    assert_allclose([bar.get_height() for bar in bars], [1, 2, 2])
+    centers = [bar.get_x() + bar.get_width() / 2 for bar in bars]
+    assert_allclose(centers, [0, 0.5, 1] if normalize else [0, 1, 2])
+    assert ax.get_xlabel() == (
+        "neighbor preservation" if normalize else "preserved neighbors"
+    )
 
 
 @pytest.mark.parametrize("include_self", [False, True])

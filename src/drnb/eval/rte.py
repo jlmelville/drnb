@@ -50,9 +50,14 @@ class RandomTripletEval(EmbeddingEval):
         )
 
     def evaluatev(
-        self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
+        self,
+        X: np.ndarray,
+        coords: np.ndarray,
+        ctx: EmbedContext | None = None,
+        *,
+        normalize: bool = True,
     ) -> np.ndarray:
-        """Return the fraction of matching comparisons for each anchor."""
+        """Return the fraction or count of matching comparisons for each anchor."""
         idx, X_dist = cached_input(
             ctx if self.use_precomputed_triplets else None,
             self.n_triplets_per_point,
@@ -68,6 +73,7 @@ class RandomTripletEval(EmbeddingEval):
             triplets=idx,
             X_dist=X_dist,
             metric=self.metric,
+            normalize=normalize,
         )
         assert isinstance(scores, np.ndarray)
         return scores
