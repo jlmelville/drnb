@@ -35,11 +35,12 @@ class ColorScale:
         """Resolve the effective vmin, vmax and palette for a set of values."""
         low = self.vmin if self.vmin is not None else vmin
         high = self.vmax if self.vmax is not None else vmax
+        values = np.asarray(y)
+        valid = np.isfinite(values)
+        if not valid.any():
+            raise ValueError("No finite color values to plot")
         if low is None or high is None:
-            values = np.asarray(y)
-            finite = values[np.isfinite(values)]
-            if not finite.size:
-                raise ValueError("No finite color values to plot")
+            finite = values[valid]
             if low is None:
                 low = finite.min()
             if high is None:

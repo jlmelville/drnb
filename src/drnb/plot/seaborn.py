@@ -12,7 +12,7 @@ from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.log import log
 from drnb.plot.align import kabsch_best_align
-from drnb.plot.color_helpers import get_palette, plot_inputs
+from drnb.plot.color_helpers import diagnostic_limits, get_palette, plot_inputs
 from drnb.plot.palette import Palette, prepare_colors
 from drnb.plot.util import (
     DEFAULT_EQUAL_AXES,
@@ -197,7 +197,8 @@ class SeabornPlotter:
             y = self.color_by(data, y, coords, ctx)
             if hasattr(self.color_by, "scale") and self.color_by.scale is not None:
                 scale = self.color_by.scale
-                scalar_mappable = scale(y, self.vmin, self.vmax, palette)
+                vmin, vmax = diagnostic_limits(self.color_by, self.vmin, self.vmax)
+                scalar_mappable = scale(y, vmin, vmax, palette)
                 palette = scalar_mappable.cmap
                 hue_norm = scalar_mappable.norm
                 legend = False

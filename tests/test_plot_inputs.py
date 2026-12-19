@@ -200,3 +200,52 @@ def test_fixed_colors_match_the_colorbar_without_loading_a_dataset(values):
     assert isinstance(points, PathCollection)
     expected = colormaps["magma"](Normalize(low, high)(finite))
     np.testing.assert_allclose(np.asarray(points.get_facecolor()), expected)
+
+
+def test_grid_uses_the_same_color_for_the_same_neighbor_overlap(tmp_path):
+    from matplotlib import colormaps
+    from matplotlib import pyplot as plt
+    from scipy.spatial.distance import cdist
+
+    from drnb.experiment import Experiment
+
+    data = np.random.default_rng(432).normal(size=(72, 2))
+    rng = np.random.default_rng(57)
+    get_exact_neighbors("toy", 16, data=data, drnb_home=tmp_path)
+    exp = Experiment(name="grid", datasets=["toy"], drnb_home=tmp_path)
+    expected = []
+    original = cdist(data, data).argsort(axis=1)[:, 1:16]
+    for method, noise in [("close", 0.15), ("noisy", 0.9)]:
+        coords = data + noise * rng.normal(size=data.shape)
+        neighbors = cdist(coords, coords).argsort(axis=1)[:, 1:16]
+        overlap = [
+            len(set(a) & set(b)) / 15 for a, b in zip(original, neighbors, strict=True)
+        ]
+        expected.append(colormaps["Spectral"](overlap))
+        exp.add_method("pca", name=method)
+        exp.results[method] = {
+            "toy": {
+                "coords": coords,
+                "context": EmbedContext("toy", method, drnb_home=tmp_path),
+            }
+        }
+
+    fig, axes = exp.plot(show=False, color_by="nbrpres", data=data, alpha_scale=1)
+    try:
+        for ax, colors in zip(axes[0], expected, strict=True):
+            points = ax.collections[0]
+            assert isinstance(points, PathCollection)
+            np.testing.assert_allclose(np.asarray(points.get_facecolor()), colors)
+    finally:
+        plt.close(fig)
+
+
+def test_plotly_triplet_count_scale_has_natural_limits_and_respects_overrides():
+    coords = np.random.default_rng(9).normal(size=(15, 2))
+    spec = ("rte", {"normalize": False, "random_state": 42, "n_triplets_per_point": 7})
+    fig = plot_embedding(coords, data=coords, backend="plotly", color_by=spec)
+    assert (fig.layout.coloraxis.cmin, fig.layout.coloraxis.cmax) == (0, 7)
+    zoom = plot_embedding(
+        coords, data=coords, backend="plotly", color_by=spec, vmin=4, vmax=8
+    )
+    assert (zoom.layout.coloraxis.cmin, zoom.layout.coloraxis.cmax) == (4, 8)

@@ -30,6 +30,12 @@ class ColorByRte:
     metric: str = "euclidean"
     random_state: int | None = None
 
+    @property
+    def color_limits(self) -> tuple[float, float]:
+        """Full range of possible scores for this diagnostic."""
+        high = 1.0 if self.normalize else self.n_triplets_per_point
+        return 0.0, high
+
     def rte(self) -> RandomTripletEval:
         """Create a RandomTripletEval object."""
         return RandomTripletEval(

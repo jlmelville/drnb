@@ -19,7 +19,7 @@ from drnb.embed.context import (
 from drnb.log import log
 from drnb.neighbors.nbrinfo import put_self_first, validate_neighbor_indices
 from drnb.plot.align import kabsch_best_align
-from drnb.plot.color_helpers import get_palette, plot_inputs
+from drnb.plot.color_helpers import diagnostic_limits, get_palette, plot_inputs
 from drnb.plot.common import embedding_frame
 from drnb.plot.palette import Palette, prepare_colors
 from drnb.plot.util import DEFAULT_EQUAL_AXES, is_hex, point_style
@@ -282,8 +282,9 @@ class PlotlyPlotter:
 
             if hasattr(self.color_by, "scale") and self.color_by.scale is not None:
                 scale = self.color_by.scale
+                vmin, vmax = diagnostic_limits(self.color_by, self.vmin, self.vmax)
                 vmin, vmax, scale_palette = scale.resolve(
-                    np.asarray(y), self.vmin, self.vmax, palette
+                    np.asarray(y), vmin, vmax, palette
                 )
                 range_color = (vmin, vmax)
                 color_continuous_scale = scale_palette

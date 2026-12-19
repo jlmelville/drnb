@@ -27,6 +27,12 @@ class ColorByNbrPres:
     normalize: bool = True
     metric: str = "euclidean"
 
+    @property
+    def color_limits(self) -> tuple[float, float]:
+        """Full range of possible scores for this diagnostic."""
+        high = 1.0 if self.normalize else self.n_neighbors
+        return 0.0, high
+
     def npe(self) -> NbrPreservationEval:
         """Create a NbrPreservationEval object."""
         return NbrPreservationEval(

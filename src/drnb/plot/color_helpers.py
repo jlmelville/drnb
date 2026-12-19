@@ -87,6 +87,14 @@ def plot_inputs(
     return data, y
 
 
+def diagnostic_limits(
+    color_by, vmin: float | None, vmax: float | None
+) -> tuple[float | None, float | None]:
+    """Fill unspecified limits from the score's range for comparable panels."""
+    low, high = getattr(color_by, "color_limits", (None, None))
+    return low if vmin is None else vmin, high if vmax is None else vmax
+
+
 def get_palette(ctx: EmbedContext | None) -> dict | None:
     """Read a saved palette if one is available."""
     if ctx is None:

@@ -80,6 +80,8 @@ def plot_embedding(
     color_by="lid" uses the original data, supplied here or read from the
     result context. Use fixed to align the display to another set of
     coordinates. Diagnostics always receive the original embedding.
+    Triplet accuracy, neighbor preservation and mutual occurrence use the full
+    score range across panels. Pass vmin or vmax to focus on a narrower range.
     Other options go to the selected plotter.
     """
     from drnb.plot.color_helpers import get_ctx_from_embed_result
