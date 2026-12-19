@@ -68,6 +68,7 @@ class EmbeddingSnapshotPlot:
                 figsize=(width * self.n_cols, height * n_rows),
                 squeeze=False,
                 layout="constrained",
+                subplot_kw={"anchor": "N"},
             )
             for unused in axes.flat[count:]:
                 unused.set_visible(False)

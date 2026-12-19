@@ -139,6 +139,7 @@ def plot(
         figsize=figsize,
         squeeze=False,
         layout="constrained",
+        subplot_kw={"anchor": "N"},
     )
 
     kwargs.setdefault("legend", False)
