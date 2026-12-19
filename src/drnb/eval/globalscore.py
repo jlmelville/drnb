@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 import numpy as np
+from scipy.linalg import orth
 from sklearn.decomposition import PCA
 
 from drnb.embed.context import EmbedContext
@@ -10,32 +11,16 @@ from .base import EmbeddingEval, EvalResult
 
 @dataclass
 class GlobalScore(EmbeddingEval):
-    """Compute the global structure preservation score of an embedding.
-
-    The global structure preservation score compares the global structure
-    preservation of an embedding against a PCA baseline. The score is
-    computed as exp( -(gs_emb - gs_pca) / gs_pca ), where gs_emb is the
-    global structure preservation error of the embedding, and gs_pca is
-    the global structure preservation error of the PCA projection of the
-    original data.
-
-    A score above 1 indicates that the embedding preserves global structure
-    better than PCA, a score equal to 1 indicates equal performance to PCA,
-    and a score below 1 indicates worse performance than PCA.
-    """
+    """Compare linear reconstruction from an embedding with PCA (see global_score)."""
 
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> EvalResult:
-        gs = global_score(
-            X,
-            coords,
-        )
         return EvalResult(
             eval_type="GS",
             label=str(self),
             info={},
-            value=float(gs),
+            value=global_score(X, coords),
         )
 
     def __str__(self):
@@ -49,15 +34,20 @@ def global_loss(X: np.ndarray, Y: np.ndarray) -> float:
     This function measures how well Y (after mean-centering) can
     linearly reconstruct X (also mean-centered). It finds the least
     squares linear transformation A mapping Y to X, then returns
-    the mean squared error between X and A @ Y. A lower value
+    the mean squared error between X and Y @ A. A lower value
     indicates better preservation of global structure.
 
     Used in Trimap: https://github.com/eamid/trimap/blob/master/trimap/trimap_.py
     """
-    X = X - np.mean(X, axis=0)
-    Y = Y - np.mean(Y, axis=0)
-    A = X.T @ (Y @ np.linalg.inv(Y.T @ Y))
-    return np.mean(np.power(X.T - A @ Y.T, 2))
+    return _projection_loss(X - X.mean(axis=0), Y)
+
+
+def _projection_loss(centered: np.ndarray, Y: np.ndarray) -> float:
+    # Project onto the span of Y even when some coordinates are redundant.
+    basis = orth(Y - Y.mean(axis=0, dtype=np.float64))
+    residual = basis @ (basis.T @ centered)
+    residual -= centered
+    return float(np.mean(np.square(residual, out=residual)))
 
 
 def global_score(X: np.ndarray, Y: np.ndarray) -> float:
@@ -70,12 +60,24 @@ def global_score(X: np.ndarray, Y: np.ndarray) -> float:
 
         exp( -(global_loss(X, Y) - global_loss(X, Y_pca)) / global_loss(X, Y_pca) )
 
-    Scores above 1 indicate that Y preserves global structure better
-    than PCA, scores equal to 1 indicate equal performance to PCA, and
-    scores below 1 indicate worse performance than PCA.
+    A score of 1 matches the fitted PCA baseline. A lower score indicates
+    greater reconstruction loss. The randomized PCA solver can yield a
+    suboptimal baseline, so a score above 1 is possible. If the unexplained
+    fraction of variance is at or below machine precision, return NaN.
     """
     n_dims = Y.shape[1]
-    Y_pca = PCA(n_components=n_dims).fit_transform(X)
-    gs_pca = global_loss(X, Y_pca)
-    gs_emb = global_loss(X, Y)
-    return np.exp(-(gs_emb - gs_pca) / gs_pca)
+    if n_dims >= min(X.shape[0] - 1, X.shape[1]) or np.array_equal(
+        X.min(axis=0), X.max(axis=0)
+    ):
+        return np.nan
+
+    Y_pca = PCA(n_components=n_dims, random_state=42).fit_transform(X)
+    centered = X - X.mean(axis=0)
+    variance = (
+        np.einsum("ij,ij->", centered, centered, dtype=np.float64) / centered.size
+    )
+    gs_pca = _projection_loss(centered, Y_pca)
+    if gs_pca <= np.finfo(Y_pca.dtype).eps * variance:
+        return np.nan
+    gs_emb = _projection_loss(centered, Y)
+    return float(np.exp(-(gs_emb - gs_pca) / gs_pca))
