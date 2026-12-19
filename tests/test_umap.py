@@ -7,6 +7,7 @@ from scipy.spatial.distance import cdist
 
 from drnb.embed.context import EmbedContext, read_neighbors_with_ctx
 from drnb.embed.umap import Umap
+from drnb.embed.umap.umap import umap_knn
 
 
 def test_square_features_and_distances_use_distinct_graphs(tmp_path):
@@ -31,6 +32,48 @@ def test_square_features_and_distances_use_distinct_graphs(tmp_path):
     assert not np.allclose(reference, direct)
     np.testing.assert_allclose(inferred, direct)
     np.testing.assert_allclose(supplied, direct)
+
+
+@pytest.mark.parametrize("source", ["metric_kwds", "precomputed_knn"])
+def test_explicit_geometry_takes_priority_over_name_only_cache(tmp_path, source):
+    from drnb.io.pipeline import create_data_pipeline
+
+    x = np.random.default_rng(7441).normal(size=(40, 7)).astype(np.float32)
+    create_data_pipeline(
+        "npy", neighbors=dict(metric="minkowski", n_neighbors=6), drnb_home=tmp_path
+    ).run("toy", x)
+    # UMAP counts self and uses the union of directed edges by default.
+    distances = cdist(x, x, "cityblock")
+    idx = distances.argsort(axis=1)[:, :6]
+    expected = np.zeros((len(x), len(x)), dtype=bool)
+    expected[np.arange(len(x))[:, None], idx[:, 1:]] = True
+    ctx = EmbedContext("toy", "umap", drnb_home=tmp_path)
+    params: dict[str, object] = dict(
+        metric="minkowski", n_neighbors=6, n_jobs=1, transform_mode="graph"
+    )
+    if source == "metric_kwds":
+        params["metric_kwds"] = {"p": 1}
+    else:
+        params["precomputed_knn"] = umap_knn(
+            idx, np.take_along_axis(distances, idx, axis=1)
+        )
+    graph = Umap(params=params).embed(x, ctx)
+    np.testing.assert_array_equal(
+        csr_matrix(graph).toarray() > 0, expected | expected.T
+    )
+
+
+def test_umap_can_reuse_a_supplied_graph_after_filtering_distant_edges():
+    x = np.arange(16, dtype=np.float32)[:, None]
+    distances = cdist(x, x)
+    idx = distances.argsort(axis=1)[:, :6]
+    dist = np.take_along_axis(distances, idx, axis=1)
+    knn = umap_knn(idx.copy(), dist.copy())
+    params = dict(precomputed_knn=knn, n_neighbors=6, n_jobs=1, transform_mode="graph")
+
+    Umap(params=params | {"disconnection_distance": 1.5}).embed(x)
+    np.testing.assert_array_equal(knn[0], idx)
+    np.testing.assert_array_equal(knn[1], dist)
 
 
 def test_umap_uses_requested_neighbor_options_for_every_dataset(tmp_path):

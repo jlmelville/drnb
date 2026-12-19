@@ -105,6 +105,9 @@ class Umap(drnb.embed.base.Embedder):
 
     Square arrays default to precomputed distances. Pass an explicit feature
     metric such as "euclidean" when rows and columns happen to match.
+    A supplied precomputed_knn takes priority. UMAP handles distance matrices,
+    callable metrics and metrics with metric_kwds itself, since drnb caches
+    identify the input metric by name alone.
 
     Attributes:
         use_precomputed_knn: Use drnb neighbors, optionally with lookup options.
@@ -125,10 +128,19 @@ class Umap(drnb.embed.base.Embedder):
             params.setdefault("metric", "precomputed")
         metric = params.get("metric", "euclidean")
         n_neighbors = params.get("n_neighbors", 15)
-        # Searching rows of a distance matrix would give neighbors of distance
-        # profiles. Let UMAP select neighbors from the distances themselves.
+        named_metric = (
+            isinstance(metric, str)
+            and metric != "precomputed"
+            and not params.get("metric_kwds")
+        )
         options = self.use_precomputed_knn
-        if options is not False and ctx is not None and metric != "precomputed":
+        supplied = params.get("precomputed_knn")
+        if supplied is not None and supplied[0] is not None:
+            # UMAP disconnects distant edges in-place. Keep the caller's graph
+            # intact for subsequent fits and share the optional search index.
+            idx, dist, *search = supplied
+            params["precomputed_knn"] = (idx.copy(), dist.copy(), *search)
+        elif options is not False and ctx is not None and named_metric:
             log.info("Using precomputed knn")
             knn_params = options if isinstance(options, dict) else None
             precomputed_knn = get_neighbors_with_ctx(
@@ -152,12 +164,13 @@ class Umap(drnb.embed.base.Embedder):
                 params["init"] = spca(x)
             elif drnb_init == "global_spectral":
                 global_neighbors = init_params.get("global_neighbors", "random")
-                if metric == "precomputed" and (
+                if not named_metric and (
                     params.get("precomputed_knn") is None
                     or global_neighbors is not None
                 ):
                     raise ValueError(
-                        "global_spectral needs feature data to search for neighbors"
+                        "global_spectral needs a named feature metric "
+                        "without metric_kwds to search for neighbors"
                     )
                 params["init"] = umap_graph_spectral_init(
                     x,
