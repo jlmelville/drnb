@@ -27,6 +27,8 @@ class EmbedContext:
         triplet_sub_dir: Subdirectory where the triplets are stored.
         experiment_name: Name of the experiment.
         target_suffix: Suffix of the target file selected by the dataset reader.
+        data_suffix: Feature file suffix. A custom file cannot reuse the default
+            dataset's cached neighbor graphs or triplet distances.
     """
 
     dataset_name: str
@@ -37,7 +39,18 @@ class EmbedContext:
     nn_sub_dir: str = "nn"
     triplet_sub_dir: str = "triplets"
     experiment_name: str | None = None
-    target_suffix: str = "target"
+    target_suffix: str = dataio.TARGET_SUFFIX
+    data_suffix: str = dataio.DATA_SUFFIX
+
+    @property
+    def input_cache_name(self) -> str | None:
+        """Only the default feature file owns caches keyed by dataset name."""
+        suffix = nbio.ensure_suffix(self.data_suffix, self.data_sub_dir)
+        return (
+            self.dataset_name
+            if suffix == nbio.ensure_suffix(dataio.DATA_SUFFIX)
+            else None
+        )
 
     @property
     def embed_method_label(self) -> str:
@@ -69,20 +82,21 @@ def get_neighbors_with_ctx(
     """Read or compute nearest neighbors using the provided context."""
     if knn_params is None:
         knn_params = {}
-    knn_defaults = {"method": "exact", "cache": False, "verbose": True, "name": None}
+    knn_defaults: dict = {
+        "method": "exact",
+        "cache": False,
+        "verbose": True,
+        "name": None,
+    }
     if ctx is not None:
         knn_defaults.update(
             {
                 "drnb_home": ctx.drnb_home,
                 "sub_dir": ctx.nn_sub_dir,
-                "name": ctx.dataset_name,
+                "name": ctx.input_cache_name,
             }
         )
     full_knn_params = knn_defaults | knn_params
-
-    # only turn on caching request if there is an actual name in the context
-    name = knn_defaults.get("name")
-    knn_defaults["cache"] = name is not None and name
 
     result = get_neighbors(
         data=data,
@@ -117,7 +131,7 @@ def read_neighbors_with_ctx(
     if ctx is None:
         return None
     return read_neighbors(
-        name=ctx.dataset_name,
+        name=ctx.input_cache_name,
         n_neighbors=n_neighbors,
         metric=metric,
         method=method,
@@ -135,6 +149,7 @@ def read_dataset_from_ctx(ctx: EmbedContext, verbose: bool = False) -> DataSet:
         dataset=ctx.dataset_name,
         drnb_home=ctx.drnb_home,
         sub_dir=ctx.data_sub_dir,
+        data_suffix=ctx.data_suffix,
         target_suffix=ctx.target_suffix,
         verbose=verbose,
     )

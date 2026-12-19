@@ -35,8 +35,12 @@ class ColorByOccurrence:
             raise ValueError(
                 f"{self.name} needs a context to find the input neighbor graph"
             )
+        if ctx.input_cache_name is None:
+            raise ValueError(
+                f"{self.name} requires the default feature file's neighbor graph"
+            )
         nbrs = hub.get_nbrs(
-            ctx.dataset_name,
+            ctx.input_cache_name,
             self.n_neighbors,
             metric=self.metric,
             drnb_home=ctx.drnb_home,

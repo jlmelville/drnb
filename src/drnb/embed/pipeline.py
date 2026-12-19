@@ -72,8 +72,10 @@ class EmbedPipelineExporter:
 
         if ctx.experiment_name is None:
             raise ValueError("Caching embedding triplets requires an experiment name")
+        if ctx.input_cache_name is None:
+            return
         samples = find_triplet_files(
-            name=ctx.dataset_name,
+            name=ctx.input_cache_name,
             n_triplets_per_point=require["n_triplets_per_point"],
             drnb_home=ctx.drnb_home,
             sub_dir=ctx.triplet_sub_dir,
@@ -152,7 +154,7 @@ class EmbedPipelineExporter:
             return
 
         neighbors_info = find_candidate_neighbors_info(
-            name=ctx.dataset_name,
+            name=ctx.input_cache_name,
             n_neighbors=width,
             metric=require["metric"],
             exact=True,
@@ -266,6 +268,7 @@ class EmbedderPipeline:
             dataset_name=dataset_name,
             drnb_home=self.reader.drnb_home,
             data_sub_dir=self.reader.sub_dir,
+            data_suffix=self.reader.data_suffix,
             target_suffix=self.reader.target_suffix,
             experiment_name=self.pipeline_name,
         )

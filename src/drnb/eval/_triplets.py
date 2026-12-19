@@ -29,10 +29,10 @@ def cached_input(
     seed: int | None,
 ) -> tuple[np.ndarray | None, np.ndarray | None]:
     """Reuse the input sample only. An embedding can change under the same name."""
-    if ctx is None:
+    if ctx is None or ctx.input_cache_name is None:
         return None, None
     return find_precomputed_triplets(
-        ctx.dataset_name,
+        ctx.input_cache_name,
         ctx.triplet_sub_dir,
         n_triplets_per_point,
         metric=metric,

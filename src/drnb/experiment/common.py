@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from drnb.eval.factory import create_evaluators
+from drnb.io.dataset import DATA_SUFFIX, TARGET_SUFFIX
 
 EXPERIMENT_FORMAT_VERSION = 2
 RESULT_FORMAT_VERSION = 1
@@ -95,9 +96,11 @@ def context_to_dict(ctx: Any) -> dict | None:
         "triplet_sub_dir": getattr(ctx, "triplet_sub_dir", "triplets"),
         "experiment_name": getattr(ctx, "experiment_name", None),
     }
-    # Keep default contexts readable by versions without a target_suffix field.
-    if getattr(ctx, "target_suffix", "target") != "target":
+    # Omit defaults so older readers can still reopen standard results.
+    if getattr(ctx, "target_suffix", TARGET_SUFFIX) != TARGET_SUFFIX:
         data["target_suffix"] = ctx.target_suffix
+    if getattr(ctx, "data_suffix", DATA_SUFFIX) != DATA_SUFFIX:
+        data["data_suffix"] = ctx.data_suffix
     return data
 
 

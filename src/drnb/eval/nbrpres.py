@@ -339,7 +339,7 @@ class _NeighborEval(EmbeddingEval):
             return None, None
 
         x_nbrs = read_neighbors(
-            name=ctx.dataset_name,
+            name=ctx.input_cache_name,
             n_neighbors=width,
             metric=self.metric,
             exact=x_exact,

@@ -130,3 +130,26 @@ def test_plugin_receives_only_a_readable_neighbor_pair(tmp_path, sandbox, caplog
     np.testing.assert_allclose(
         np.load(pair.dist_path), legacy.require_distances()[:, :3]
     )
+
+
+def test_zero_copy_respects_selected_features_and_ignores_default_graph(tmp_path):
+    default = np.arange(6.0).reshape(3, 2)
+    selected = default[::-1]
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", default)
+    np.save(tmp_path / "data/toy-alt.npy", selected)
+    get_exact_neighbors("toy", 3, data=default, drnb_home=tmp_path)
+    ctx = EmbedContext("toy", "demo", drnb_home=tmp_path, data_suffix="alt")
+    workspace = PluginWorkspace(tmp_path / "work", True, "demo")
+    workspace.path.mkdir()
+    request, _ = ExternalEmbedder(method="demo").build_plugin_workspace(
+        workspace=workspace,
+        x=selected,
+        params={},
+        ctx=ctx,
+        use_knn=True,
+        use_sandbox=False,
+        keep_tmp=False,
+    )
+    np.testing.assert_array_equal(np.load(request.input.x_path), selected)
+    assert not request.options.use_precomputed_knn

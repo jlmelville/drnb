@@ -112,3 +112,38 @@ def test_chain_rescales_pca_coordinates_for_each_dataset(tmp_path):
         np.testing.assert_allclose(
             after / after.max(), before / before.max(), rtol=1e-6
         )
+
+
+def test_replot_uses_selected_features_even_with_same_size_default_caches(tmp_path):
+    from drnb.embed.context import read_neighbors_with_ctx
+    from drnb.experiment.common import context_from_dict, context_to_dict
+    from drnb.neighbors.compute import get_exact_neighbors
+    from drnb.plot import plot_embedding
+    from drnb.triplets import TripletsRequest
+
+    rng = np.random.default_rng(432)
+    default = rng.normal(size=(32, 6))
+    selected = rng.normal(size=(32, 2))
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", default)
+    np.save(tmp_path / "data/toy-other.npy", selected)
+    get_exact_neighbors("toy", 16, data=default, drnb_home=tmp_path)
+    TripletsRequest(seed=42).create_triplets(
+        default, "toy", "triplets", drnb_home=tmp_path
+    )
+
+    # Two-dimensional PCA should preserve all comparisons in the selected data.
+    spec = ("rte", {"random_state": 42})
+    run = create_pipeline(
+        "pca",
+        data_config={"drnb_home": tmp_path, "data_suffix": "other"},
+        eval_metrics=[spec],
+        plot=False,
+    ).run("toy")
+    assert run["evaluations"][0].value == 1
+    ctx = context_from_dict(context_to_dict(run["context"]))
+    assert read_neighbors_with_ctx("euclidean", 16, ctx) is None
+    fig = plot_embedding(
+        {"coords": run["coords"], "context": ctx}, backend="plotly", color_by=spec
+    )
+    np.testing.assert_array_equal(fig.data[0].marker.color, np.ones(len(selected)))

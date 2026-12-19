@@ -27,6 +27,7 @@ from drnb_plugin_sdk import (
 from drnb.embed.base import Embedder
 from drnb.embed.context import EmbedContext
 from drnb.embed.version import UNKNOWN_VALUE
+from drnb.io import ensure_suffix
 from drnb.log import log
 from drnb.neighbors.store import find_candidate_neighbors_info
 from drnb.plugins._env import plugin_environment
@@ -395,11 +396,10 @@ def _find_source_data_path(ctx: EmbedContext | None) -> Path | None:
     if ctx is None or ctx.drnb_home is None:
         return None
     data_dir = Path(ctx.drnb_home) / (ctx.data_sub_dir or "data")
-    stems = [
-        f"{ctx.dataset_name}-data",
-        f"{ctx.dataset_name}_data",
-        ctx.dataset_name,
-    ]
+    stems = [ctx.dataset_name + ensure_suffix(ctx.data_suffix, ctx.data_sub_dir)]
+    if ctx.input_cache_name is not None:
+        # Legacy input names are fallbacks only for the default feature file.
+        stems.extend([f"{ctx.dataset_name}_data", ctx.dataset_name])
     for stem in stems:
         for ext in _DATA_EXTS:
             candidate = data_dir / f"{stem}{ext}"
@@ -422,7 +422,7 @@ def _find_source_neighbors(
     ctx: EmbedContext | None, params: dict[str, Any]
 ) -> PluginNeighbors | None:
     """Return cached paths, an empty pair for incompatible files, or None on a miss."""
-    if ctx is None or ctx.drnb_home is None:
+    if ctx is None or ctx.drnb_home is None or ctx.input_cache_name is None:
         return None
     metric = params.get("metric") or params.get("distance") or "euclidean"
     names = []
