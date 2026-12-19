@@ -169,6 +169,7 @@ jobs:
             workspace: nn-plugins/hnsw
             python: "3.13.14"
             kind: host
+            cache_suffix: hnsw-portable
 
     env:
       PYTHON_VERSION: ${{ matrix.python }}
@@ -184,7 +185,7 @@ jobs:
         with:
           version: "0.13.14"
           cache-dependency-glob: ${{ matrix.workspace }}/uv.lock
-          cache-suffix: ${{ matrix.name }}
+          cache-suffix: ${{ matrix.cache_suffix || matrix.name }}
 
       - name: Install Python
         run: uv python install "${PYTHON_VERSION}"
@@ -195,6 +196,9 @@ jobs:
 
       - name: Sync plugin environment
         working-directory: ${{ matrix.workspace }}
+        env:
+          # Cached wheels must run on runners with different CPU features.
+          HNSWLIB_NO_NATIVE: "1"
         run: uv sync --locked --python "${PYTHON_VERSION}"
 
       - name: Run plugin through the host
