@@ -11,6 +11,7 @@ from drnb.eval.base import EvalResult
 from drnb.rng import setup_rngn
 
 from .base import EmbeddingEval
+from .stress import validate_stress_inputs
 
 
 def approx_stress(
@@ -20,9 +21,14 @@ def approx_stress(
     n_samples: int = 3,
     random_state: int | None = 42,
 ) -> float:
-    """Compute the approximate stress of an embedding: the sum of squared differences
-    between pairwise distances in the original space and the embedding space, based
-    on a random sample of points, n_samples per item in the embedding."""
+    """Return the square root of the mean per-row sum of squared distance errors.
+
+    Each row draws n_samples endpoints with replacement. Self draws contribute
+    zero. The sum is over draws, so compare scores at the same sample budget.
+    """
+    validate_stress_inputs(X, coords)
+    if n_samples < 1:
+        raise ValueError("At least one sample per row is required")
     xdfun = distance_function(metric)
     ydfun = distance_function("euclidean")
     rng_state = setup_rngn(X.shape[0], random_state)
@@ -30,7 +36,7 @@ def approx_stress(
     return _approx_stress(X, coords, xdfun, ydfun, n_samples, rng_state)
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _approx_stress(
     X: np.ndarray,
     Y: np.ndarray,
@@ -54,9 +60,7 @@ def _approx_stress(
 
 @dataclass
 class ApproxStressEval(EmbeddingEval):
-    """Compute the approximate stress of an embedding: the sum of squared differences
-    between pairwise distances in the original space and the embedding space, based
-    on a random sample of points, n_samples per item in the embedding.
+    """Evaluate sampled stress at a fixed budget (see approx_stress).
 
     Attributes:
     random_state: int - random seed
