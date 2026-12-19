@@ -27,10 +27,10 @@ from drnb._numba import prange
 from drnb.embed.context import EmbedContext
 from drnb.embed.mixins import InitMixin, KNNMixin
 from drnb.embed.umap.utils import euclidean
+from drnb.graph import Symmetrize, neighbor_graph
 from drnb.log import log
 from drnb.neighbors.compute import calculate_exact_neighbors
 from drnb.neighbors.distances import neighbor_distances
-from drnb.neighbors.hubness import nn_to_sparse
 from drnb.neighbors.random import random_neighbors, sort_neighbors
 from drnb.optim import OptimizerProtocol, create_opt
 from drnb.preprocess import pca as pca_reduce
@@ -150,19 +150,17 @@ def knn_init(
 def symmetrize_nn(
     nbr_idx: np.ndarray,
     nbr_dist: np.ndarray,
-    symmetrize: Literal["or", "and", "mean"] | None = "or",
+    symmetrize: Symmetrize = "or",
 ) -> csr_matrix:
-    """Symmetrize the nearest neighbor graph."""
-    dmat = nn_to_sparse((nbr_idx, nbr_dist), symmetrize=symmetrize)
-    dmat.eliminate_zeros()
-    return dmat.tocsr()
+    """Retain every distinct neighbor, even at distance zero."""
+    return neighbor_graph(nbr_idx, nbr_dist, symmetrize, exclude_self=True)
 
 
 def symmetrized_random_neighbors(
     X: np.ndarray,
     n_samples: int,
     nnbr_dist_strategy: NonNeighborStrategy | None,
-    symmetrize: Literal["or", "and", "mean"] | None = "or",
+    symmetrize: Symmetrize = "or",
 ) -> csr_matrix:
     """Create a symmetrized random non-neighbors graph. If nnbr_dist_strategy is
     "localmean", the distance to all neighbors is set as the mean of the neighbors of
@@ -189,7 +187,7 @@ def random_neighbors_init(
     X: np.ndarray,
     n_random_neighbors: int,
     nnbr_dist_strategy: NonNeighborStrategy | None,
-    symmetrize: Literal["or", "and", "mean"] | None = "or",
+    symmetrize: Symmetrize = "or",
 ) -> csr_matrix:
     """Create a random non-neighbors graph. If nnbr_dist_strategy is "localmean", the
     distance to all neighbors is set as the mean of the neighbors of that item. If it is
@@ -283,7 +281,7 @@ def lcmmds(
     learning_rate: float = 1.0,
     opt: str = "adam",
     optargs: dict | None = None,
-    symmetrize: Literal["or", "and", "mean"] | None = "or",
+    symmetrize: Symmetrize = "or",
     init_scale: float | Literal["knn"] | None = 10.0,
     pca: int | None = None,
     eps: float = 1e-10,
@@ -424,7 +422,7 @@ def skmmds(
     learning_rate: float = 1.0,
     opt: str = "adam",
     optargs: dict | None = None,
-    symmetrize: Literal["or", "and", "mean"] | None = "or",
+    symmetrize: Symmetrize = "or",
     init_scale: float | Literal["knn"] | None = 10.0,
     pca: int | None = None,
     eps: float = 1e-10,
@@ -564,7 +562,7 @@ def sikmmds(
     learning_rate: float = 1.0,
     opt: str = "adam",
     optargs: dict | None = None,
-    symmetrize: Literal["or", "and", "mean"] | None = "or",
+    symmetrize: Symmetrize = "or",
     init_scale: float | Literal["knn"] | None = 10.0,
     pca: int | None = None,
     eps: float = 1e-10,
@@ -684,7 +682,7 @@ def rsikmmds(
     learning_rate: float = 1.0,
     opt: str = "adam",
     optargs: dict | None = None,
-    symmetrize: Literal["or", "and", "mean"] | None = "or",
+    symmetrize: Symmetrize = "or",
     init_scale: float | Literal["knn"] | None = 10.0,
     pca: int | None = None,
     eps: float = 1e-10,
@@ -1210,7 +1208,7 @@ def mrsikmmds(
     learning_rate: float = 1.0,
     opt: str = "adam",
     optargs: dict | None = None,
-    symmetrize: Literal["or", "and", "mean"] | None = "or",
+    symmetrize: Symmetrize = "or",
     init_scale: float | Literal["knn"] | None = 10.0,
     pca: int | None = None,
     eps: float = 1e-10,

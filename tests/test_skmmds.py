@@ -57,6 +57,25 @@ def test_sikmmds_sampling_on_column_major_data(tmp_path):
     np.testing.assert_allclose(actual, expected, atol=1e-5)
 
 
+def test_sikmmds_pulls_distinct_observations_at_distance_zero_together():
+    x = np.array([[0, 0], [0, 0], [10, 0], [11, 0]], dtype=np.float32)
+    init = np.array([[0, 0], [2, 0], [5, 0], [6, 0]], dtype=np.float32)
+    coords = sikmmds(
+        x,
+        np.array([[1], [0], [3], [2]]),
+        np.array([[0], [0], [1], [1]]),
+        init=init,
+        init_scale=None,
+        opt="steepd",
+        learning_rate=0.25,
+        n_epochs=1,
+        n_samples=0,
+    )
+    # The first two points each move half a unit. The other pair already fits.
+    expected = np.array([0.5, 1.5, 5, 6])
+    np.testing.assert_allclose(coords[:, 0], expected - expected.mean(), atol=1e-6)
+
+
 @pytest.mark.parametrize("method", [skmmds, sikmmds, lcmmds])
 @pytest.mark.parametrize("samples", [0, 1])
 def test_mds_fixed_negatives_reach_every_row(method, samples):
