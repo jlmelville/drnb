@@ -7,7 +7,7 @@ from drnb.dimension import mle_local
 from drnb.embed.context import (
     EmbedContext,
     get_neighbors_with_ctx,
-    read_dataset_from_ctx,
+    read_features_from_ctx,
     read_neighbors_with_ctx,
 )
 from drnb.plot.scale import ColorScale
@@ -39,7 +39,7 @@ class ColorByLid:
             if data is None:
                 if ctx is None:
                     raise ValueError("Must provide data or context to compute LID")
-                data = np.asarray(read_dataset_from_ctx(ctx)[0])
+                data = read_features_from_ctx(ctx)
             neighbors = get_neighbors_with_ctx(
                 data=np.asarray(data),
                 metric=self.metric,

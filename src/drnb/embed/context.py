@@ -21,8 +21,9 @@ if TYPE_CHECKING:
 class Diagnostics:
     """Intermediate values for exactly one input matrix and one embedding."""
 
-    data: np.ndarray
+    data: np.ndarray | None
     coords: np.ndarray
+    loaded_features: np.ndarray | None = None
     triplets: dict[tuple[str, int, int | None, bool], TripletDistances] = field(
         default_factory=dict
     )
@@ -68,7 +69,9 @@ class EmbedContext:
         default=None, repr=False, compare=False, kw_only=True
     )
 
-    def for_diagnostics(self, data: np.ndarray, coords: np.ndarray) -> EmbedContext:
+    def for_diagnostics(
+        self, data: np.ndarray | None, coords: np.ndarray
+    ) -> EmbedContext:
         """Give evaluators and plotters a temporary context. Save the original."""
         return replace(self, _diagnostics=Diagnostics(data, coords))
 
@@ -180,6 +183,24 @@ def read_neighbors_with_ctx(
         return_distance=return_distance,
         verbose=verbose,
     )
+
+
+def read_features_from_ctx(ctx: EmbedContext) -> np.ndarray:
+    """Load the selected features once if a replay needs more than saved distances."""
+    run = ctx._diagnostics
+    if run is not None and run.loaded_features is not None:
+        return run.loaded_features
+    features = np.asarray(
+        nbio.read_data(
+            ctx.dataset_name,
+            suffix=ctx.data_suffix,
+            drnb_home=ctx.drnb_home,
+            sub_dir=ctx.data_sub_dir,
+        )
+    )
+    if run is not None:
+        run.loaded_features = features
+    return features
 
 
 def read_dataset_from_ctx(ctx: EmbedContext, verbose: bool = False) -> DataSet:

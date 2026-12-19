@@ -6,7 +6,7 @@ from functools import cached_property
 import numpy as np
 
 from drnb.distances import distance_function
-from drnb.embed.context import EmbedContext, read_dataset_from_ctx
+from drnb.embed.context import EmbedContext, read_features_from_ctx
 from drnb.eval.base import EmbeddingEval
 from drnb.triplets import (
     calc_distances,
@@ -164,7 +164,7 @@ class TripletEval(EmbeddingEval):
                 return TripletSample(idx, original)
             if ctx is None:
                 raise ValueError("Must provide data or context to compare distances")
-            X = np.asarray(read_dataset_from_ctx(ctx)[0])
+            X = read_features_from_ctx(ctx)
         return _input_sample(
             X, idx, original, self.random_state, self.n_triplets_per_point, self.metric
         )

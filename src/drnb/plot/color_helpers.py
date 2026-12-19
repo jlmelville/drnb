@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from drnb.embed.context import EmbedContext, read_dataset_from_ctx
+from drnb.embed.context import EmbedContext, read_features_from_ctx
 from drnb.io.dataset import read_palette, read_target
 from drnb.plot.scale import ColorScale
 from drnb.types import EmbeddingInput
@@ -75,9 +75,12 @@ def plot_inputs(
     if callable(color_by) and getattr(color_by, "needs_features", True):
         if ctx is None:
             raise ValueError("Must provide data or context to compute a diagnostic")
-        features, target = read_dataset_from_ctx(ctx)
-        return np.asarray(features), target if y is None else y
-    if y is None and ctx is not None and (color_by is None or hover):
+        data = read_features_from_ctx(ctx)
+    if (
+        y is None
+        and ctx is not None
+        and (color_by is None or hover or data is not None)
+    ):
         y = read_target(
             ctx.dataset_name,
             drnb_home=ctx.drnb_home,

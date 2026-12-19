@@ -6,15 +6,18 @@ from matplotlib import colormaps
 from matplotlib import pyplot as plt
 from matplotlib.collections import PathCollection
 from matplotlib.container import BarContainer
+from matplotlib.figure import Figure
 from scipy.spatial.distance import cdist
 
 from drnb.embed.pipeline import create_pipeline
+from drnb.plot import plot_recipe
 from drnb.triplets import TripletsRequest
 
 
+@pytest.mark.parametrize("replay", [False, True])
 @pytest.mark.parametrize("cached", [False, True])
 def test_pipeline_scores_colors_and_bars_agree_with_the_plotted_pairs(
-    tmp_path, monkeypatch, cached
+    tmp_path, monkeypatch, cached, replay
 ):
     monkeypatch.setattr(plt, "show", lambda: None)
     data = np.random.default_rng(382).normal(size=(40, 5))
@@ -24,22 +27,32 @@ def test_pipeline_scores_colors_and_bars_agree_with_the_plotted_pairs(
         TripletsRequest(seed=341).create_triplets(
             data, "toy", "triplets", drnb_home=tmp_path
         )
+    recipe: dict = dict(
+        color_by="rte",
+        extras=[("rthist", {"normalize": False}), "rpscatter"],
+        alpha_scale=1,
+    )
     pipeline = create_pipeline(
         "pca",
         data_config={"drnb_home": tmp_path},
         eval_metrics=["rte", "rpc"],
-        plot=dict(
-            color_by="rte",
-            extras=[("rthist", {"normalize": False}), "rpscatter"],
-            alpha_scale=1,
-        ),
+        plot=False if replay else recipe,
     )
     existing = set(plt.get_fignums())
     try:
         result = pipeline.run("toy")
-        _, colors, hist, scatter = [
-            plt.figure(i).axes[0] for i in sorted(set(plt.get_fignums()) - existing)
-        ]
+        if replay:
+            if cached:
+                (tmp_path / "data/toy-data.npy").unlink()
+            axes = Figure().subplots(2, 2)
+            plots = plot_recipe(result, axes=axes, **recipe)
+            assert plots == list(axes.flat)
+            assert set(plt.get_fignums()) == existing
+            _, colors, hist, scatter = axes.flat
+        else:
+            _, colors, hist, scatter = [
+                plt.figure(i).axes[0] for i in sorted(set(plt.get_fignums()) - existing)
+            ]
         # The scatterplot gives us every pair, even without a seed or input cache.
         points = np.asarray(scatter.collections[0].get_offsets())
         if cached:
@@ -52,9 +65,11 @@ def test_pipeline_scores_colors_and_bars_agree_with_the_plotted_pairs(
         pairs = points.reshape(len(data), 5, 2, 2)
         closer = pairs[:, :, 0, :] < pairs[:, :, 1, :]
         counts = (closer[:, :, 0] == closer[:, :, 1]).sum(axis=1)
-        rte, rpc = result["evaluations"]
-        assert rte.value == pytest.approx(np.mean(counts / 5))
-        assert rpc.value == pytest.approx(np.corrcoef(points.T)[0, 1], abs=1e-6)
+        # An uncached replay draws a new sample, independent of the original fit.
+        if cached or not replay:
+            rte, rpc = result["evaluations"]
+            assert rte.value == pytest.approx(np.mean(counts / 5))
+            assert rpc.value == pytest.approx(np.corrcoef(points.T)[0, 1], abs=1e-6)
         collection = colors.collections[0]
         assert isinstance(collection, PathCollection)
         np.testing.assert_allclose(
@@ -69,8 +84,6 @@ def test_pipeline_scores_colors_and_bars_agree_with_the_plotted_pairs(
 
 
 def test_replot_from_saved_triplets_without_a_feature_file(tmp_path):
-    from matplotlib.figure import Figure
-
     from drnb.embed.context import EmbedContext
     from drnb.plot.factory import create_plotters
 

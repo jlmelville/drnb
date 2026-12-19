@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Literal, overload
 
 import numpy as np
@@ -13,6 +14,7 @@ if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
     from drnb.plot.colorby import ColorByLike
+    from drnb.plot.grid import GridAxes
 
 
 def embedding_frame(
@@ -88,6 +90,7 @@ def plot_embedding(
     """
     from drnb.plot.color_helpers import get_ctx_from_embed_result
     from drnb.plot.colorby import create_color_by
+    from drnb.plot.factory import plotter_class
 
     coords = get_coords(result)
     ctx = get_ctx_from_embed_result(result)
@@ -96,19 +99,52 @@ def plot_embedding(
     elif labels is not None:
         # The saved palette describes the saved target, not new labels.
         kwargs.setdefault("palette", False)
-    if backend == "seaborn":
-        from drnb.plot.seaborn import SeabornPlotter
+    plotter = plotter_class(backend)(show=show, **kwargs)
+    return plotter.plot(coords, data, labels, ctx, ax, fixed=fixed)
 
-        return SeabornPlotter(show=show, **kwargs).plot(
-            coords, data, labels, ctx, ax, fixed=fixed
-        )
-    if backend == "plotly":
-        from drnb.plot.plotly import PlotlyPlotter
 
-        return PlotlyPlotter(show=show, **kwargs).plot(
-            coords, data, labels, ctx, ax, fixed=fixed
+def plot_recipe(
+    result: Mapping[str, object],
+    *,
+    axes: GridAxes | None = None,
+    show: bool = False,
+    **options,
+):
+    """Replay a pipeline plot configuration on a fresh or saved result.
+
+    Pass the same options as in `create_pipeline(plot=options)` using
+    `plot_recipe(result, **options)`. Returns the target plot, one plot per
+    color_by and then the extras, as editable Matplotlib axes or Plotly figures.
+    Extras always use Matplotlib. Supply a grid of axes in row-major order
+    for a static recipe, or use show=True for immediate standalone display.
+
+    Matching diagnostics share one sample within this call. To compare
+    different calls, use saved triplets or specify the same random_state.
+    """
+    from drnb.plot.color_helpers import get_ctx_from_embed_result, plot_inputs
+    from drnb.plot.factory import create_plotters
+
+    ctx = get_ctx_from_embed_result(result)
+    if ctx is None:
+        raise ValueError("A recipe needs a pipeline or experiment result with context")
+    plotters = create_plotters(dict(show=show, **options))
+    if axes is None:
+        panels = [None] * len(plotters)
+    else:
+        from drnb.plot.grid import grid_axes
+
+        _, grid = grid_axes(
+            1, len(plotters), np.asarray(axes, dtype=object).ravel(), None
         )
-    raise ValueError(f"Unknown plot backend {backend!r}")
+        panels = grid[0]
+
+    coords = get_coords(result)
+    _, labels = plot_inputs(coords, None, None, ctx, None)
+    run_ctx = ctx.for_diagnostics(None, coords)
+    return [
+        plotter.plot(coords, y=labels, ctx=run_ctx, ax=ax)
+        for plotter, ax in zip(plotters, panels, strict=True)
+    ]
 
 
 def result_plot(
