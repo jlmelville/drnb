@@ -341,16 +341,11 @@ def epoch_func(
 
             dist_squared = rdist(pos_coords, other_coords)
 
-            if dist_squared > 0.0:
-                grad_coeff = grad_coeff_rep(dist_squared, grad_args)
-            else:
-                grad_coeff = 0.0
-
+            if dist_squared == 0.0:
+                continue
+            grad_coeff = grad_coeff_rep(dist_squared, grad_args)
             for d in range(dim):
-                if grad_coeff > 0.0:
-                    grad_d = clip(grad_coeff * (pos_coords[d] - other_coords[d]))
-                else:
-                    grad_d = 4.0
+                grad_d = clip(grad_coeff * (pos_coords[d] - other_coords[d]))
                 pos_coords[d] += grad_d * alpha
 
 

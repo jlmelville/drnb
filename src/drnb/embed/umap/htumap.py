@@ -17,7 +17,7 @@ class HTUMAPGradientArgs(NamedTuple):
     b_div_a: float
     a1a: float
     ma: float
-    b2: float
+    b: float
     mba2: float
 
 
@@ -26,7 +26,7 @@ def htumap_grad_coeff_attr(d2: float, grad_args: HTUMAPGradientArgs) -> float:
     a = grad_args.a
     mba2 = grad_args.mba2
 
-    return mba2 / (a + d2)
+    return mba2 / (a + grad_args.b * d2)
 
 
 def htumap_grad_coeff_rep(d2: float, grad_args: HTUMAPGradientArgs) -> float:
@@ -34,7 +34,7 @@ def htumap_grad_coeff_rep(d2: float, grad_args: HTUMAPGradientArgs) -> float:
     ba = grad_args.b_div_a
     ma = grad_args.ma
     a1a = grad_args.a1a
-    b2 = grad_args.b2
+    b2 = 2.0 * grad_args.b
 
     w = pow(1.0 + ba * d2, ma)
     return b2 * pow(w, a1a) / (1.001 - w)
@@ -52,7 +52,7 @@ class HTUMAP(CustomGradientUMAP):
             b_div_a=b / a,
             a1a=(a + 1.0) / a,
             ma=-1.0 * a,
-            b2=b * 2.0,
+            b=b,
             mba2=-2.0 * b * a,
         )
 
