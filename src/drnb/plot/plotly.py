@@ -20,6 +20,7 @@ from drnb.embed.context import (
 )
 from drnb.io.dataset import read_palette
 from drnb.log import log
+from drnb.neighbors.nbrinfo import put_self_first, validate_neighbor_indices
 from drnb.plot.color_helpers import (
     FixedVectorColorBy,
     get_ctx_from_embed_result,
@@ -112,10 +113,9 @@ def plotly_embed_plot(
     if figsize is None:
         figsize = (6.5, 5)
 
-    # as we don't pass a dataframe, the color column is internally called "color"
-    # override that on the legend with the actual name
-    if color_col_name is not None and legend:
-        scatter_kwargs["labels"] = {"color": color_col_name}
+    labels = {}
+    if color_col_name is not None:
+        labels["color"] = str(color_col_name)
 
     # use any category ordering rather than data ordering for the legend/colors
     if isinstance(color_col, pd.Series) and isinstance(
@@ -129,8 +129,6 @@ def plotly_embed_plot(
     if show_colorbar is None:
         show_colorbar = legend
 
-    # I was unable to find a way to get plotly to take an arbitrary vector of hover_data
-    # so we must bind everything into a dataframe
     df = pd.DataFrame(
         {
             "x": -coords[:, 0] if flipx else coords[:, 0],
@@ -140,22 +138,22 @@ def plotly_embed_plot(
         }
     )
 
-    # idx MUST BE the first element of the custom data for clickability
-    hover_data = ["idx"]
-    if hover is not None:
-        df["index"] = hover.index
-        hover_data.append("index")
-        hover_data.extend(list(hover.columns))
-        df = pd.concat(
-            [
-                df,
-                hover.reset_index(drop=True),
-            ],
-            axis=1,
-        )
-        scatter_kwargs["hover_data"] = hover_data
-    # always carry the original index as custom data for click handling
+    # Keep the positional row ID first, independent of the user's index or
+    # hover names (which may themselves include "x", "color" or "idx").
     scatter_kwargs["custom_data"] = ["idx"]
+    if hover is not None:
+        if len(hover) != len(coords):
+            raise ValueError("Expected one hover row per embedded point")
+        df["index"] = hover.index
+        hover_data = ["idx", "index"]
+        for i, (name, values) in enumerate(hover.items()):
+            key = f"hover_{i}"
+            df[key] = values.array
+            # Plotly collapses tooltip entries with the same display label.
+            labels[key] = f"target.{name}" if name in df.columns else str(name)
+            hover_data.append(key)
+        scatter_kwargs["hover_data"] = hover_data
+    scatter_kwargs["labels"] = labels
 
     # pylint:disable=no-member
     plot = (
@@ -271,7 +269,10 @@ class PlotlyPlotter:
         _: Axes | None = None,
     ) -> go.Figure | go.FigureWidget:
         """Plot the embedded data."""
-        if data is None and not isinstance(self.color_by, FixedVectorColorBy):
+        if data is None and (
+            not isinstance(self.color_by, FixedVectorColorBy)
+            or (self.hover and ctx is not None)
+        ):
             if ctx is None:
                 raise ValueError("Must provide data")
             dataset = read_dataset_from_ctx(ctx)
@@ -280,6 +281,10 @@ class PlotlyPlotter:
                 y = dataset[1]
 
         coords = get_coords(embedding_result)
+        # Capture the labels before a diagnostic replaces y with its scores.
+        hover = (
+            y.loc[:, self.hover] if self.hover and isinstance(y, pd.DataFrame) else None
+        )
 
         title = self.title
         palette = self.palette
@@ -345,12 +350,6 @@ class PlotlyPlotter:
         else:
             alpha_scale = self.alpha_scale
 
-        hover = None
-        if self.hover is not None:
-            if isinstance(y, pd.DataFrame):
-                hover = y.loc[:, self.hover]
-                hover.index = y.index
-
         fig = plotly_embed_plot(
             coords,
             color_col=y,
@@ -373,7 +372,7 @@ class PlotlyPlotter:
 
         output_fig: go.Figure | go.FigureWidget = fig
         if self.clickable:
-            click_fig = self.make_clickable(fig, ctx)
+            click_fig = self.make_clickable(fig, ctx, n_items=len(coords))
             display(click_fig)
             output_fig = click_fig
         else:
@@ -388,6 +387,8 @@ class PlotlyPlotter:
         self,
         fig: go.Figure,
         ctx: EmbedContext | None,
+        *,
+        n_items: int | None = None,
     ) -> go.FigureWidget | go.Figure:
         """Make the PlotlyPlotter object clickable."""
         if ctx is None:
@@ -406,9 +407,9 @@ class PlotlyPlotter:
                 self.clickable_metric,
             )
             return fig
-        neighbor_idx = knn.idx[:, 1:]
-
-        return clickable_neighbors(fig, neighbor_idx)
+        # For similarities such as a dot product, self need not rank first.
+        put_self_first(knn.idx, None, self.clickable_metric, exclude_self=True)
+        return clickable_neighbors(fig, knn.idx[:, 1:], n_items=n_items)
 
     def get_palette(self, ctx: EmbedContext | None) -> dict | None:
         """Get the palette for the PlotlyPlotter object, if it exists."""
@@ -431,99 +432,51 @@ class PlotlyPlotter:
         return {}
 
 
-# Setting a click-handler is made a lot harder by the points being split by category
-# Perhaps there is a way to map back to the original position of the points that I
-# don't know about. For now, this assumes that custom data was passed to the plot
-# creation and the original index into the data is the first element of custom data
-# for each point. Then a dict is built mapping from that original index to a tuple of
-# the trace index and then index within that trace of the point. This allows to find
-# the location of a point based on its original index into the plot data location
-def clickable_neighbors(plot: go.Figure, nn: np.ndarray) -> go.FigureWidget:
-    """Make a Plotly plot display the nearest neighbors when clicked."""
-    f = go.FigureWidget(plot)
+def clickable_neighbors(
+    plot: go.Figure, nn: np.ndarray, *, n_items: int | None = None
+) -> go.FigureWidget:
+    """Highlight input neighbors by original row ID, even across category traces."""
+    validate_neighbor_indices(nn, n_items)
+    widget = go.FigureWidget(plot)
+    positions = {
+        int(row[0]): (i, j)
+        for i, trace in enumerate(widget.data)
+        for j, row in enumerate(trace.customdata)
+    }
+    sizes = [trace.marker.size for trace in widget.data]
+    symbols = [trace.marker.symbol for trace in widget.data]
+    selected = None
 
-    selected_symbol = "diamond"
-    unselected_symbol = f.data[0].marker.symbol
-    selected_size = f.data[0].marker.size * 1.5
-
-    normal_size = f.data[0].marker.size
-    nbr_size = f.data[0].marker.size * 2
-
-    sizes = []
-    symbols = []
-
-    # dict to store a mapping from original index to (trace_idx, new_idx)
-    plot_idx = {}
-
-    for i, datum in enumerate(f.data):
-        datum.marker.size = [datum.marker.size] * len(datum.x)
-        sizes.append([normal_size] * len(datum.x))
-        symbols.append([unselected_symbol] * len(datum.x))
-        # assumes that the first element of each point's custom data is its index in
-        # the original data
-        for j, idx in enumerate(datum.customdata):
-            plot_idx[idx[0]] = (i, j)
-
-    selected_point: tuple[int, int] | None = None
-
-    # For some reason, when using the FigureWidget, a default outline_width is applied
-    # which is not present with `fig.show`, so force it to 0.0 here
-    for datum in f.data:
-        datum.marker.line.width = 0.0
-
-    def reset_styles():
-        for i, datum in enumerate(f.data):
-            n_points = len(datum.x)
-            sizes[i] = [normal_size] * n_points
-            symbols[i] = [unselected_symbol] * n_points
-        with f.batch_update():
-            for i, datum in enumerate(f.data):
-                datum.marker.size = sizes[i]
-                datum.marker.symbol = symbols[i]
-
-    # pylint:disable=unused-argument
-    def highlight_nbrs(selector, points, trace):
-        nonlocal selected_point
+    def highlight_neighbors(trace, points, state):
+        nonlocal selected
         if not points.point_inds:
             return
+        i, j = points.trace_index, points.point_inds[0]
+        selected = None if selected == (i, j) else (i, j)
+        marker_sizes = [
+            [size] * len(t.x) for size, t in zip(sizes, widget.data, strict=True)
+        ]
+        marker_symbols = [
+            [s] * len(t.x) for s, t in zip(symbols, widget.data, strict=True)
+        ]
+        if selected is not None:
+            marker_sizes[i][j] *= 1.5
+            marker_symbols[i][j] = "diamond"
+            row = int(trace.customdata[j][0])
+            for neighbor in nn[row]:
+                # Plotly omits rows with a missing category.
+                if neighbor in positions:
+                    t, k = positions[neighbor]
+                    marker_sizes[t][k] = 2 * sizes[t]
+        with widget.batch_update():
+            for t, datum in enumerate(widget.data):
+                datum.marker.size = marker_sizes[t]
+                datum.marker.symbol = marker_symbols[t]
 
-        trace_index = points.trace_index
-        idx = points.point_inds[0]
-        # again, the 0 index is assuming that the first element of the custom data is
-        # the old index
-        # Numeric hover columns can promote the entire customdata array to float.
-        old_idx = int(f.data[trace_index].customdata[idx][0])
-        idx_nbrs = nn[old_idx]
-
-        # toggle off if the same point is clicked again
-        if selected_point == (trace_index, idx):
-            reset_styles()
-            selected_point = None
-            return
-
-        # reset any prior selection before applying a new one
-        reset_styles()
-        selected_point = (trace_index, idx)
-
-        new_size = nbr_size
-        new_symbol = selected_symbol
-        click_size = selected_size
-        symbols[trace_index][idx] = new_symbol
-        sizes[trace_index][idx] = click_size
-
-        for j in idx_nbrs:
-            nbr_trace_idx, nbr_new_idx = plot_idx[j]
-            sizes[nbr_trace_idx][nbr_new_idx] = new_size
-
-        with f.batch_update():
-            for i, datum in enumerate(f.data):
-                datum.marker.size = sizes[i]
-                datum.marker.symbol = symbols[i]
-
-    for datum in f.data:
-        datum.on_click(highlight_nbrs)
-
-    return f
+    for trace in widget.data:
+        trace.marker.line.width = 0
+        trace.on_click(highlight_neighbors)
+    return widget
 
 
 def plotly_result_plot(embed_result: dict, **kwargs):
