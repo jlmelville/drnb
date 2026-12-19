@@ -150,7 +150,12 @@ class Experiment:
         )
 
     def run(self):
-        """Run the experiment, checkpointing each dataset/method pair as soon as it completes."""
+        """Run and checkpoint each dataset/method pair as it completes.
+
+        A matching run can reuse saved coordinates for missing scores. Changing
+        method settings or the evaluation list can refit and replace a result.
+        Use a new experiment name to keep the original results.
+        """
         import drnb.embed.pipeline as pl
 
         self.name = ensure_experiment_name(self.name)
@@ -446,7 +451,10 @@ class Experiment:
         methods: list[str] | str | None = None,
         metrics: list[str] | str | None = None,
     ):
-        """Compare scores. Each selection accepts one name or an ordered list."""
+        """Compare scores. Each selection accepts one name or an ordered list.
+
+        Warn when methods shown for a dataset have different recorded inputs.
+        """
         return to_df_report(self, datasets=datasets, methods=methods, metrics=metrics)
 
     def _version_for(self, method_name: str, dataset: str) -> Any:
@@ -578,6 +586,9 @@ class Experiment:
         stored scores. Short names must be unambiguous as in to_df(). Captions
         show full metric labels and a dash for missing scores. Plotting never
         recomputes the annotations.
+
+        Different recorded inputs in a row trigger a warning. Use align=False
+        if the points do not correspond in the same order across methods.
         """
         return plot_report(
             self,

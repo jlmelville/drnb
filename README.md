@@ -137,13 +137,22 @@ diagnostics from live data. If they differ, you can still read the original scor
 Restore the original input to resume. Older checkpoints, custom feature files and edits
 outside the data pipeline lack this protection.
 
+Keep older experiments for reference. Before computing new scores or diagnostics
+on saved coordinates, check that the original features and row order still match.
+If you cannot establish that, prepare the data again and fit the methods you need
+under a new experiment name. Changing the evaluation list and calling `exp.run()`
+can refit a method and replace its saved result.
+
 When merging experiments, keep each fit's source folder available for missing scores
 and diagnostics. Different inputs can produce identical projected coordinates.
 `merge_experiments` therefore checks the original inputs before pooling scores for
 the same method and dataset. If either fit lacks that record, pass
 `assume_same_input=True` only after checking that the features and row order match.
 This option cannot override different coordinates or a known input mismatch.
-You can still compare separate methods side by side without it.
+You can still compare separate methods side by side. `exp.to_df()` and `exp.plot()`
+warn when methods shown for the same dataset have different recorded inputs.
+Missing records alone are silent. Use `exp.plot(align=False)` if the rows do
+not correspond across methods.
 
 ### Embedding
 

@@ -111,6 +111,39 @@ def test_grid_captions_distinguish_stored_scores_and_missing_values(
         plt.close(fig)
 
 
+def test_only_visible_methods_with_different_known_inputs_warn(
+    comparison, tmp_path, monkeypatch, caplog
+):
+    from drnb.embed.context import EmbedContext
+    from drnb.eval.base import EvalResult
+    from drnb.experiment import read_experiment
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    for method, digests in [("a", ["x", "x", "x"]), ("b", ["y", "x", None])]:
+        for dataset, digest in zip(comparison.datasets, digests, strict=True):
+            result = comparison.result(method, dataset)
+            result["context"] = EmbedContext(dataset, method, input_digest=digest)
+            result["evaluations"] = [EvalResult("score", "score", 0.5)]
+    comparison.result("a", "one")["evaluations"].append(EvalResult("extra", "extra", 1))
+    comparison.save()
+    saved = read_experiment("grid")
+    caplog.set_level("WARNING", logger="drnb")
+    saved.to_df(datasets=["two", "three"])
+    saved.to_df(methods="a")
+    saved.to_df(metrics="extra")
+    assert not caplog.messages
+
+    axes = Figure().subplots(1, 2)
+    saved.plot(datasets="one", axes=axes, labels=np.arange(3), metrics="score")
+    assert all(ax.collections for ax in axes)
+    (warning,) = caplog.messages
+    assert "'one'" in warning and "different inputs (a vs b)" in warning
+
+    caplog.clear()
+    assert saved.to_df(metrics="score").shape == (3, 2)
+    assert caplog.messages == [warning]
+
+
 def test_row_legend_respects_different_saved_targets(comparison, tmp_path):
     from drnb.embed.context import EmbedContext
 
