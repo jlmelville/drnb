@@ -87,12 +87,8 @@ def leopold(
 
     if optargs is None:
         optargs = {"decay_alpha": True}
-    # specifying learning_rate takes precedence over any value of alpha set in opt args
-    if learning_rate is not None:
-        optargs["alpha"] = learning_rate
-
     nobs = X.shape[0]
-    optim = create_opt(nobs, opt, optargs)
+    optim = create_opt(nobs, opt, optargs, learning_rate=learning_rate)
     rng_state = setup_rngn(nobs, random_state)
 
     Y = standard_neighbor_init(

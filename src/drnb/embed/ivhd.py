@@ -50,14 +50,8 @@ def ivhd(
     clip_grad: float = 4.0,
 ) -> np.ndarray:
     """Embed data using IVHD."""
-    if optargs is None:
-        optargs = {}
-    # specifying learning_rate takes precedence over any value of alpha set in opt args
-    if learning_rate is not None:
-        optargs["alpha"] = learning_rate
-
     nobs = knn_idx.shape[0]
-    optim = create_opt(nobs, opt, optargs)
+    optim = create_opt(nobs, opt, optargs, learning_rate=learning_rate)
     rng_state = setup_rngn(nobs, random_state)
 
     Y = standard_neighbor_init(
@@ -259,14 +253,8 @@ def xvhd(
     clip_grad: float = 4.0,
 ) -> np.ndarray:
     """Embed data using XVHD."""
-    if optargs is None:
-        optargs = {}
-    # specifying learning_rate takes precedence over any value of alpha set in opt args
-    if learning_rate is not None:
-        optargs["alpha"] = learning_rate
-
     nobs = knn_idx.shape[0]
-    optim = create_opt(nobs, opt, optargs)
+    optim = create_opt(nobs, opt, optargs, learning_rate=learning_rate)
     rng_state = setup_rngn(nobs, random_state)
 
     Y = standard_neighbor_init(

@@ -20,18 +20,24 @@ class OptimizerProtocol(Protocol):
 
 
 def create_opt(
-    nobs: int, opt: str | OptimizerProtocol, optargs=None
+    nobs: int,
+    opt: str | OptimizerProtocol,
+    optargs: dict | None = None,
+    *,
+    learning_rate: float | None = None,
 ) -> OptimizerProtocol:
-    """Create optimizer object by name."""
+    """Build an optimizer without changing the caller's reusable options.
+
+    An explicit learning rate overrides alpha for this fit only.
+    """
     # allow creation of optimizer object directly
     if not isinstance(opt, str):
         return opt
 
-    if optargs is None:
-        optargs = {}
-
-    optargs["nobs"] = nobs
-    optargs["ndim"] = 2
+    options = dict(optargs or {})
+    if learning_rate is not None:
+        options["alpha"] = learning_rate
+    options.update(nobs=nobs, ndim=2)
 
     if opt == "steepd":
         optim = SteepestDescent
@@ -45,7 +51,7 @@ def create_opt(
         optim = AdaBelief
     else:
         raise ValueError(f"Unknown optimizer {opt}")
-    return optim(**optargs)
+    return optim(**options)
 
 
 @numba.jit(nopython=True, fastmath=True)

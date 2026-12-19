@@ -87,10 +87,7 @@ def setup_opt(
     """Setup the optimizer."""
     if optargs is None:
         optargs = {"decay_alpha": True}
-    # specifying learning_rate takes precedence over any value of alpha set in opt args
-    if learning_rate is not None:
-        optargs["alpha"] = learning_rate
-    return create_opt(nobs, opt, optargs)
+    return create_opt(nobs, opt, optargs, learning_rate=learning_rate)
 
 
 def knn_pca(
