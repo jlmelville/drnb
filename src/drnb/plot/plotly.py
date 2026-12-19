@@ -18,6 +18,7 @@ from drnb.embed.context import (
 )
 from drnb.log import log
 from drnb.neighbors.nbrinfo import put_self_first, validate_neighbor_indices
+from drnb.plot.align import kabsch_best_align
 from drnb.plot.color_helpers import get_palette, plot_inputs
 from drnb.plot.common import embedding_frame
 from drnb.plot.palette import Palette, prepare_colors
@@ -247,6 +248,8 @@ class PlotlyPlotter:
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,
         ax: Axes | None = None,
+        *,
+        fixed: np.ndarray | None = None,
     ) -> go.Figure | go.FigureWidget:
         """Plot the embedded data."""
         if ax is not None:
@@ -295,7 +298,7 @@ class PlotlyPlotter:
             len(coords), self.cex, self.alpha_scale, opaque_legend=self.legend
         )
         fig = plotly_embed_plot(
-            coords,
+            kabsch_best_align(fixed, coords),
             color_col=y,
             cex=math.sqrt(cex),
             alpha_scale=alpha_scale,

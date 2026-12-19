@@ -11,6 +11,7 @@ from matplotlib.axes import Axes
 from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.log import log
+from drnb.plot.align import kabsch_best_align
 from drnb.plot.color_helpers import get_palette, plot_inputs
 from drnb.plot.palette import Palette, prepare_colors
 from drnb.plot.util import (
@@ -174,6 +175,8 @@ class SeabornPlotter:
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,
         ax: Axes | None = None,
+        *,
+        fixed: np.ndarray | None = None,
     ) -> Axes:
         """Plot the embedded data."""
         coords = get_coords(embedded)
@@ -203,7 +206,7 @@ class SeabornPlotter:
 
         cex, alpha_scale = point_style(len(coords), self.cex, self.alpha_scale)
         ax_out = sns_embed_plot(
-            coords,
+            kabsch_best_align(fixed, coords),
             color_col=y,
             cex=cex,
             alpha_scale=alpha_scale,

@@ -1,7 +1,9 @@
 import numpy as np
 
 
-def kabsch(fixed: np.ndarray, moving: np.ndarray) -> np.ndarray:
+def kabsch(
+    fixed: np.ndarray, moving: np.ndarray, *, allow_reflection: bool = False
+) -> np.ndarray:
     """Compute the optimal rotation matrix using the Kabsch algorithm.
 
     Parameters
@@ -10,6 +12,8 @@ def kabsch(fixed: np.ndarray, moving: np.ndarray) -> np.ndarray:
         The reference/target coordinates that stay fixed
     moving : np.ndarray
         The source coordinates that will be transformed
+    allow_reflection : bool
+        Allow a reflection if it improves the fit.
     """
     centroid_fixed = np.mean(fixed, axis=0)
     centroid_moving = np.mean(moving, axis=0)
@@ -23,7 +27,7 @@ def kabsch(fixed: np.ndarray, moving: np.ndarray) -> np.ndarray:
     U, _, Vt = np.linalg.svd(H)
 
     # Points are row vectors. Correct a reflection on just one singular vector.
-    if np.linalg.det(U @ Vt) < 0:
+    if not allow_reflection and np.linalg.det(U @ Vt) < 0:
         U[:, -1] *= -1
     return U @ Vt
 
@@ -79,33 +83,14 @@ def kabsch_align(
 
 
 def kabsch_best_align(
-    fixed: np.ndarray,
+    fixed: np.ndarray | None,
     moving: np.ndarray,
 ) -> np.ndarray:
-    """Find the best alignment between fixed and moving points, considering reflection.
+    """Align for display, leaving points unchanged without a reference.
 
-    Tries both original and reflected versions of moving points and returns the
-    alignment with lower RMSD.
-
-    Parameters
-    ----------
-    fixed : np.ndarray
-        The reference/target coordinates that stay fixed
-    moving : np.ndarray
-        The source coordinates that will be transformed
-
-    Returns
-    -------
-    np.ndarray
-        The best aligned coordinates
+    The unrestricted orthogonal fit already includes reflections.
     """
-    # Try original alignment
-    transformed, rmsd_orig = kabsch_align(fixed, moving, return_rmsd=True)
-
-    # Try reflected alignment
-    moving_reflected = moving * np.array([-1, 1])
-    transformed_reflected, rmsd_reflected = kabsch_align(
-        fixed, moving_reflected, return_rmsd=True
-    )
-
-    return transformed_reflected if rmsd_reflected < rmsd_orig else transformed
+    if fixed is None:
+        return moving
+    rotation = kabsch(fixed, moving, allow_reflection=True)
+    return transform_points(fixed, moving, rotation)

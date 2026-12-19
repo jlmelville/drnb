@@ -6,7 +6,6 @@ import numpy as np
 import pandas as pd
 
 from drnb.embed import get_coords
-from drnb.plot.align import kabsch_best_align
 from drnb.types import EmbedResult
 
 if TYPE_CHECKING:
@@ -79,15 +78,14 @@ def plot_embedding(
     or clickable widget. By default the caller controls display. Pass labels
     in point order to override the saved target and its palette. A diagnostic such as
     color_by="lid" uses the original data, supplied here or read from the
-    result context. Use fixed to align to another set of coordinates.
+    result context. Use fixed to align the display to another set of
+    coordinates. Diagnostics always receive the original embedding.
     Other options go to the selected plotter.
     """
     from drnb.plot.color_helpers import get_ctx_from_embed_result
     from drnb.plot.colorby import create_color_by
 
     coords = get_coords(result)
-    if fixed is not None:
-        coords = kabsch_best_align(fixed, coords)
     ctx = get_ctx_from_embed_result(result)
     if color_by is not None:
         kwargs["color_by"] = create_color_by(color_by)
@@ -97,11 +95,15 @@ def plot_embedding(
     if backend == "seaborn":
         from drnb.plot.seaborn import SeabornPlotter
 
-        return SeabornPlotter(show=show, **kwargs).plot(coords, data, labels, ctx, ax)
+        return SeabornPlotter(show=show, **kwargs).plot(
+            coords, data, labels, ctx, ax, fixed=fixed
+        )
     if backend == "plotly":
         from drnb.plot.plotly import PlotlyPlotter
 
-        return PlotlyPlotter(show=show, **kwargs).plot(coords, data, labels, ctx, ax)
+        return PlotlyPlotter(show=show, **kwargs).plot(
+            coords, data, labels, ctx, ax, fixed=fixed
+        )
     raise ValueError(f"Unknown plot backend {backend!r}")
 
 

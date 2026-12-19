@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from matplotlib.axes import Axes
+from matplotlib.collections import PathCollection
 from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
 
@@ -29,6 +30,27 @@ def test_axis_flips_are_display_only(backend):
         assert fig.layout.yaxis.scaleanchor == "x"
     np.testing.assert_array_equal(displayed, -original)
     np.testing.assert_array_equal(coords, original)
+
+
+def test_alignment_changes_positions_only_for_a_coordinate_based_diagnostic():
+    fixed = np.array([[0.0, 0.0], [2.0, 0.0], [1.0, 3.0]])
+    moving = fixed + [10.0, 0.0]
+
+    def highlight_right(_, __, coords, ctx):
+        return np.where(coords[:, 0] > 11, "#ff0000", "#0000ff")
+
+    options = dict(data=moving, fixed=fixed, color_by=highlight_right, alpha_scale=1.0)
+    ax = plot_embedding(moving, backend="seaborn", ax=Figure().subplots(), **options)
+    points = ax.collections[0]
+    assert isinstance(points, PathCollection)
+    np.testing.assert_allclose(np.asarray(points.get_offsets()), fixed, atol=1e-12)
+    np.testing.assert_allclose(
+        np.asarray(points.get_facecolor())[:, :3], [[0, 0, 1], [1, 0, 0], [0, 0, 1]]
+    )
+    fig = plot_embedding(moving, backend="plotly", **options)
+    trace = fig.data[0]
+    np.testing.assert_allclose(np.column_stack((trace.x, trace.y)), fixed, atol=1e-12)
+    assert list(trace.marker.color) == ["#0000ff", "#ff0000", "#0000ff"]
 
 
 def test_embedding_panel_keeps_shared_ticks_and_requested_legend():
@@ -166,7 +188,6 @@ def test_colorbar_preserves_plotter_legend_option():
 @pytest.mark.parametrize("values", [[1.0, np.nan, 4.0], [4.0, 4.0, 4.0]])
 def test_fixed_colors_match_the_colorbar_without_loading_a_dataset(values):
     from matplotlib import colormaps
-    from matplotlib.collections import PathCollection
     from matplotlib.colors import Normalize
 
     fig = Figure()
