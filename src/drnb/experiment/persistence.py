@@ -78,8 +78,9 @@ def shard_dir(
 class LazyResult(Mapping[str, Any]):
     """Read a result one field at a time. Reporting needs only the JSON index."""
 
-    def __init__(self, shard_dir: Path):
+    def __init__(self, shard_dir: Path, *, drnb_home: Path | str | None = None):
         self.shard_dir = shard_dir
+        self.drnb_home = Path(drnb_home) if drnb_home is not None else None
         self._values: dict[str, Any] = {}
         self._complete = False
 
@@ -130,7 +131,22 @@ class LazyResult(Mapping[str, Any]):
                 with np.load(self.shard_dir / entry["file"]) as data:
                     return data[data.files[0]]
             case "context":
-                return context_from_dict(entry.get("value"))
+                ctx = context_from_dict(entry.get("value"))
+                if (
+                    ctx is not None
+                    and (digest := entry.get("input_digest")) is not None
+                ):
+                    ctx.input_digest = digest
+                    # A moved home can supply the same rows. Live reads still
+                    # have to match the saved digest before they can use them.
+                    if (
+                        self.drnb_home is not None
+                        and ctx.drnb_home is not None
+                        and ctx.drnb_home != self.drnb_home
+                        and not ctx.drnb_home.exists()
+                    ):
+                        ctx.drnb_home = self.drnb_home
+                return ctx
             case "eval_result":
                 return eval_from_dict(entry["value"])
             case "eval_results":
@@ -173,6 +189,9 @@ def write_result_shard(
     for key, value in embed_result.items():
         if key == "context":
             entries[key] = {"type": "context", "value": context_to_dict(value)}
+            # Keep optional metadata outside the constructor args for old readers.
+            if getattr(value, "input_digest", None) is not None:
+                entries[key]["input_digest"] = value.input_digest
             continue
         if isinstance(value, np.ndarray):
             filename = f"{key}.npz"

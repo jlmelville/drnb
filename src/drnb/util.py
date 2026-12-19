@@ -1,10 +1,19 @@
 import datetime
+import hashlib
 from collections.abc import Sequence
 
 import numpy as np
 import pandas as pd
 
 from drnb.types import ActionConfig
+
+
+def array_digest(values: np.ndarray) -> str:
+    """Identify ordered numeric values independently of array strides."""
+    digest = hashlib.sha256(f"{values.shape}:{values.dtype.str}".encode())
+    if values.size:
+        digest.update(memoryview(np.ascontiguousarray(values)).cast("B"))
+    return digest.hexdigest()
 
 
 def as_action_list(

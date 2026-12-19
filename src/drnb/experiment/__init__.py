@@ -133,7 +133,7 @@ class Experiment:
         shard_path = shard_dir(
             self.name, self.drnb_home, method_name, dataset, run_record, create=False
         )
-        return LazyResult(shard_path)
+        return LazyResult(shard_path, drnb_home=self.drnb_home)
 
     def _write_result_shard(
         self, method_name: str, dataset: str, embed_result: dict

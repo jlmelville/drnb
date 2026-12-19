@@ -29,7 +29,7 @@ from drnb.neighbors.compute import NeighborsRequest, create_neighbors_request
 from drnb.preprocess import filter_columns, numpyfy, scale_data
 from drnb.triplets import TripletsRequest, create_triplets_request
 from drnb.types import ActionConfig
-from drnb.util import dts_to_str
+from drnb.util import array_digest, dts_to_str
 
 
 @dataclass
@@ -138,40 +138,42 @@ class DatasetPipeline:
             neighbors_output_paths = writer.calculate_neighbors(data, name)
             triplets_output_paths = writer.calculate_triplets(data, name)
 
-        def published(paths: list[str]) -> list[str]:
-            if writer is self:
-                return paths
-            return stringify_paths(self._destination(Path(p)) for p in paths)
+            def published(paths: list[str]) -> list[str]:
+                if writer is self:
+                    return paths
+                return stringify_paths(self._destination(Path(p)) for p in paths)
 
-        created_on = dts_to_str()
+            created_on = dts_to_str()
 
-        result = DatasetPipelineResult(
-            self,
-            data_shape=data.shape,
-            data_output_paths=published(data_output_paths),
-            target_shape=target_shape,
-            target_output_paths=published(target_output_paths),
-            started_on=started_on,
-            created_on=created_on,
-            updated_on=created_on,
-            neighbors_output_paths=published(neighbors_output_paths),
-            triplets_output_paths=published(triplets_output_paths),
-            tags=tags,
-            url=url,
-            n_na_rows=n_na_rows,
-            n_duplicates=n_duplicates,
-            reduce_result=reduce_result,
-            data_cols=data_cols,
-            target_cols=target_cols,
-        )
-        log.info("Writing pipeline result for %s", name)
-        write_json(
-            result,
-            name=name,
-            drnb_home=self.drnb_home,
-            sub_dir=self.data_sub_dir,
-            suffix="pipeline",
-        )
+            values = numpyfy(data)
+            result = DatasetPipelineResult(
+                self,
+                data_shape=data.shape,
+                input_digest=None if values.dtype.hasobject else array_digest(values),
+                data_output_paths=published(data_output_paths),
+                target_shape=target_shape,
+                target_output_paths=published(target_output_paths),
+                started_on=started_on,
+                created_on=created_on,
+                updated_on=created_on,
+                neighbors_output_paths=published(neighbors_output_paths),
+                triplets_output_paths=published(triplets_output_paths),
+                tags=tags,
+                url=url,
+                n_na_rows=n_na_rows,
+                n_duplicates=n_duplicates,
+                reduce_result=reduce_result,
+                data_cols=data_cols,
+                target_cols=target_cols,
+            )
+            log.info("Writing pipeline result for %s", name)
+            write_json(
+                result,
+                name=name,
+                drnb_home=writer.drnb_home,
+                sub_dir=writer.data_sub_dir,
+                suffix="pipeline",
+            )
 
         return result
 
@@ -221,6 +223,8 @@ class DatasetPipeline:
         samples = home / dataset_cache_dir(self.data_sub_dir, "triplets")
         prefix = escape(name)
         dependencies = set(graphs.glob(f"{prefix}.*.idx.*"))
+        # A failed metadata write must not leave old input identity on new rows.
+        dependencies.update((home / self.data_sub_dir).glob(f"{prefix}-pipeline.json"))
         # Several metrics share name.count.seed.idx, so check distances too.
         dependencies.update(
             p
@@ -516,6 +520,7 @@ class DatasetPipelineResult:
     tags: list = field(default_factory=list)
     data_cols: list[int] | list[str] | None = field(default_factory=list)
     target_cols: list[str] | None = field(default_factory=list)
+    input_digest: str | None = None
 
 
 def create_data_pipeline(

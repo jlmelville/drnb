@@ -53,6 +53,7 @@ class EmbedContext:
         target_suffix: Suffix of the target file selected by the dataset reader.
         data_suffix: Feature file suffix. A custom file cannot reuse the default
             dataset's cached neighbor graphs or triplet distances.
+        input_digest: Ordered feature identity recorded when the input was prepared.
     """
 
     dataset_name: str
@@ -65,6 +66,7 @@ class EmbedContext:
     experiment_name: str | None = None
     target_suffix: str = dataio.TARGET_SUFFIX
     data_suffix: str = dataio.DATA_SUFFIX
+    input_digest: str | None = field(default=None, kw_only=True)
     _diagnostics: Diagnostics | None = field(
         default=None, repr=False, compare=False, kw_only=True
     )
@@ -94,11 +96,32 @@ class EmbedContext:
     def input_cache_name(self) -> str | None:
         """Only the default feature file in each folder owns the named caches."""
         suffix = nbio.ensure_suffix(self.data_suffix, self.data_sub_dir)
-        return (
-            self.dataset_name
-            if suffix == nbio.ensure_suffix(dataio.DATA_SUFFIX)
-            else None
-        )
+        if suffix != nbio.ensure_suffix(dataio.DATA_SUFFIX):
+            return None
+        self.check_input()
+        return self.dataset_name
+
+    def current_input_digest(self) -> str | None:
+        """Read the prepared row identity without loading the feature matrix."""
+        try:
+            metadata = dataio.read_data_pipeline(
+                self.dataset_name, self.drnb_home, self.data_sub_dir
+            )
+        except FileNotFoundError:
+            return None
+        return metadata.get("input_digest")
+
+    def check_input(self) -> None:
+        """Keep saved coordinates separate from a replacement input."""
+        if (
+            self.input_digest is not None
+            and self.current_input_digest() != self.input_digest
+        ):
+            raise ValueError(
+                f"Cannot match the current input for {self.dataset_name!r} to "
+                "the saved embedding. Restore the original dataset or start a "
+                "new experiment. Saved coordinates and scores are still available."
+            )
 
     @property
     def embed_method_label(self) -> str:
@@ -197,6 +220,7 @@ def read_features_from_ctx(ctx: EmbedContext) -> np.ndarray:
     run = ctx._diagnostics
     if run is not None and run.loaded_features is not None:
         return run.loaded_features
+    ctx.check_input()
     features = np.asarray(
         nbio.read_data(
             ctx.dataset_name,
@@ -212,6 +236,7 @@ def read_features_from_ctx(ctx: EmbedContext) -> np.ndarray:
 
 def read_dataset_from_ctx(ctx: EmbedContext, verbose: bool = False) -> DataSet:
     """Read the dataset from the context."""
+    ctx.check_input()
     return dataio.read_dataset(
         dataset=ctx.dataset_name,
         drnb_home=ctx.drnb_home,

@@ -280,6 +280,7 @@ class EmbedderPipeline:
         )
         log.info("Getting dataset %s", ctx.dataset_name)
         x, y = self.reader.read_data(ctx.dataset_name)
+        input_digest = ctx.current_input_digest() if ctx.input_cache_name else None
 
         log.info("Embedding")
         if isinstance(self.embedder, list):
@@ -327,6 +328,7 @@ class EmbedderPipeline:
             for plotter in self.plotters:
                 plotter.plot(embedding_result, data=x, y=y, ctx=run_ctx)
 
+        ctx.input_digest = input_digest
         embedding_result["context"] = ctx
         return embedding_result
 

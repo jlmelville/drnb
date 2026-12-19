@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from drnb.embed.context import read_features_from_ctx
 from drnb.eval.base import evaluate_embedding
 from drnb.experiment.common import (
     RUN_STATUS_COMPLETED,
@@ -38,7 +39,6 @@ def run_missing_evaluations(
     missing_labels: set[str],
     expected_labels: list[str],
 ) -> dict:
-    x = pipeline.reader.read_data(dataset)[0]
     filtered_evaluators = [
         ev
         for ev in pipeline.evaluators
@@ -46,9 +46,13 @@ def run_missing_evaluations(
     ]
     if not filtered_evaluators:
         return embed_result
-    new_evals = evaluate_embedding(
-        filtered_evaluators, x, embed_result, ctx=embed_result.get("context")
-    )
+    ctx = embed_result.get("context")
+    if ctx is not None and ctx.input_digest is not None:
+        # Use the same source as the saved graphs, even after an experiment merge.
+        x = read_features_from_ctx(ctx)
+    else:
+        x = pipeline.reader.read_data(dataset)[0]
+    new_evals = evaluate_embedding(filtered_evaluators, x, embed_result, ctx=ctx)
     existing_evals = embed_result.get("evaluations", [])
     merged = merge_eval_results_by_label(existing_evals, new_evals, expected_labels)
     embed_result["evaluations"] = merged

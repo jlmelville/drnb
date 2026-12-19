@@ -127,9 +127,15 @@ from their notebook directory to prepare the datasets for the first comparison b
 
 You can add graph widths or metrics to the same input. If the features or row order change,
 use a new dataset name or refresh all saved graphs, triplets and labels together. The data
-pipeline stages replacements when caches exist, so allow space for a second copy during
-the write. Start a new experiment after changing the rows. Resuming an old one can reuse
-coordinates from the previous input.
+pipeline stages replacements of prepared datasets, so allow space for a second copy during
+the write. Start a new experiment after changing the rows.
+
+For numeric features prepared and embedded with this version, drnb checks the ordered
+features recorded by the data pipeline before adding scores to a saved fit or plotting
+diagnostics from live data. If they differ, you can still read the original scores with
+`exp.to_df()` and plot the saved coordinates with `plot_embedding(result["coords"])`.
+Restore the original input to resume. Older checkpoints, custom feature files and edits
+outside the data pipeline lack this protection.
 
 ### Embedding
 

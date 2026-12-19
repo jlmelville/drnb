@@ -508,6 +508,51 @@ def test_merge_raises_on_method_config_conflict(monkeypatch, tmp_path):
         merge_experiments(exp1, exp2, name="merged-conflict", overwrite=True)
 
 
+def test_resume_and_replot_keep_scores_with_their_input_rows(monkeypatch, tmp_path):
+    from drnb.io.pipeline import create_data_pipeline
+    from drnb.plot import plot_embedding
+
+    home = tmp_path / "original"
+    home.mkdir()
+    monkeypatch.setenv("DRNB_HOME", str(home))
+    data = np.random.default_rng(84).normal(size=(32, 2))
+    writer = create_data_pipeline("npy", triplets={"seed": 42})
+    writer.run("toy", data)
+    metric = ("rte", {"random_state": 42})
+    exp = Experiment(name="original", datasets=["toy"], evaluations=[metric])
+    exp.add_method("pca")
+    exp.run()
+    result = exp.result("pca", "toy")
+    coords = result["coords"].copy()
+    result["evaluations"] = []
+    exp.save("partial")
+
+    # The rows and cached triplets agree with each other but no longer with PCA.
+    writer.run("toy", data[::-1])
+    saved = read_experiment("original")
+    assert saved.to_df().iloc[0, 0] == 1
+    old = saved.result("pca", "toy")
+    np.testing.assert_array_equal(old["coords"], coords)
+    with pytest.raises(ValueError, match="toy"):
+        read_experiment("partial").run()
+    with pytest.raises(ValueError, match="toy"):
+        saved.plot(show=False, color_by=metric)
+    with pytest.raises(ValueError, match="toy"):
+        plot_embedding(old, backend="plotly", color_by=metric)
+
+    # The same rows work again, even after moving the entire dataset and store.
+    writer.run("toy", np.asfortranarray(data))
+    moved = home.rename(tmp_path / "moved")
+    monkeypatch.setenv("DRNB_HOME", str(moved))
+    partial = read_experiment("partial")
+    assert not partial.result("pca", "toy")["evaluations"]
+    partial.run()
+    assert read_experiment("partial").to_df().iloc[0, 0] == 1
+    restored = read_experiment("original").result("pca", "toy")
+    fig = plot_embedding(restored, backend="plotly", color_by=metric)
+    np.testing.assert_array_equal(fig.data[0].marker.color, np.ones(len(data)))
+
+
 def test_partial_eval_rerun_only_missing(monkeypatch, tmp_path):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
 

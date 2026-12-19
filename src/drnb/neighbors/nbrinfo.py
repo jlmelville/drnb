@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-import hashlib
 import pickle
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+from drnb.util import array_digest
 
 __all__ = [
     "NbrInfo",
@@ -131,16 +132,9 @@ def embedding_marker_path(base_dir: Path, name: str, metric: str) -> Path:
     return base_dir / f"{name}.{metric}.exact.coords"
 
 
-def _coords_digest(coords: np.ndarray) -> str:
-    """Identify ordered coordinates independently of array strides."""
-    digest = hashlib.sha256(f"{coords.shape}:{coords.dtype.str}".encode())
-    digest.update(memoryview(np.ascontiguousarray(coords)).cast("B"))
-    return digest.hexdigest()
-
-
 def write_embedding_marker(marker: Path, coords: np.ndarray, idx_path: Path) -> None:
     """Associate a completed graph with its coordinates."""
-    marker.write_text(f"{_coords_digest(coords)}\n{idx_path.name}")
+    marker.write_text(f"{array_digest(coords)}\n{idx_path.name}")
 
 
 def find_candidate_neighbors_info(
@@ -164,7 +158,7 @@ def find_candidate_neighbors_info(
     active_idx = None
     if marker.is_file():
         digest, _, active_idx = marker.read_text().partition("\n")
-        if embedding_coords is not None and digest != _coords_digest(embedding_coords):
+        if embedding_coords is not None and digest != array_digest(embedding_coords):
             return None
     elif embedding_coords is not None:
         # Older exports have no evidence that their graph matches these rows.

@@ -116,6 +116,15 @@ def test_pipeline_can_refresh_the_preferred_format_after_another_export(tmp_path
     np.testing.assert_array_equal(data, rows[::-1])
 
 
+def test_failed_metadata_export_cannot_change_saved_rows(tmp_path):
+    rows = np.array([[2, 1], [3, 5]])
+    writer = create_data_pipeline("npy", drnb_home=tmp_path)
+    writer.run("toy", rows)
+    with pytest.raises(TypeError, match="JSON"):
+        writer.run("toy", rows[::-1], tags=[np.int64(42)])
+    np.testing.assert_array_equal(read_data("toy", drnb_home=tmp_path), rows)
+
+
 def test_new_features_cannot_inherit_old_labels(tmp_path):
     rows = np.array([[2, 1], [3, 5]])
     writer = create_data_pipeline("npy", target_export="feather", drnb_home=tmp_path)
