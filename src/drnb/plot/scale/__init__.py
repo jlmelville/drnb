@@ -4,6 +4,7 @@ from typing import Self
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import Colormap
+from matplotlib.transforms import nonsingular
 
 
 @dataclass
@@ -32,25 +33,24 @@ class ColorScale:
         palette: str | Colormap | None,
     ) -> tuple[float, float, str | Colormap | None]:
         """Resolve the effective vmin, vmax and palette for a set of values."""
-        values = np.asarray(y)
-
-        _vmin = self.vmin
-        if _vmin is None:
-            _vmin = vmin
-        if _vmin is None:
-            _vmin = values.min()
-
-        _vmax = self.vmax
-        if _vmax is None:
-            _vmax = vmax
-        if _vmax is None:
-            _vmax = values.max()
-
-        _palette = self.palette
-        if _palette is None:
-            _palette = palette
-
-        return _vmin, _vmax, _palette
+        low = self.vmin if self.vmin is not None else vmin
+        high = self.vmax if self.vmax is not None else vmax
+        if low is None or high is None:
+            values = np.asarray(y)
+            finite = values[np.isfinite(values)]
+            if not finite.size:
+                raise ValueError("No finite color values to plot")
+            if low is None:
+                low = finite.min()
+            if high is None:
+                high = finite.max()
+        if low > high:
+            raise ValueError("Color minimum exceeds maximum")
+        if low == high:
+            # Match the expansion a Matplotlib colorbar applies to a constant.
+            # Do it before coloring points, so they use the same midpoint.
+            low, high = nonsingular(low, high, expander=0.1)
+        return low, high, self.palette or palette or "viridis"
 
     def __call__(
         self,

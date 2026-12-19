@@ -6,6 +6,7 @@ from matplotlib.figure import Figure
 from drnb.embed.context import EmbedContext
 from drnb.neighbors.compute import get_exact_neighbors
 from drnb.plot.color_helpers import FixedVectorColorBy
+from drnb.plot.colorplot import plot_color
 from drnb.plot.common import result_plot
 from drnb.plot.factory import create_plotters
 from drnb.plot.plotly import plotly_embed_plot
@@ -63,3 +64,21 @@ def test_colorbar_preserves_plotter_legend_option():
     ax = plotter.plot(data, data=data, ax=Figure().subplots())
     assert ax.get_title() == "score"
     assert plotter.legend
+
+
+@pytest.mark.parametrize("values", [[1.0, np.nan, 4.0], [4.0, 4.0, 4.0]])
+def test_fixed_colors_match_the_colorbar_without_loading_a_dataset(values):
+    from matplotlib import colormaps
+    from matplotlib.collections import PathCollection
+    from matplotlib.colors import Normalize
+
+    fig = Figure()
+    ax = fig.subplots()
+    plot_color(np.eye(3, 2), values, ax=ax, alpha_scale=1)
+    low, high = fig.axes[1].get_ylim()
+    finite = np.array(values)[np.isfinite(values)]
+    assert low <= min(finite) <= max(finite) <= high
+    points = ax.collections[0]
+    assert isinstance(points, PathCollection)
+    expected = colormaps["magma"](Normalize(low, high)(finite))
+    np.testing.assert_allclose(np.asarray(points.get_facecolor()), expected)

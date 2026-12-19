@@ -225,7 +225,7 @@ class SeabornPlotter:
         ax: Axes | None = None,
     ) -> Axes:
         """Plot the embedded data."""
-        if data is None:
+        if data is None and not isinstance(self.color_by, FixedVectorColorBy):
             if ctx is None:
                 raise ValueError("Must provide data")
             dataset = read_dataset_from_ctx(ctx)
@@ -237,7 +237,7 @@ class SeabornPlotter:
         title = self.title
         legend = self.legend
         palette = self.palette
-        if palette is None:
+        if palette is None and getattr(self.color_by, "scale", None) is None:
             palette = self.get_palette(ctx)
         if not palette:
             palette = None
@@ -249,8 +249,8 @@ class SeabornPlotter:
             y = self.color_by(data, y, coords, ctx)
             if hasattr(self.color_by, "scale") and self.color_by.scale is not None:
                 scale = self.color_by.scale
-                vmin, vmax, palette = scale.resolve(y, self.vmin, self.vmax, palette)
-                scalar_mappable = scale(y, vmin, vmax, palette)
+                scalar_mappable = scale(y, self.vmin, self.vmax, palette)
+                palette = scalar_mappable.cmap
                 hue_norm = scalar_mappable.norm
                 legend = False
                 if title is None:

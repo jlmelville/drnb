@@ -21,7 +21,7 @@ class FixedVectorColorBy:
 
     def __call__(
         self,
-        _: np.ndarray,
+        _: np.ndarray | None,
         __: pd.DataFrame | pd.Series | np.ndarray | range | None,
         ___: np.ndarray,
         ____: EmbedContext | None = None,

@@ -287,7 +287,7 @@ class PlotlyPlotter:
         _: Axes | None = None,
     ) -> go.Figure | go.FigureWidget:
         """Plot the embedded data."""
-        if data is None:
+        if data is None and not isinstance(self.color_by, FixedVectorColorBy):
             if ctx is None:
                 raise ValueError("Must provide data")
             dataset = read_dataset_from_ctx(ctx)
@@ -302,7 +302,7 @@ class PlotlyPlotter:
         color_continuous_scale = None
         range_color = None
         show_colorbar = None
-        if palette is None:
+        if palette is None and getattr(self.color_by, "scale", None) is None:
             palette = self.get_palette(ctx)
         # Setting the palette to "False" means to force the palette off so you get
         # the glasbey colors (e.g. you think the original dataset palette is bad)
