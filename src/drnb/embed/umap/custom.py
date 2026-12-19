@@ -19,12 +19,13 @@ from umap.layouts import (
     tau_rand_int,
 )
 from umap.spectral import spectral_layout, tswspectral_layout
-from umap.umap_ import INT32_MAX, INT32_MIN, make_epochs_per_sample
+from umap.umap_ import make_epochs_per_sample
 
 import drnb.embed.umap
 from drnb._numba import prange
 from drnb.embed import fit_transform_embed
 from drnb.embed.context import EmbedContext
+from drnb.rng import setup_rngn
 from drnb.types import EmbedResult
 
 
@@ -157,7 +158,8 @@ def simplicial_set_embedding(
     head = graph.row
     tail = graph.col
 
-    rng_state = random_state.randint(INT32_MIN, INT32_MAX, 3).astype(np.int64)
+    workers = numba.get_num_threads() if parallel else 1
+    rng_state = setup_rngn(workers, random_state).ravel()
 
     aux_data = {}
 
@@ -275,6 +277,15 @@ def optimize_layout_euclidean(
     return head_embedding if epochs_list is None else embedding_list
 
 
+@numba.njit(inline="always")
+def worker_rng(rng_state):
+    """Each worker advances its own three-word state. Seeded fits use one."""
+    if rng_state.size == 3:
+        return rng_state
+    start = 3 * numba.get_thread_id()
+    return rng_state[start : start + 3]
+
+
 def epoch_func(
     head_embedding,
     tail_embedding,
@@ -332,9 +343,10 @@ def epoch_func(
                 other_coords[d] += -grad_d * alpha
 
         # negative sampling
+        state = worker_rng(rng_state)
         for _ in range(n_neg_samples):
             # other is now a negative sample
-            other_idx = tau_rand_int(rng_state) % n_vertices
+            other_idx = tau_rand_int(state) % n_vertices
             if pos_idx == other_idx:
                 continue
             other_coords = tail_embedding[other_idx]
@@ -350,14 +362,12 @@ def epoch_func(
 
 
 class CustomGradientUMAP(umap.UMAP, abc.ABC):
-    """Custom UMAP class that allows for custom gradient functions.
+    """Customize the forces in the classic Euclidean UMAP layout.
 
-    Because this class extends `umap.UMAP`, implementing classes have access to all the
-    attributes of `umap.UMAP`. Implementing classes must implement the
-    `get_gradient_args` method, which should return a custom class (usually a NamedTuple)
-    that contains the parameters needed for the custom gradient functions. Implementing
-    classes must also implement the `custom_epoch_func`, `custom_attr_func`, and
-    `custom_rep_func` methods, which should contain the custom gradient functions.
+    Supply attraction and repulsion coefficients and implement `get_gradient_args`.
+    A custom epoch can compute additional parameters per edge. In parallel loops
+    keep those parameters local and draw negatives from `worker_rng(rng_state)`
+    inside the loop. Set `random_state` to reproduce a serial fit.
     """
 
     def __init__(
@@ -415,10 +425,8 @@ class CustomGradientUMAP(umap.UMAP, abc.ABC):
         )
 
 
-# Test implementation of UMAP
 class UmapGradientArgs(NamedTuple):
-    """Parameters for the custom UMAP gradient functions. This is a test implementation
-    that replicates the default UMAP behavior."""
+    """Parameters for the standard UMAP attraction and repulsion formulas."""
 
     a: float
     b: float
@@ -445,7 +453,7 @@ def umap_grad_coeff_rep(dist_squared: float, grad_args: UmapGradientArgs) -> flo
 
 
 class UMAP(CustomGradientUMAP):
-    """Custom UMAP class that replicate the default UMAP behavior."""
+    """Use standard UMAP forces with drnb's negative sampling stream."""
 
     def get_gradient_args(self):
         return UmapGradientArgs(a=self._a, b=self._b, gamma=self.repulsion_strength)
@@ -461,7 +469,7 @@ class UMAP(CustomGradientUMAP):
 
 @dataclass
 class Umap(drnb.embed.umap.Umap):
-    """Embedder that implements default UMAP behavior via the CustomUmap class
+    """Run the standard UMAP forces through the custom layout.
 
     Attributes:
         use_precomputed_knn: Use drnb neighbors, optionally with lookup options.

@@ -5,6 +5,8 @@ import pytest
 
 from drnb.embed.pipeline import embed
 from drnb.embed.umap.htumap import HTUMAP, htumap_grad_coeff_attr
+from drnb.embed.umap.negtsne import NegTSNE, negtsne_epoch_func
+from drnb.rng import setup_rng
 
 
 def test_zero_repulsion_leaves_only_attractive_updates():
@@ -67,3 +69,32 @@ def test_short_verbose_layout_matches_quiet_layout():
     quiet = embed(x, "umap2", params=params)
     verbose = embed(x, "umap2", params=params | {"verbose": True})
     np.testing.assert_array_equal(verbose, quiet)
+
+
+def test_negtsne_separates_coincident_points_without_changing_shared_weights():
+    # The public initializer jitters duplicates. Start at the epoch where
+    # two distinct points coincide and the one negative draw selects row 1.
+    coords = np.zeros((2, 2), dtype=np.float32)
+    model = NegTSNE()
+    args = model.get_gradient_args()
+    negtsne_epoch_func(
+        head_embedding=coords,
+        tail_embedding=coords,
+        head=np.array([0]),
+        tail=np.array([1]),
+        n_vertices=2,
+        epochs_per_sample=np.array([1.0]),
+        rng_state=setup_rng(1),
+        dim=2,
+        move_other=True,
+        epochs_per_negative_sample=np.array([0.5]),
+        epoch_of_next_negative_sample=np.array([0.5]),
+        epoch_of_next_sample=np.array([1.0]),
+        n=1,
+        alpha=0.5,
+        grad_coeff_attr=model.custom_attr_func,
+        grad_coeff_rep=model.custom_rep_func,
+        grad_args=args,
+    )
+    np.testing.assert_array_equal(coords, [[2, 2], [0, 0]])
+    assert args.gamma == 0
