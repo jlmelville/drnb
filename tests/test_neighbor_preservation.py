@@ -120,6 +120,23 @@ def test_cache_opt_out_uses_supplied_data(context, evaluator):
     assert evaluator(n_neighbors=1).evaluate(X, X, context)[0].value < 1
 
 
+def test_one_run_reuses_only_matching_overlap_counts(context):
+    # The input cache intentionally describes Y. Opting out must use X instead.
+    get_exact_neighbors("toy", 3, data=Y)
+    run = context.for_diagnostics(X, X)
+    both = NbrPreservationEval(n_neighbors=[2, 1, 2])
+    assert_allclose([s.value for s in both.evaluate(X, X, run)], [0.6] * 3)
+    two = replace(both, n_neighbors=2)
+    assert_allclose(two.evaluatev(X, X, run, normalize=False), [[1, 1, 2, 2, 0]])
+    assert_allclose(
+        replace(two, include_self=True).evaluatev(X, X, run), [[0.5, 1, 1, 1, 0.5]]
+    )
+    assert_allclose(
+        replace(two, use_precomputed_knn=False).evaluatev(X, X, run), [[1] * 5]
+    )
+    assert_allclose(two.evaluatev(X, Y, run), [[1] * 5])
+
+
 def test_graphs_must_match_the_number_of_points():
     for a, b in [(X, X[:-1]), (X[:-1], X)]:
         with pytest.raises(ValueError, match="one neighbor row"):

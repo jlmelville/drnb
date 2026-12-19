@@ -26,6 +26,9 @@ class Diagnostics:
     triplets: dict[tuple[str, int, int | None, bool], TripletDistances] = field(
         default_factory=dict
     )
+    overlaps: dict[tuple[str, bool, bool], dict[int, np.ndarray]] = field(
+        default_factory=dict
+    )
 
 
 @dataclass

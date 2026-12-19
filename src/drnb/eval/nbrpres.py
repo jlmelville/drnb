@@ -385,6 +385,8 @@ class NbrPreservationEval(_NeighborEval):
         one. The preferred file for the smallest k stays preferred until it
         runs out of columns.
         """
+        if not sizes:
+            return
         if not self.use_precomputed_knn or ctx is None or len(sizes) < 2:
             yield sizes
             return
@@ -417,14 +419,19 @@ class NbrPreservationEval(_NeighborEval):
         normalize: bool = True,
     ) -> list[np.ndarray]:
         """Return per-point fractions or raw overlap counts at each size."""
-        values = {}
-        for sizes in self._size_groups(self._sizes, len(coords), ctx):
+        requested = self._sizes
+        neighbor_search_width(requested, len(coords), self.include_self)
+        run = ctx.diagnostics_for(X, coords) if ctx is not None else None
+        key = (self.metric, self.include_self, self.use_precomputed_knn)
+        counts = run.overlaps.setdefault(key, {}) if run is not None else {}
+        missing = [k for k in dict.fromkeys(requested) if k not in counts]
+        for sizes in self._size_groups(missing, len(coords), ctx):
             evaluation = replace(self, n_neighbors=sizes)
             x_nbrs, y_nbrs = evaluation._evaluate_setup(X, coords, ctx, x_exact=None)
             vectors = nbr_presv(
                 X,
                 coords,
-                normalize=normalize,
+                normalize=False,
                 n_nbrs=sizes,
                 x_metric=self.metric,
                 include_self=self.include_self,
@@ -432,8 +439,8 @@ class NbrPreservationEval(_NeighborEval):
                 x_nbrs=x_nbrs,
                 y_nbrs=y_nbrs,
             )
-            values.update(zip(sizes, vectors, strict=True))
-        return [values[k] for k in self._sizes]
+            counts.update(zip(sizes, vectors, strict=True))
+        return [counts[k] / k if normalize else counts[k] for k in requested]
 
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
