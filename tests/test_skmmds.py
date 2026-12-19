@@ -5,6 +5,7 @@ import pytest
 
 from drnb.embed import embedder
 from drnb.embed.pipeline import create_pipeline
+from drnb.sampling import create_sample_plan
 
 
 @pytest.mark.parametrize("pca", [None, 2, 1], ids=["off", "skipped", "reduced"])
@@ -53,3 +54,9 @@ def test_sikmmds_sampling_on_column_major_data(tmp_path):
     expected = pipeline.run("rows")["coords"]
     actual = pipeline.run("columns")["coords"]
     np.testing.assert_allclose(actual, expected, atol=1e-5)
+
+
+@pytest.mark.parametrize("strategy", ["inc", "dec"])
+def test_sample_schedule_respects_zero_and_single_epoch(strategy):
+    np.testing.assert_array_equal(create_sample_plan(0, 4, strategy), [0] * 4)
+    np.testing.assert_array_equal(create_sample_plan(3, 1, strategy), [3])

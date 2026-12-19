@@ -6,8 +6,11 @@ import numpy as np
 def ncvis_negative_plan(n_negative: int = 5, n_epochs: int = 200) -> np.ndarray:
     """Create a plan for the number of negative samples to use in each epoch.
     Sampling in the ncvis style of slowly increasing the number of negatives over
-    epochs (but on average sticking to `n_negative`)
+    epochs (but on average sticking to `n_negative`). Zero disables sampling.
     """
+    if n_negative == 0 or n_epochs == 1:
+        return np.full(n_epochs, n_negative, dtype=int)
+
     negative_plan = np.linspace(0, 1, n_epochs)
     negative_plan = negative_plan**3
 
