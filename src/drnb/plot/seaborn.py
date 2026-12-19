@@ -20,9 +20,9 @@ from drnb.plot.color_helpers import (
     get_ctx_from_embed_result,
     normalize_color_values,
 )
-from drnb.plot.palette import palettize
+from drnb.plot.palette import Palette, prepare_colors
 from drnb.plot.scale import ColorScale
-from drnb.plot.util import hex_to_rgb, is_hex
+from drnb.plot.util import is_hex
 from drnb.types import EmbedResult
 
 
@@ -32,7 +32,7 @@ def sns_embed_plot(
     color_col: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
     cex: float = 10.0,
     alpha_scale: float = 1.0,
-    palette: dict | str | None = None,
+    palette: Palette | None = None,
     hue_norm: tuple[float, float] | plt.Normalize | None = None,
     title: str | None = "",
     figsize: tuple[float, float] | None = None,
@@ -69,49 +69,21 @@ def sns_embed_plot(
 
     if color_col is None:
         color_col = range(coords.shape[0])
-    if isinstance(color_col, pd.DataFrame):
-        if isinstance(palette, dict) and color_col.columns[-1] in palette:
-            palette = palette[color_col.columns[-1]]
-        # with a dataframe color col, the palette must be a dict mapping from
-        # the color column name to another dict which maps the category "levels" to
-        # colors, e.g. dict(smoker=dict(yes="red", no="blue"),
-        #                   time=dict(Lunch="green", Dinner="red"))
-        # always pick the last column in the dataframe as the color column
-        color_col = color_col.iloc[:, -1]
-
-    # Let's make the executive decision that target data needs to be explicitly set
-    # as categorical when created to be treated as such during plotting:
-    # this simplifies the dataset interface (target data is always a pandas dataframe)
-    # and plain integers are treated as a basic index
-    # Add hue_order if categorical
+    color_col, palette = prepare_colors(color_col, palette)
     if isinstance(color_col, pd.Series) and isinstance(
         color_col.dtype, pd.CategoricalDtype
     ):
-        # Use the categories in the order they appear in the data, but remove categories
-        # that are not present in the data
-        color_col = color_col.cat.remove_unused_categories()
         scatter_kwargs["hue_order"] = color_col.cat.categories
 
-    # If the column contains manually-set hex codes, use them directly, no palette or
-    # legend possible though
     if is_hex(color_col):
-        scatter_kwargs = {
-            "c": np.array([hex_to_rgb(hexcode, scale=True) for hexcode in color_col])
-        }
+        scatter_kwargs["c"] = np.asarray(color_col)
         legend = False
-        palette = None
     else:
         scatter_kwargs["hue"] = color_col
         if hue_norm is not None:
             scatter_kwargs["hue_norm"] = hue_norm
 
-    # At this point color_col should be one of: a range, a numpy array, a pandas series
-    colors = palettize(color_col, palette)
-
-    if "c" not in scatter_kwargs:
-        # seaborn warns if we set palette without hue, so if we have already used
-        # manually-set hex codes, don't set palette
-        scatter_kwargs["palette"] = colors if colors is not None else "viridis"
+        scatter_kwargs["palette"] = palette if palette is not None else "viridis"
 
     if figsize is None:
         figsize = (6, 4)
@@ -127,10 +99,7 @@ def sns_embed_plot(
         if isinstance(color_col, range):
             nlegcol = 1
         else:
-            if isinstance(color_col, np.ndarray):
-                nclasses = len(np.unique(color_col))
-            else:
-                nclasses = color_col.nunique()
+            nclasses = color_col.nunique()
             nlegcol = int(nclasses / (figsize[1] * 4)) + 1
         if nlegcol > 1:
             if legend and not force_legend:
@@ -192,7 +161,7 @@ def sns_embed_plot(
                 handle.set_sizes([100])
             else:
                 handle.set_markersize(10)
-        plt.legend(
+        plot.legend(
             handles,
             labels,
             bbox_to_anchor=(1.02, 1),
@@ -232,7 +201,7 @@ class SeabornPlotter:
     title: str | None = None
     figsize: tuple[float, float] | None = None
     legend: bool = True
-    palette: dict | str | None = None
+    palette: Palette | None = None
     color_by: Any | None = None
     vmin: float | None = None
     vmax: float | None = None

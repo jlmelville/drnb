@@ -35,3 +35,41 @@ def test_click_with_numeric_hover_highlights_neighbor_in_other_trace():
     assert widget.data[1].marker.size[0] > widget.data[0].marker.size[0]
     widget.data[0]._dispatch_on_click(points, InputDeviceState())
     assert widget.data[1].marker.size[0] == widget.data[0].marker.size[0]
+
+
+def test_subset_keeps_full_palette_without_showing_absent_categories():
+    import matplotlib.pyplot as plt
+    from matplotlib.collections import PathCollection
+    from matplotlib.colors import to_rgba_array
+
+    from drnb.plot.seaborn import sns_embed_plot
+
+    coords = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 2.0]])
+    labels = pd.Series(
+        pd.Categorical(["C", "B", "C"], categories=["A", "B", "C"]), index=[9, 2, 9]
+    )
+    palette = ["red", "green", "blue"]
+    ax = sns_embed_plot(coords, labels, palette=palette)
+    try:
+        scatter = ax.collections[0]
+        assert isinstance(scatter, PathCollection)
+        np.testing.assert_allclose(
+            np.asarray(scatter.get_facecolor()),
+            to_rgba_array(["blue", "green", "blue"]),
+        )
+        assert [t.get_text() for t in ax.get_legend().get_texts()] == ["B", "C"]
+    finally:
+        plt.close()
+    fig = plotly_embed_plot(coords, labels, palette=palette)
+    assert [(t.name, t.marker.color) for t in fig.data] == [
+        ("B", "green"),
+        ("C", "blue"),
+    ]
+
+
+def test_literal_point_colors_are_not_categories():
+    colors = pd.Series(["#ff0000", "#0000ff", "#ff0000"])
+    fig = plotly_embed_plot(np.eye(3, 2), colors)
+    assert len(fig.data) == 1
+    assert list(fig.data[0].marker.color) == colors.tolist()
+    assert not fig.layout.showlegend

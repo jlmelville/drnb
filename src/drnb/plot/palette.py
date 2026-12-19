@@ -3,14 +3,16 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from drnb.plot.util import rgb_to_hex
+from drnb.plot.util import is_hex, is_string_series, rgb_to_hex
 from drnb.util import evenly_spaced
+
+type Palette = dict | list | tuple | str
 
 
 # use glasbey to extend a categorical palette if possible (or necessary)
 def palettize(
     color_col: np.ndarray | pd.Series | pd.Categorical | range,
-    palette: dict | list | tuple | str | None = None,
+    palette: Palette | None = None,
 ) -> dict | list | tuple | str | np.ndarray | None:
     """Create a categorical palette for a color column, using glasbey to extend it if
     possible (or necessary)."""
@@ -24,7 +26,7 @@ def palettize(
     elif isinstance(color_col, pd.Series) and isinstance(
         color_col.dtype, pd.CategoricalDtype
     ):
-        n_categories = color_col.nunique()
+        n_categories = len(color_col.cat.categories)
     else:
         # if this isn't a categorical color column do nothing
         return palette
@@ -55,3 +57,40 @@ def palettize(
     if palette and not isinstance(palette[0], str):
         palette = [rgb_to_hex(color) for color in palette]
     return palette
+
+
+def prepare_colors(
+    color_col: pd.DataFrame | pd.Series | pd.Categorical | np.ndarray | range,
+    palette: Palette | None,
+):
+    """Match colors to row positions and keep category colors stable across subsets."""
+    if isinstance(color_col, pd.DataFrame):
+        color_col = color_col.iloc[:, -1]
+        if isinstance(palette, dict) and isinstance(palette.get(color_col.name), dict):
+            palette = palette[color_col.name]
+    if isinstance(color_col, range):
+        return color_col, palette
+
+    values = pd.Series(color_col).reset_index(drop=True)
+    if (
+        isinstance(palette, (str, list, tuple))
+        and is_string_series(values)
+        and not is_hex(values)
+    ):
+        # A palette name is a single color scheme, not a sequence of characters.
+        values = values.astype(pd.CategoricalDtype(categories=values.dropna().unique()))
+    if not isinstance(values.dtype, pd.CategoricalDtype):
+        return values, palette
+
+    # Allocate the palette before hiding unused levels from the legend.
+    colors = palettize(values, palette)
+    assert colors is not None
+    if not isinstance(colors, dict):
+        colors = dict(zip(values.cat.categories, colors, strict=True))
+    values = values.cat.remove_unused_categories()
+    # JSON palette keys are strings, even for integer category labels.
+    mapping = {
+        key: colors[key] if key in colors else colors[str(key)]
+        for key in values.cat.categories
+    }
+    return values, mapping

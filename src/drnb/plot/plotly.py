@@ -25,8 +25,9 @@ from drnb.plot.color_helpers import (
     get_ctx_from_embed_result,
     normalize_color_values,
 )
-from drnb.plot.palette import palettize
+from drnb.plot.palette import Palette, prepare_colors
 from drnb.plot.scale import ColorScale
+from drnb.plot.util import is_hex
 from drnb.types import EmbedResult
 
 
@@ -45,7 +46,7 @@ def plotly_embed_plot(
     color_col: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
     cex: float = 10.0,
     alpha_scale: float = 1.0,
-    palette: dict | str | None = None,
+    palette: Palette | None = None,
     color_continuous_scale: list[str] | str | Colormap | None = None,
     range_color: tuple[float, float] | None = None,
     show_colorbar: bool | None = None,
@@ -86,33 +87,14 @@ def plotly_embed_plot(
     if color_col is None:
         color_col = range(coords.shape[0])
         legend = False
-    if isinstance(color_col, pd.DataFrame):
-        if isinstance(palette, dict) and color_col.columns[-1] in palette:
-            palette = palette[color_col.columns[-1]]
-        # with a dataframe color col, the palette must be a dict mapping from
-        # the color column name to another dict which maps the category "levels" to
-        # colors, e.g. dict(smoker=dict(yes="red", no="blue"),
-        #                   time=dict(Lunch="green", Dinner="red"))
-        # always pick the last column in the dataframe as the color column
-        color_col = color_col.iloc[:, -1]
-
-    if hasattr(color_col, "name"):
-        color_col_name = str(color_col.name)
-
+    color_col, palette = prepare_colors(color_col, palette)
     if isinstance(color_col, pd.Series):
-        if isinstance(color_col.dtype, pd.CategoricalDtype):
-            # Keep category order while dropping the Series index. Point
-            # positions, rather than pandas index labels, identify the rows.
-            color_col = color_col.cat.remove_unused_categories().array
-        else:
-            color_col = color_col.to_numpy()
+        color_col_name = color_col.name
 
-    color_array = np.asarray(color_col)
-    color_is_numeric = np.issubdtype(color_array.dtype, np.number) and not isinstance(
-        color_col, pd.Categorical
-    )
-
-    if color_is_numeric:
+    literal_colors = is_hex(color_col)
+    if literal_colors:
+        legend = False
+    elif isinstance(color_col, range) or pd.api.types.is_numeric_dtype(color_col.dtype):
         color_scale = color_continuous_scale
         if color_scale is None and not isinstance(palette, dict):
             color_scale = palette
@@ -121,13 +103,8 @@ def plotly_embed_plot(
             scatter_kwargs["color_continuous_scale"] = color_scale
         if range_color is not None:
             scatter_kwargs["range_color"] = range_color
-    else:
-        colors = palettize(color_col, palette)
-        if colors is not None:
-            if isinstance(colors, dict):
-                scatter_kwargs["color_discrete_map"] = colors
-            else:
-                scatter_kwargs["color_discrete_sequence"] = colors
+    elif isinstance(palette, dict):
+        scatter_kwargs["color_discrete_map"] = palette
 
     if pc_axes:
         coords = sklearn.decomposition.PCA(n_components=2).fit_transform(coords)
@@ -141,8 +118,10 @@ def plotly_embed_plot(
         scatter_kwargs["labels"] = {"color": color_col_name}
 
     # use any category ordering rather than data ordering for the legend/colors
-    if isinstance(color_col, pd.Categorical):
-        scatter_kwargs["category_orders"] = {"color": color_col.categories.tolist()}
+    if isinstance(color_col, pd.Series) and isinstance(
+        color_col.dtype, pd.CategoricalDtype
+    ):
+        scatter_kwargs["category_orders"] = {"color": color_col.cat.categories.tolist()}
 
     if title is None:
         title = ""
@@ -184,7 +163,7 @@ def plotly_embed_plot(
             df,
             x="x",
             y="y",
-            color="color",
+            color=None if literal_colors else "color",
             title=str(title),
             width=figsize[0] * 100,
             height=figsize[1] * 100,
@@ -217,6 +196,9 @@ def plotly_embed_plot(
             title={"text": ""},
         )
     )
+
+    if literal_colors:
+        plot.update_traces(marker_color=np.asarray(color_col))
 
     if equal_axes:
         # make the plot square with equal scales
@@ -275,7 +257,7 @@ class PlotlyPlotter:
     title: str | None = None
     figsize: tuple[float, float] | None = None
     legend: bool = True
-    palette: dict | str | None = None
+    palette: Palette | None = None
     color_by: Any | None = None
     vmin: float | None = None
     vmax: float | None = None
