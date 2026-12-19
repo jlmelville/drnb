@@ -99,12 +99,15 @@ def test_self_is_identified_by_row_even_when_distances_tie(distances):
 def test_legacy_ties_match_fresh_self_queries_without_rewriting_files(tmp_path):
     path = tmp_path / "toy.2.euclidean.exact.sklearn.idx.npy"
     np.save(path, [[0, 1], [0, 1], [2, 0], [3, 2]])
-    np.save(nbrinfo.idx_to_dist(path), [[0, 0], [0, 0], [0, 2], [0, 3]])
+    # A tiny positive self-distance can become UMAP's first positive distance.
+    dist = np.array([[0, 0], [0, 0], [1e-7, 2], [0, 3]])
+    np.save(nbrinfo.idx_to_dist(path), dist)
     cached = nbrinfo.read_neighbors(tmp_path, "toy", n_neighbors=2, metric="euclidean")
     assert cached is not None and cached.dist is not None
     np.testing.assert_array_equal(cached.idx[1], [1, 0])
     np.testing.assert_allclose(cached.dist, np.abs(X - X[cached.idx, 0]))
     np.testing.assert_array_equal(np.load(path)[1], [0, 1])
+    np.testing.assert_array_equal(np.load(nbrinfo.idx_to_dist(path)), dist)
 
 
 def test_dataset_neighbors_stay_in_the_selected_home(tmp_path, monkeypatch):

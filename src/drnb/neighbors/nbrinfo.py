@@ -211,7 +211,10 @@ def put_self_first(
         idx[row, 0] = row
         if dist is not None:
             dist[row, 1 : pos + 1] = dist[row, :pos]
-            dist[row, 0] = 0.0
+    if dist is not None:
+        # Even when self was already first, roundoff can make it the first
+        # positive distance used for local scaling. Leave all peers untouched.
+        dist[:, 0] = 0.0
 
 
 def read_neighbors(
