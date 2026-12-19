@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from drnb.embed.context import EmbedContext
+from drnb.embed.context import EmbedContext, read_dataset_from_ctx
+from drnb.io.dataset import read_palette, read_target
 from drnb.plot.scale import ColorScale
 from drnb.types import EmbedResult
 
@@ -55,3 +56,43 @@ def get_ctx_from_embed_result(
         if isinstance(ctx, EmbedContext):
             return ctx
     return None
+
+
+def plot_inputs(
+    coords: np.ndarray,
+    data: np.ndarray | None,
+    y: pd.DataFrame | pd.Series | np.ndarray | range | None,
+    ctx: EmbedContext | None,
+    color_by,
+    *,
+    hover: bool = False,
+):
+    """Load only the missing inputs required to color points or show tooltips."""
+    if data is not None:
+        return data, y
+    if callable(color_by) and not isinstance(color_by, FixedVectorColorBy):
+        if ctx is None:
+            raise ValueError("Must provide data or context to compute a diagnostic")
+        features, target = read_dataset_from_ctx(ctx)
+        return np.asarray(features), target if y is None else y
+    if y is None and ctx is not None and (color_by is None or hover):
+        y = read_target(
+            ctx.dataset_name,
+            drnb_home=ctx.drnb_home,
+            sub_dir=ctx.data_sub_dir,
+            target_suffix=ctx.target_suffix,
+            data=coords,
+        )
+    return data, y
+
+
+def get_palette(ctx: EmbedContext | None) -> dict | None:
+    """Read a saved palette if one is available."""
+    if ctx is None:
+        return None
+    try:
+        return read_palette(
+            ctx.dataset_name, drnb_home=ctx.drnb_home, sub_dir=ctx.data_sub_dir
+        )
+    except FileNotFoundError:
+        return None

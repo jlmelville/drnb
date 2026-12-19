@@ -1,11 +1,13 @@
 import numpy as np
 import pandas as pd
 import pytest
+from matplotlib.axes import Axes
 from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
 
 from drnb.embed.context import EmbedContext
 from drnb.neighbors.compute import get_exact_neighbors
+from drnb.plot import embedding_frame, plot_embedding
 from drnb.plot.color_helpers import FixedVectorColorBy
 from drnb.plot.colorplot import plot_color
 from drnb.plot.common import result_plot
@@ -42,8 +44,40 @@ def test_failed_plot_does_not_replace_result_coordinates():
     coords = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 2.0]])
     result = {"coords": coords, "context": None}
     with pytest.raises(ValueError, match="Must provide data"):
-        result_plot(result, fixed=coords + 3)
+        result_plot(result, fixed=coords + 3, color_by="lid")
     assert result["coords"] is coords
+
+
+def test_compose_embedding_from_positional_labels():
+    coords = np.array([[0.0, 2.0], [1.0, 1.0], [3.0, 5.0]])
+    labels = pd.Series(["B", "A", "B"], index=[7, 5, 7], dtype="category")
+    frame = embedding_frame(coords, species=labels)
+    assert frame["species"].dtype == labels.dtype
+    assert frame["species"].tolist() == ["B", "A", "B"]
+    assert frame["idx"].tolist() == [0, 1, 2]
+
+    palette = {"A": "blue", "B": "red"}
+    ax = Figure().subplots()
+    assert plot_embedding(coords, ax=ax, labels=labels, palette=palette) is ax
+    fig = plot_embedding(
+        coords, backend="plotly", labels=labels, palette=palette, renderer="unused"
+    )
+    fig.update_layout(title="Custom")
+    assert fig.layout.title.text == "Custom"
+    assert fig.data[1].name == "B"
+    np.testing.assert_array_equal(fig.data[1].x, frame.loc[frame.species == "B", "x"])
+
+
+def test_plot_reads_selected_labels_without_the_feature_matrix(tmp_path):
+    import plotly.graph_objects as go
+
+    ctx = EmbedContext("toy", "pca", drnb_home=tmp_path, target_suffix="species")
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-species.npy", np.array([5, 7, 4]))
+    result = {"coords": np.eye(3, 2), "context": ctx}
+    fig = result_plot(result, "plotly", show=False)
+    assert isinstance(fig, go.Figure)
+    np.testing.assert_array_equal(fig.data[0].marker.color, [5, 7, 4])
 
 
 def test_plot_options_can_be_reused():
@@ -80,7 +114,7 @@ def test_standalone_diagnostics_do_not_paint_over_an_open_figure(monkeypatch):
     try:
         hist = histogram.plot(data[:, :2], data=data)
         pairs = scatter.plot(data[:, :2], data=data)
-        assert hist is not None and pairs is not None
+        assert isinstance(hist, Axes) and isinstance(pairs, Axes)
         assert len({original, hist.figure, pairs.figure}) == 3
         assert not panel.has_data()
     finally:

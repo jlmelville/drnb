@@ -14,20 +14,14 @@ from matplotlib.colors import Colormap, to_hex
 from drnb.embed import get_coords
 from drnb.embed.context import (
     EmbedContext,
-    read_dataset_from_ctx,
     read_neighbors_with_ctx,
 )
-from drnb.io.dataset import read_palette
 from drnb.log import log
 from drnb.neighbors.nbrinfo import put_self_first, validate_neighbor_indices
-from drnb.plot.color_helpers import (
-    FixedVectorColorBy,
-    get_ctx_from_embed_result,
-    normalize_color_values,
-)
+from drnb.plot.color_helpers import get_palette, plot_inputs
+from drnb.plot.common import embedding_frame
 from drnb.plot.palette import Palette, prepare_colors
-from drnb.plot.scale import ColorScale
-from drnb.plot.util import DEFAULT_EQUAL_AXES, is_hex, plot_coordinates, point_style
+from drnb.plot.util import DEFAULT_EQUAL_AXES, is_hex, point_style
 from drnb.types import EmbedResult
 
 
@@ -125,14 +119,8 @@ def plotly_embed_plot(
     if show_colorbar is None:
         show_colorbar = legend
 
-    x, y = plot_coordinates(coords, pc_axes=pc_axes, flipx=flipx, flipy=flipy)
-    df = pd.DataFrame(
-        {
-            "x": x,
-            "y": y,
-            "color": color_col,
-            "idx": np.arange(len(coords)),
-        }
+    df = embedding_frame(
+        coords, color=color_col, pc_axes=pc_axes, flipx=flipx, flipy=flipy
     )
 
     # Keep the positional row ID first, independent of the user's index or
@@ -217,6 +205,7 @@ class PlotlyPlotter:
             data (default None).
         show_axes: Whether to show the axes (default False).
         equal_axes: Use the same scale on both axes (default True).
+        show: Display standalone plots immediately (default True).
         renderer: The renderer to use for the plot (default "jupyterlab").
         clickable: Whether to make the plot clickable (default False).
         clickable_n_neighbors: The number of neighbors to consider for clickability
@@ -243,6 +232,7 @@ class PlotlyPlotter:
     clickable: bool = False
     clickable_n_neighbors: int = 15
     clickable_metric: str = "euclidean"
+    show: bool = True
 
     @classmethod
     def new(cls, **kwargs) -> Self:
@@ -256,21 +246,15 @@ class PlotlyPlotter:
         data: np.ndarray | None = None,
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,
-        _: Axes | None = None,
+        ax: Axes | None = None,
     ) -> go.Figure | go.FigureWidget:
         """Plot the embedded data."""
-        if data is None and (
-            not isinstance(self.color_by, FixedVectorColorBy)
-            or (self.hover and ctx is not None)
-        ):
-            if ctx is None:
-                raise ValueError("Must provide data")
-            dataset = read_dataset_from_ctx(ctx)
-            data = np.asarray(dataset[0])
-            if y is None:
-                y = dataset[1]
-
+        if ax is not None:
+            raise ValueError("Matplotlib axes cannot be used with Plotly")
         coords = get_coords(embedding_result)
+        data, y = plot_inputs(
+            coords, data, y, ctx, self.color_by, hover=bool(self.hover)
+        )
         # Capture the labels before a diagnostic replaces y with its scores.
         hover = (
             y.loc[:, self.hover] if self.hover and isinstance(y, pd.DataFrame) else None
@@ -290,18 +274,8 @@ class PlotlyPlotter:
         if isinstance(self.color_by, Callable):
             y = self.color_by(data, y, coords, ctx)
 
-            # name the color bar after the metric name
-            # as it can be a bit long, stop after the first "-" or " " encountered
-            # (or 5 characters if no such character exists)
-            yname = str(self.color_by)
-            yname_break = len(yname)
-            for ch in [" ", "-"]:
-                br = yname.find(ch)
-                if br != -1 and br < yname_break:
-                    yname_break = br
-            if yname_break == -1:
-                yname_break = 5
-            yname = yname[:yname_break]
+            # Keep the diagnostic name short enough for the colorbar.
+            yname = str(self.color_by).partition(" ")[0].partition("-")[0]
 
             if hasattr(self.color_by, "scale") and self.color_by.scale is not None:
                 scale = self.color_by.scale
@@ -340,18 +314,14 @@ class PlotlyPlotter:
             show_colorbar=show_colorbar,
         )
 
-        output_fig: go.Figure | go.FigureWidget = fig
         if self.clickable:
-            click_fig = self.make_clickable(fig, ctx, n_items=len(coords))
-            display(click_fig)
-            output_fig = click_fig
-        else:
-            # if jupyterlab-plotly extension is not installed, try one of:
-            #  colab, iframe, iframe-connected, sphinx-gallery
+            widget = self.make_clickable(fig, ctx, n_items=len(coords))
+            if self.show:
+                display(widget)
+            return widget
+        if self.show:
             fig.show(renderer=self.renderer)
-            output_fig = fig
-
-        return output_fig
+        return fig
 
     def make_clickable(
         self,
@@ -381,19 +351,7 @@ class PlotlyPlotter:
         put_self_first(knn.idx, None, self.clickable_metric, exclude_self=True)
         return clickable_neighbors(fig, knn.idx[:, 1:], n_items=n_items)
 
-    def get_palette(self, ctx: EmbedContext | None) -> dict | None:
-        """Get the palette for the PlotlyPlotter object, if it exists."""
-        if ctx is None:
-            return None
-        try:
-            return read_palette(
-                ctx.dataset_name,
-                drnb_home=ctx.drnb_home,
-                sub_dir=ctx.data_sub_dir,
-                verbose=False,
-            )
-        except FileNotFoundError:
-            return None
+    get_palette = staticmethod(get_palette)
 
     def requires(self) -> dict:
         """Return the requirements for the PlotlyPlotter object."""
@@ -461,29 +419,7 @@ def plot_color(
     values: np.ndarray | Sequence[float],
     **plot_kwargs,
 ) -> go.Figure | go.FigureWidget:
-    """Convenience helper to color an existing embedding with a numeric vector.
+    """Color an embedding by a numeric vector with a matching colorbar."""
+    from drnb.plot.colorplot import plot_color as color_plot
 
-    Accepts any PlotlyPlotter init kwargs (cex, alpha_scale, hover, clickable, etc.)
-    via **plot_kwargs.
-    """
-    coords = get_coords(embed_result)
-    values = normalize_color_values(values, coords.shape[0])
-    ctx = get_ctx_from_embed_result(embed_result)
-
-    plotter_kwargs: dict[str, Any] = dict(plot_kwargs)
-    label = plotter_kwargs.pop("label", None)
-
-    palette = plotter_kwargs.get("palette", "magma")
-    vmin = plotter_kwargs.get("vmin")
-    vmax = plotter_kwargs.get("vmax")
-
-    plotter_kwargs["palette"] = palette
-    plotter_kwargs.setdefault("renderer", "jupyterlab")
-    plotter_kwargs["color_by"] = FixedVectorColorBy(
-        values=values,
-        scale=ColorScale(vmin=vmin, vmax=vmax, palette=palette),
-        label=label,
-    )
-
-    plotter = PlotlyPlotter.new(**plotter_kwargs)
-    return plotter.plot(embed_result, ctx=ctx)
+    return color_plot(embed_result, values, backend="plotly", **plot_kwargs)

@@ -5,6 +5,8 @@ from typing import Any
 
 import numpy as np
 
+from drnb.embed import get_coords
+from drnb.plot.common import plot_embedding
 from drnb.types import EmbedResult
 
 
@@ -15,14 +17,23 @@ def plot_color(
     backend: str = "seaborn",
     **kwargs,
 ):
-    """Dispatch to a backend-specific color-by helper."""
-    backend_norm = backend.lower()
-    if backend_norm == "seaborn":
-        from drnb.plot.seaborn import plot_color as sns_plot_color
+    """Color an embedding by a numeric vector and attach a matching colorbar.
 
-        return sns_plot_color(embed_result, values, **kwargs)
-    if backend_norm == "plotly":
-        from drnb.plot.plotly import plot_color as plotly_plot_color
+    Set show=False to edit the result before displaying it. Supply the same
+    vmin and vmax to compare the scale across panels.
+    """
+    from drnb.plot.color_helpers import FixedVectorColorBy, normalize_color_values
+    from drnb.plot.scale import ColorScale
 
-        return plotly_plot_color(embed_result, values, **kwargs)
-    raise ValueError(f"Unknown plot backend '{backend}'")
+    values = normalize_color_values(values, len(get_coords(embed_result)))
+    palette = kwargs.setdefault("palette", "magma")
+    kwargs.setdefault("show", True)
+    kwargs["color_by"] = FixedVectorColorBy(
+        values, scale=ColorScale(palette=palette), label=kwargs.pop("label", None)
+    )
+    backend = backend.lower()
+    if backend == "seaborn":
+        return plot_embedding(embed_result, **kwargs)
+    if backend == "plotly":
+        return plot_embedding(embed_result, backend="plotly", **kwargs)
+    raise ValueError(f"Unknown plot backend {backend!r}")

@@ -1,40 +1,119 @@
-from typing import Literal
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Literal, overload
 
 import numpy as np
-from matplotlib.axes import Axes
+import pandas as pd
 
+from drnb.embed import get_coords
 from drnb.plot.align import kabsch_best_align
-from drnb.plot.plotly import plotly_result_plot
-from drnb.plot.seaborn import sns_result_plot
+from drnb.types import EmbedResult
+
+if TYPE_CHECKING:
+    import plotly.graph_objects as go
+    from matplotlib.axes import Axes
+
+    from drnb.plot.colorby import ColorByLike
+
+
+def embedding_frame(
+    result: EmbedResult,
+    *,
+    pc_axes: bool = False,
+    flipx: bool = False,
+    flipy: bool = False,
+    **columns,
+) -> pd.DataFrame:
+    """Return x, y and positional row IDs (idx) for Seaborn or Plotly Express.
+
+    Additional columns follow the coordinates in row order, even for Series
+    with an unrelated index. For example, use embedding_frame(result, species=y)
+    with hue="species" in Seaborn or color="species" in Plotly Express.
+    """
+    from drnb.plot.util import plot_coordinates
+
+    if {"x", "y", "idx"}.intersection(columns):
+        raise ValueError("x, y and idx are reserved for the embedding")
+    coords = get_coords(result)
+    x, y = plot_coordinates(coords, pc_axes=pc_axes, flipx=flipx, flipy=flipy)
+    return pd.DataFrame(
+        {
+            "x": x,
+            "y": y,
+            "idx": np.arange(len(coords)),
+            **{
+                k: v.array if isinstance(v, pd.Series) else v
+                for k, v in columns.items()
+            },
+        }
+    )
+
+
+@overload
+def plot_embedding(
+    result: EmbedResult, *, backend: Literal["seaborn"] = "seaborn", **kwargs
+) -> Axes: ...
+
+
+@overload
+def plot_embedding(
+    result: EmbedResult, *, backend: Literal["plotly"], **kwargs
+) -> go.Figure | go.FigureWidget: ...
+
+
+def plot_embedding(
+    result: EmbedResult,
+    *,
+    backend: Literal["seaborn", "plotly"] = "seaborn",
+    ax: Axes | None = None,
+    labels: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
+    data: np.ndarray | None = None,
+    fixed: np.ndarray | None = None,
+    color_by: ColorByLike | None = None,
+    show: bool = False,
+    **kwargs,
+) -> Axes | go.Figure | go.FigureWidget:
+    """Build one editable embedding plot from a pipeline result or coordinates.
+
+    Supply an existing Matplotlib ax or select backend="plotly" for a figure
+    or clickable widget. By default the caller controls display. Pass labels
+    in point order to override the saved target. A diagnostic such as
+    color_by="lid" uses the original data, supplied here or read from the
+    result context. Use fixed to align to another set of coordinates.
+    Other options go to the selected plotter.
+    """
+    from drnb.plot.color_helpers import get_ctx_from_embed_result
+    from drnb.plot.colorby import create_color_by
+
+    coords = get_coords(result)
+    if fixed is not None:
+        coords = kabsch_best_align(fixed, coords)
+    ctx = get_ctx_from_embed_result(result)
+    if color_by is not None:
+        kwargs["color_by"] = create_color_by(color_by)
+    if backend == "seaborn":
+        from drnb.plot.seaborn import SeabornPlotter
+
+        return SeabornPlotter(show=show, **kwargs).plot(coords, data, labels, ctx, ax)
+    if backend == "plotly":
+        from drnb.plot.plotly import PlotlyPlotter
+
+        return PlotlyPlotter(show=show, **kwargs).plot(coords, data, labels, ctx, ax)
+    raise ValueError(f"Unknown plot backend {backend!r}")
 
 
 def result_plot(
     embed_result: dict,
     plot_type: Literal["sns", "plotly"] = "sns",
     *,
-    fixed: np.ndarray | None = None,
-    ax: Axes | None = None,
+    show: bool = True,
     **kwargs,
-) -> Axes | None:
-    """Plot the result of an embedding using the specified plot type.
-
-    Args:
-        embed_result: The embedding result to plot.
-        plot_type: Type of plot to create ("sns" or "plotly").
-        fixed: Optional reference coordinates for Kabsch alignment.
-        ax: Optional matplotlib axes to plot on.
-        **kwargs: Additional arguments passed to the underlying plot function.
-
-    Returns:
-        The matplotlib axes if using sns plot type, None for plotly.
-    """
-    if fixed is not None:
-        aligned = kabsch_best_align(fixed, embed_result["coords"])
-        embed_result = {**embed_result, "coords": aligned}
-
+) -> Axes | go.Figure | go.FigureWidget | None:
+    """Legacy display helper. Use show=False to keep an editable Plotly figure."""
     if plot_type == "sns":
-        return sns_result_plot(embed_result, ax=ax, **kwargs)
+        return plot_embedding(embed_result, show=show, **kwargs)
     if plot_type == "plotly":
-        plotly_result_plot(embed_result, **kwargs)
-        return None
+        fig = plot_embedding(embed_result, backend="plotly", show=show, **kwargs)
+        # Returning a displayed figure would render it twice at the end of a cell.
+        return None if show else fig
     raise ValueError(f"Unknown plot_type {plot_type}")

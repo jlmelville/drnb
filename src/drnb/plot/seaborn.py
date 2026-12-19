@@ -9,16 +9,10 @@ import seaborn as sns
 from matplotlib.axes import Axes
 
 from drnb.embed import get_coords
-from drnb.embed.context import EmbedContext, read_dataset_from_ctx
-from drnb.io.dataset import read_palette
+from drnb.embed.context import EmbedContext
 from drnb.log import log
-from drnb.plot.color_helpers import (
-    FixedVectorColorBy,
-    get_ctx_from_embed_result,
-    normalize_color_values,
-)
+from drnb.plot.color_helpers import get_palette, plot_inputs
 from drnb.plot.palette import Palette, prepare_colors
-from drnb.plot.scale import ColorScale
 from drnb.plot.util import (
     DEFAULT_EQUAL_AXES,
     is_hex,
@@ -149,6 +143,7 @@ class SeabornPlotter:
         flipy: Whether to flip the y-axis (default False).
         show_axes: Whether to show the axes (default False).
         equal_axes: Use the same scale on both axes (default True).
+        show: Display standalone plots immediately (default True).
     """
 
     cex: float | None = None
@@ -165,6 +160,7 @@ class SeabornPlotter:
     flipy: bool = False
     show_axes: bool = False
     equal_axes: bool = DEFAULT_EQUAL_AXES
+    show: bool = True
 
     @classmethod
     def new(cls, **kwargs) -> Self:
@@ -180,14 +176,8 @@ class SeabornPlotter:
         ax: Axes | None = None,
     ) -> Axes:
         """Plot the embedded data."""
-        if data is None and not isinstance(self.color_by, FixedVectorColorBy):
-            if ctx is None:
-                raise ValueError("Must provide data")
-            dataset = read_dataset_from_ctx(ctx)
-            data = np.asarray(dataset[0])
-            if y is None:
-                y = dataset[1]
         coords = get_coords(embedded)
+        data, y = plot_inputs(coords, data, y, ctx, self.color_by)
 
         title = self.title
         legend = self.legend
@@ -233,23 +223,11 @@ class SeabornPlotter:
             if ax_out.get_legend() is not None:
                 ax_out.get_legend().remove()
             ax_out.figure.colorbar(scalar_mappable, ax=ax_out)
-        if ax is None:
+        if self.show and ax is None:
             plt.show()
         return ax_out
 
-    def get_palette(self, ctx: EmbedContext | None) -> dict | None:
-        """Get the palette for the SeabornPlotter object, if it exists."""
-        if ctx is None:
-            return None
-        try:
-            return read_palette(
-                ctx.dataset_name,
-                drnb_home=ctx.drnb_home,
-                sub_dir=ctx.data_sub_dir,
-                verbose=False,
-            )
-        except FileNotFoundError:
-            return None
+    get_palette = staticmethod(get_palette)
 
     def requires(self) -> dict:
         """Return the requirements for the SeabornPlotter object."""
@@ -270,31 +248,7 @@ def plot_color(
     values: np.ndarray | Sequence[float],
     **plot_kwargs,
 ) -> Axes:
-    """Convenience helper to color an existing embedding with a numeric vector.
+    """Color an embedding by a numeric vector with a matching colorbar."""
+    from drnb.plot.colorplot import plot_color as color_plot
 
-    - Pulls coords (and context) from a pipeline `result` dict.
-    - Uses a ColorScale so a colorbar is attached automatically.
-    - Reads data/targets lazily via the context if the plotter needs them.
-    - Accepts any SeabornPlotter init kwargs (cex, alpha_scale, etc.) via **plot_kwargs.
-    """
-    coords = get_coords(embed_result)
-    values = normalize_color_values(values, coords.shape[0])
-    ctx = get_ctx_from_embed_result(embed_result)
-
-    plotter_kwargs = dict(plot_kwargs)
-    label = plotter_kwargs.pop("label", None)
-    ax = plotter_kwargs.pop("ax", None)
-
-    palette = plotter_kwargs.get("palette", "magma")
-    vmin = plotter_kwargs.get("vmin")
-    vmax = plotter_kwargs.get("vmax")
-
-    plotter_kwargs["palette"] = palette
-    plotter_kwargs["color_by"] = FixedVectorColorBy(
-        values=values,
-        scale=ColorScale(vmin=vmin, vmax=vmax, palette=palette),
-        label=label,
-    )
-
-    plotter = SeabornPlotter.new(**plotter_kwargs)
-    return plotter.plot(embed_result, ctx=ctx, ax=ax)
+    return color_plot(embed_result, values, backend="seaborn", **plot_kwargs)

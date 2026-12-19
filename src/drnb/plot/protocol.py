@@ -1,5 +1,7 @@
+from __future__ import annotations
+
 from abc import abstractmethod
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 import pandas as pd
@@ -7,6 +9,9 @@ from matplotlib.axes import Axes
 
 from drnb.embed.context import EmbedContext
 from drnb.types import EmbedResult
+
+if TYPE_CHECKING:
+    import plotly.graph_objects as go
 
 
 # pylint: disable=too-few-public-methods
@@ -22,17 +27,18 @@ class PlotterProtocol(Protocol):
     def plot(
         self,
         embedding_result: EmbedResult,
+        /,
         data: np.ndarray | None = None,
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,
         ax: Axes | None = None,
-    ) -> Axes | None:
+    ) -> Axes | go.Figure | go.FigureWidget | np.ndarray | None:
         """Plot the embedding result.
 
         Args:
             embedding_result: Result of the embedding
             data: Original input data
-            target: Target variables/labels
+            y: Target variables/labels
             ctx: Optional embedding context
         """
 
