@@ -451,12 +451,9 @@ class Umap(drnb.embed.umap.Umap):
     """Embedder that implements default UMAP behavior via the CustomUmap class
 
     Attributes:
-        use_precomputed_knn: bool - whether to use precomputed nearest neighbors
+        use_precomputed_knn: Use drnb neighbors, optionally with lookup options.
         drnb_init: str - method for initializing UMAP
     """
-
-    use_precomputed_knn: bool = True
-    drnb_init: str | None = None
 
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
@@ -472,14 +469,12 @@ class CustomUmap(drnb.embed.umap.Umap):
     Attributes:
         ctor: CustomGradientUMAP - custom UMAP class
         embedder_name: str - name of the custom UMAP class
-        use_precomputed_knn: bool - whether to use precomputed nearest neighbors
+        use_precomputed_knn: Use drnb neighbors, optionally with lookup options.
         drnb_init: str - method for initializing UMAP
     """
 
     ctor: drnb.embed.umap.Umap | None = None
     embedder_name: str = "CustomUmap"
-    use_precomputed_knn: bool = True
-    drnb_init: str | None = None
 
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None

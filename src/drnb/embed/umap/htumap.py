@@ -74,9 +74,6 @@ class HTUMAP(CustomGradientUMAP):
 class Htumap(drnb.embed.umap.Umap):
     """Embedder for HT-UMAP."""
 
-    use_precomputed_knn: bool = True
-    drnb_init: str | None = None
-
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
@@ -150,9 +147,6 @@ class HTNegUMAP(CustomGradientUMAP):
 @dataclass
 class Htnegumap(drnb.embed.umap.Umap):
     """Embedder for HT-NegUMAP."""
-
-    use_precomputed_knn: bool = True
-    drnb_init: str | None = None
 
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None

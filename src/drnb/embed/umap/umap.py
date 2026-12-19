@@ -103,13 +103,16 @@ def umap_graph(
 class Umap(drnb.embed.base.Embedder):
     """Embedder for UMAP.
 
+    Square arrays default to precomputed distances. Pass an explicit feature
+    metric such as "euclidean" when rows and columns happen to match.
+
     Attributes:
-        use_precomputed_knn: Whether to use precomputed nearest neighbors.
+        use_precomputed_knn: Use drnb neighbors, optionally with lookup options.
         drnb_init: Method for initializing UMAP.
         precomputed_init: Precomputed initial coordinates for embedding.
     """
 
-    use_precomputed_knn: bool = True
+    use_precomputed_knn: bool | dict = True
     drnb_init: str | None = None
     precomputed_init: np.ndarray | None = None
 
@@ -118,16 +121,16 @@ class Umap(drnb.embed.base.Embedder):
     ) -> dict:
         """Update parameters for UMAP embedding, including initialization and
         pre-computed nearest neighbors."""
-        knn_params = {}
-        if isinstance(self.use_precomputed_knn, dict):
-            knn_params = dict(self.use_precomputed_knn)
-            self.use_precomputed_knn = True
-
+        if isinstance(x, np.ndarray) and x.ndim == 2 and x.shape[0] == x.shape[1]:
+            params.setdefault("metric", "precomputed")
         metric = params.get("metric", "euclidean")
         n_neighbors = params.get("n_neighbors", 15)
-        if self.use_precomputed_knn and ctx is not None:
+        # Searching rows of a distance matrix would give neighbors of distance
+        # profiles. Let UMAP select neighbors from the distances themselves.
+        options = self.use_precomputed_knn
+        if options is not False and ctx is not None and metric != "precomputed":
             log.info("Using precomputed knn")
-
+            knn_params = options if isinstance(options, dict) else None
             precomputed_knn = get_neighbors_with_ctx(
                 x, metric, n_neighbors, knn_params=knn_params, ctx=ctx
             )
@@ -171,9 +174,6 @@ class Umap(drnb.embed.base.Embedder):
                 )
             else:
                 raise ValueError(f"Unknown drnb initialization '{self.drnb_init}'")
-
-        if isinstance(x, np.ndarray) and x.shape[0] == x.shape[1]:
-            params["metric"] = "precomputed"
 
         # tqdm doesn't behave well in a notebook so if verbose is set, unless tqdm_kwds
         # has been set explicitly, disable it
