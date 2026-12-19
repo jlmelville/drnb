@@ -10,7 +10,7 @@ dimensionality reduction.
 
 Usage Example:
     import numpy as np
-    from locally_scaled_knn import locally_scaled_neighbors
+    from localscale import locally_scaled_neighbors
 
     # Suppose we have:
     #   idx:   (N, k) array of neighbor indices
@@ -32,7 +32,7 @@ import numba
 import numpy as np
 
 
-@numba.njit(parallel=True)
+@numba.njit(parallel=True, cache=True)
 def _compute_sigma(
     distances: np.ndarray, scale_from: int = 4, scale_to: int = 6
 ) -> np.ndarray:
@@ -86,7 +86,7 @@ def _compute_sigma(
     return sigma
 
 
-@numba.njit(parallel=True)
+@numba.njit(parallel=True, cache=True)
 def _compute_locally_scaled_distances(
     indices: np.ndarray, distances: np.ndarray, sigma: np.ndarray
 ) -> np.ndarray:
@@ -187,49 +187,24 @@ def locally_scaled_neighbors(
     self-neighbor. You may need to adjust these values (e.g. subtract 1) if
     the neighbor distances do not include the self-neighbor.
     """
-    n, k = distances.shape
+    if distances.shape != indices.shape:
+        raise ValueError("Neighbor indices and distances must have the same shape")
+    k = distances.shape[1]
     if m is None:
         m = k
-    if k < m:
-        raise ValueError(f"m must be <= k. Found {k=}, {m=}.")
-    if l > m:
-        raise ValueError(f"l must be <= m. Found {l=}, {m=}.")
+    if not 0 <= l <= m <= k:
+        raise ValueError(f"Expected 0 <= l <= m <= k, found {l=}, {m=}, {k=}")
 
-    # 1) Compute the local scaling factor sigma[i] for each point.
-    sigma = _compute_sigma(distances, scale_from=scale_from, scale_to=scale_to)
+    # Keep the fractional scales even when the stored distances are integers.
+    work = distances.astype(np.result_type(distances.dtype, np.float32), copy=False)
+    sigma = _compute_sigma(work, scale_from=scale_from, scale_to=scale_to)
+    scaled = _compute_locally_scaled_distances(indices[:, :m], work[:, :m], sigma)
+    selected = np.argsort(scaled, axis=1)[:, :l]
+    del scaled
 
-    # 2) For each row, compute LSD for the first m neighbors.
-    truncated_indices = indices[:, :m]
-    truncated_distances = distances[:, :m]
-
-    lsd = _compute_locally_scaled_distances(
-        truncated_indices, truncated_distances, sigma
+    order = np.argsort(np.take_along_axis(distances, selected, axis=1), axis=1)
+    columns = np.take_along_axis(selected, order, axis=1)
+    return (
+        np.take_along_axis(indices, columns, axis=1),
+        np.take_along_axis(distances, columns, axis=1),
     )
-
-    # 3) Reorder those m neighbors by LSD ascending, 4) select top-l.
-    #    We'll use np.argsort along axis=1 for simplicity.
-    #    Then we reorder the original distances and indices accordingly.
-    sorted_lsd_idx = np.argsort(lsd, axis=1)  # shape (N, m)
-
-    # We'll build arrays to hold the top-l by LSD.
-    l_indices = np.empty((n, l), dtype=indices.dtype)
-    l_distances = np.empty((n, l), dtype=distances.dtype)
-
-    # For each row i, gather top-l neighbors by LSD.
-    for i in range(n):
-        # top-l columns under LSD
-        best_cols = sorted_lsd_idx[i, :l]
-        l_indices[i, :] = truncated_indices[i, best_cols]
-        l_distances[i, :] = truncated_distances[i, best_cols]
-
-    # 5) Reorder those l neighbors by the original distance.
-    final_indices = np.empty_like(l_indices)
-    final_distances = np.empty_like(l_distances)
-
-    # We'll do another argsort, but now on l_distances.
-    for i in range(n):
-        order_l = np.argsort(l_distances[i, :])
-        final_indices[i, :] = l_indices[i, order_l]
-        final_distances[i, :] = l_distances[i, order_l]
-
-    return final_indices, final_distances

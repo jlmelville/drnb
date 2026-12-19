@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 sys.path.append(str(Path(__file__).parent.parent))
+from localscale import locally_scaled_neighbors
 from neighbor_pairs import create_neighbor_pairs, make_pacmap
 
 
@@ -27,7 +28,7 @@ def test_create_neighbor_pairs():
     nbr_idx = np.array(
         [
             [0, 1, 2],  # neighbors of point 0: self, 1, 2
-            [1, 0, 3],  # neighbors of point 1: self, 0, 3
+            [0, 1, 3],  # tied peer precedes self
             [2, 0, 3],  # neighbors of point 2: self, 0, 3
             [3, 1, 2],  # neighbors of point 3: self, 1, 2
         ]
@@ -64,3 +65,14 @@ def test_create_neighbor_pairs_invalid_input():
     nbr_idx = np.array([[0, 1], [1, 0]])
     with pytest.raises(ValueError):
         create_neighbor_pairs(nbr_idx, n_neighbors=3)
+
+
+def test_scaled_pairs_keep_the_neighbor_selected_by_fractional_scales():
+    x = np.array([0, 1, 3, 5, 11, 17])
+    distances = np.abs(x[:, None] - x)
+    idx = np.argsort(distances, axis=1)[:, :5]
+    scaled, _ = locally_scaled_neighbors(
+        idx, np.take_along_axis(distances, idx, axis=1), l=3, scale_from=1, scale_to=3
+    )
+    pairs = create_neighbor_pairs(scaled, 2)
+    np.testing.assert_array_equal(pairs[pairs[:, 0] == 3, 1], [2, 4])

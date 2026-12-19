@@ -47,15 +47,19 @@ def _needs_precomputed(
 
 
 def _load_neighbors(
-    neighbors: sdk_protocol.PluginNeighbors, metric: str, n_neighbors: int
-) -> tuple[np.ndarray, np.ndarray] | tuple[None, None]:
+    neighbors: sdk_protocol.PluginNeighbors,
+    metric: str,
+    n_neighbors: int,
+    *,
+    local_scale: bool,
+) -> tuple[np.ndarray | None, np.ndarray | None]:
     if neighbors and neighbors.idx_path:
         try:
             idx = np.load(neighbors.idx_path, allow_pickle=False)
             dist = (
                 np.load(neighbors.dist_path, allow_pickle=False)
-                if neighbors.dist_path
-                else np.zeros_like(idx, dtype=np.float32)
+                if local_scale and neighbors.dist_path
+                else None
             )
             return idx, dist
         except Exception as exc:  # noqa: BLE001
@@ -93,11 +97,25 @@ def _prepare_pair_neighbors(
     if local_scale_kwargs:
         scale_kwargs.update(local_scale_kwargs)
     knn_neighbors = scale_kwargs["m"] if local_scale else base_neighbors
-    idx, dist = _load_neighbors(neighbors, metric, knn_neighbors)
-    if idx is None or dist is None or idx.shape[1] < base_neighbors:
+    idx, dist = _load_neighbors(
+        neighbors, metric, knn_neighbors, local_scale=local_scale
+    )
+    if (
+        idx is None
+        or idx.ndim != 2
+        or len(idx) != len(x)
+        or idx.shape[1] < base_neighbors
+    ):
         log("No usable precomputed knn available; PaCMAP will search for neighbors")
         return None
+    if not np.issubdtype(idx.dtype, np.integer) or idx.min() < 0 or idx.max() >= len(x):
+        raise ValueError("Neighbor indices must be integers in range")
     if local_scale:
+        if dist is None:
+            logger.warning(
+                "Local scaling requires distances. PaCMAP will search for neighbors."
+            )
+            return None
         max_cols = idx.shape[1]
         scale_kwargs["m"] = min(scale_kwargs["m"], max_cols)
         scale_kwargs["l"] = min(scale_kwargs["l"], scale_kwargs["m"])

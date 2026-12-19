@@ -1,5 +1,6 @@
 import numpy as np
 import pacmap
+from numba import njit
 
 
 def make_pacmap(*, local_scale: bool, **params) -> pacmap.PaCMAP:
@@ -30,17 +31,23 @@ def make_pacmap(*, local_scale: bool, **params) -> pacmap.PaCMAP:
 
 # See also:
 # https://github.com/YingfanWang/PaCMAP/blob/master/demo/specify_nn_demo.py
+@njit(cache=True)
 def create_neighbor_pairs(nbr_idx: np.ndarray, n_neighbors: int) -> np.ndarray:
-    """Create pairs of neighbor indices from k-nearest neighbor indices."""
-    if n_neighbors > nbr_idx.shape[1]:
-        raise ValueError(
-            f"n_neighbors ({n_neighbors}) must be <= number of columns in "
-            f"nbr_idx ({nbr_idx.shape[1]})"
-        )
-
-    n = len(nbr_idx)
-    pairs = np.zeros((n * n_neighbors, 2), dtype=np.int32)
-    for i in range(n):
-        for j in range(n_neighbors):
-            pairs[i * n_neighbors + j] = [i, nbr_idx[i, j + 1]]
+    """Take the first non-self neighbors in order, even when distances tie."""
+    if not 0 < n_neighbors <= nbr_idx.shape[1]:
+        raise ValueError("Requested neighbor count must fit the supplied graph")
+    pairs = np.empty((len(nbr_idx) * n_neighbors, 2), dtype=np.int32)
+    for i in range(len(nbr_idx)):
+        start = i * n_neighbors
+        count = 0
+        for j in nbr_idx[i]:
+            if j == i:
+                continue
+            pairs[start + count, 0] = i
+            pairs[start + count, 1] = j
+            count += 1
+            if count == n_neighbors:
+                break
+        if count < n_neighbors:
+            raise ValueError("Too few non-self neighbors")
     return pairs
