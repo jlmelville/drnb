@@ -42,7 +42,9 @@ class EmbedPipelineExporter:
         embedding_result: dict,
         ctx: EmbedContext,
     ):
-        """Cache derived data (neighbors, triplets) if needed."""
+        """Collect derived data for this embedding's export."""
+        # A failed evaluation can leave paths from a previous run awaiting export.
+        self.export_dict.clear()
         embed_coords = embedding_result["coords"]
         triplet_requests = []
 
