@@ -6,6 +6,22 @@ from sklearn.neighbors import NearestNeighbors
 from drnb.neighbors.localscale import locally_scaled_neighbors
 
 
+def test_integer_distances_keep_fractional_local_scales():
+    points = np.array([0, 1, 3, 5, 11, 17])
+    distances = np.abs(points[:, None] - points)
+    idx = np.argsort(distances, axis=1)[:, 1:5]
+    dist = np.take_along_axis(distances, idx, axis=1)
+    selected, original = locally_scaled_neighbors(
+        idx, dist, l=2, scale_from=0, scale_to=2
+    )
+    # For point 5, the larger local scale at 11 outweighs its longer distance.
+    np.testing.assert_array_equal(selected[3], [2, 4])
+    np.testing.assert_array_equal(original[3], [2, 6])
+    np.testing.assert_array_equal(
+        original, np.take_along_axis(distances, selected, axis=1), strict=True
+    )
+
+
 def test_locally_scaled_neighbors():
     """Test locally_scaled_neighbors with a small example."""
     # Create a simple 4x4 neighbor index and distance arrays
