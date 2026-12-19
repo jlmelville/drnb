@@ -56,3 +56,9 @@ def test_learning_rate_override_stays_local_to_one_method(tmp_path, monkeypatch)
     # Reopening a completed experiment should not trigger a fit with changed options.
     source.unlink()
     saved.run()
+
+
+def test_custom_umap_preserves_constant_learning_rate():
+    from drnb.embed.umap.custom import UMAP
+
+    assert UMAP(anneal_lr=False).get_params()["anneal_lr"] is False

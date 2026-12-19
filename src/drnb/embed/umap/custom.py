@@ -441,6 +441,7 @@ class UMAP(CustomGradientUMAP):
         super().__init__(
             custom_attr_func=umap_grad_coeff_attr,
             custom_rep_func=umap_grad_coeff_rep,
+            anneal_lr=anneal_lr,
             **kwargs,
         )
 
