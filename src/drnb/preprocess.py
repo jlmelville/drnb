@@ -27,10 +27,13 @@ def scale_data(
     data: np.ndarray | pd.DataFrame,
     scale_action: ActionConfig | None = None,
 ) -> np.ndarray | pd.DataFrame:
-    """Scale the data according to the specified method. If scale_type is None or empty,
-    no scaling is done and data is returned unchanged. Otherwise, the act of scaling
-    may convert input data in DataFrame format into a numpy ndarray. For method-specific
-    parameters, pass them in the `params` dictionary."""
+    """Scale data with a method name or a (name, options) pair.
+
+    For example, ("standard", {"with_mean": False}) scales without centering.
+    Standard and robust scaling accept the corresponding scikit-learn scaler
+    options. Range scaling accepts minval and maxval. Scaling a DataFrame may
+    return an array. An empty action leaves the input unchanged.
+    """
     if scale_action is None or not scale_action:
         log.info("No scaling")
         return data
@@ -39,16 +42,16 @@ def scale_data(
 
     if scale_type == "center":
         log.info("Centering")
-        return center(data)
+        return center(data, **params)
     if scale_type in ("z", "zscale", "standard"):
         log.info("Z-Scaling")
-        return zscale(data)
+        return zscale(data, **params)
     if scale_type in ("range", "minmax"):
         log.info("Range scaling")
         return range_scale(data, **params)
     if scale_type == "robust":
         log.info("Robust scaling")
-        return robust_scale(data)
+        return robust_scale(data, **params)
     raise ValueError(f"Unknown scale type {scale_type}")
 
 
@@ -57,9 +60,9 @@ def center(data: np.ndarray | pd.DataFrame) -> np.ndarray | pd.DataFrame:
     return data - np.mean(data, axis=0)
 
 
-def zscale(data: np.ndarray | pd.DataFrame) -> np.ndarray:
+def zscale(data: np.ndarray | pd.DataFrame, **params) -> np.ndarray:
     """Scale data using the standard scaler."""
-    return StandardScaler().fit_transform(data)
+    return StandardScaler(**params).fit_transform(data)
 
 
 def range_scale(
@@ -69,9 +72,9 @@ def range_scale(
     return MinMaxScaler(feature_range=(minval, maxval)).fit_transform(data)
 
 
-def robust_scale(data: np.ndarray | pd.DataFrame) -> np.ndarray:
+def robust_scale(data: np.ndarray | pd.DataFrame, **params) -> np.ndarray:
     """Scale data using the robust scaler."""
-    return RobustScaler().fit_transform(data)
+    return RobustScaler(**params).fit_transform(data)
 
 
 def filter_columns(

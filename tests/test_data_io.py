@@ -116,6 +116,19 @@ def test_pipeline_can_refresh_the_preferred_format_after_another_export(tmp_path
     np.testing.assert_array_equal(data, rows[::-1])
 
 
+@pytest.mark.parametrize(
+    ("scale", "expected"),
+    [
+        (("standard", {"with_std": False}), [-4, -2, 0, 2, 4]),
+        (("robust", {"quantile_range": (0, 100)}), [-0.5, -0.25, 0, 0.25, 0.5]),
+    ],
+)
+def test_pipeline_exports_the_requested_scaling(tmp_path, scale, expected):
+    pipeline = create_data_pipeline("npy", drnb_home=tmp_path, scale=scale)
+    pipeline.run("toy", data=np.array([[1], [3], [5], [7], [9]]))
+    np.testing.assert_allclose(read_data("toy", drnb_home=tmp_path)[:, 0], expected)
+
+
 def test_pipeline_requires_a_writable_feature_format(tmp_path):
     frame = pd.DataFrame({"x": [1, 3], "y": [2, 5]})
     with pytest.raises(ValueError, match="convert=False"):
