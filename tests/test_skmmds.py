@@ -33,3 +33,23 @@ def test_sikmmds_keeps_the_closest_other_point(tmp_path, pca):
     # Both pairs start two units off. Each end moves half a unit before centering.
     np.testing.assert_allclose(coords[:, 0], [-3.5, -1.5, 1.5, 3.5], atol=1e-6)
     np.testing.assert_array_equal(coords[:, 1], 0)
+
+
+def test_sikmmds_sampling_on_column_major_data(tmp_path):
+    # Strided rows from column-major storage must work for sampled distances.
+    data = np.random.default_rng(42).normal(size=(16, 3)).astype(np.float32)
+    method = embedder(
+        "sikmmds",
+        params=dict(
+            n_neighbors=3, n_samples=2, n_epochs=2, init="rand", random_state=42
+        ),
+    )
+    pipeline = create_pipeline(method, data_config={"drnb_home": tmp_path}, plot=False)
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/rows-data.npy", data)
+    np.save(
+        tmp_path / "data/columns-data.npy", np.asfortranarray(data, dtype=np.float64)
+    )
+    expected = pipeline.run("rows")["coords"]
+    actual = pipeline.run("columns")["coords"]
+    np.testing.assert_allclose(actual, expected, atol=1e-5)
