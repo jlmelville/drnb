@@ -4,7 +4,12 @@ import numpy as np
 import scipy.stats
 
 from drnb.embed.context import EmbedContext
-from drnb.eval._triplets import cached_input, triplet_distances
+from drnb.eval._triplets import (
+    EMBEDDING_METRIC,
+    cached_input,
+    triplet_distances,
+    triplet_label,
+)
 from drnb.eval.base import EmbeddingEval, EvalResult
 
 
@@ -26,7 +31,8 @@ def random_pair_correl_eval(
     """Evaluate the correlation between distances in the original and new embeddings
     using random triplets. Return the Pearson correlation coefficient. If
     return_triplets is True, also return the triplets and the distances in the original
-    embedding. Supply triplets or their seed with precomputed distances."""
+    embedding. Use metric for X and Euclidean distance for X_new. Supply triplets
+    or their seed with precomputed distances."""
     X_dist, Xnew_dist, triplets = triplet_distances(
         X,
         X_new,
@@ -55,7 +61,8 @@ def random_pairv(
     Xnew_dist: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Calculate the distances in the original and new embeddings using random triplets.
-    Supply triplets or the seed that generated them with precomputed distances."""
+    Use metric for X and Euclidean distance for X_new. Supply triplets or their
+    seed with precomputed distances."""
     X_dist, Xnew_dist, _ = triplet_distances(
         X,
         X_new,
@@ -80,7 +87,7 @@ class RandomPairCorrelEval(EmbeddingEval):
     n_triplets_per_point: int - number of triplets per point
     use_precomputed_triplets: bool - reuse input pairs and distances.
         Embedding distances always use the supplied coordinates.
-    metric: str - distance metric
+    metric: Input distance metric. Embedding distances are Euclidean.
     """
 
     random_state: int | None = None
@@ -106,7 +113,11 @@ class RandomPairCorrelEval(EmbeddingEval):
         return EvalResult(
             eval_type="RPC",
             label=str(self),
-            info={"metric": self.metric, "ntpp": self.n_triplets_per_point},
+            info={
+                "metric": self.metric,
+                "embedding_metric": EMBEDDING_METRIC,
+                "ntpp": self.n_triplets_per_point,
+            },
             value=_pair_correlation(original, embedded),
         )
 
@@ -133,4 +144,4 @@ class RandomPairCorrelEval(EmbeddingEval):
         )
 
     def __str__(self):
-        return f"rpc-{self.n_triplets_per_point}-{self.metric}"
+        return triplet_label("rpc", self.n_triplets_per_point, self.metric)

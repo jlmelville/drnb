@@ -67,6 +67,7 @@ class EmbedPipelineExporter:
         self, require: dict, embed_coords: np.ndarray, ctx: EmbedContext
     ):
         """Refresh distances on the input sample for this embedding."""
+        from drnb.eval._triplets import EMBEDDING_METRIC
         from drnb.triplets import TripletsRequest, find_triplet_files
 
         if ctx.experiment_name is None:
@@ -86,7 +87,7 @@ class EmbedPipelineExporter:
         triplets_request = TripletsRequest(
             n_triplets_per_point=sample.n_triplets_per_point,
             seed=sample.seed,
-            metric=require["metric"],
+            metric=EMBEDDING_METRIC,
         )
         # Refresh the format a reader will select on reopening the experiment.
         existing = find_triplet_files(
@@ -94,7 +95,7 @@ class EmbedPipelineExporter:
             n_triplets_per_point=sample.n_triplets_per_point,
             drnb_home=ctx.drnb_home,
             sub_dir=ctx.experiment_name,
-            metric=require["metric"],
+            metric=EMBEDDING_METRIC,
             seed=sample.seed,
         )
         if existing:

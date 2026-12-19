@@ -11,6 +11,16 @@ from drnb.triplets import (
     validate_triplets,
 )
 
+EMBEDDING_METRIC = "euclidean"
+
+
+def triplet_label(name: str, count: int, metric: str) -> str:
+    """Keep older same-metric scores distinct from mixed-space comparisons."""
+    label = f"{name}-{count}-{metric}"
+    if metric != EMBEDDING_METRIC:
+        label += f"-to-{EMBEDDING_METRIC}"
+    return label
+
 
 def cached_input(
     ctx: EmbedContext | None,
@@ -42,7 +52,7 @@ def triplet_distances(
     metric: str,
     Xnew_dist: np.ndarray | None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return distances from each anchor to the same ordered pair of endpoints."""
+    """Use metric in the input and Euclidean distance in the embedding."""
     if len(X) != len(X_new):
         raise ValueError("Input and embedding must have the same number of rows")
     if triplets is None:
@@ -58,9 +68,8 @@ def triplet_distances(
         if distances is not None and distances.shape != triplets.shape:
             raise ValueError("Distances must match the triplet shape")
 
-    dist_fun = distance_function(metric)
     if X_dist is None:
-        X_dist = calc_distances(X, triplets, dist_fun)
+        X_dist = calc_distances(X, triplets, distance_function(metric))
     if Xnew_dist is None:
-        Xnew_dist = calc_distances(X_new, triplets, dist_fun)
+        Xnew_dist = calc_distances(X_new, triplets, distance_function(EMBEDDING_METRIC))
     return X_dist, Xnew_dist, triplets

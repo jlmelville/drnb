@@ -109,6 +109,42 @@ def test_distances_must_match_the_actual_sample(score):
         score(X, X, n_triplets_per_point=1, X_dist=distances(X, IDX))
 
 
+def test_cosine_inputs_use_euclidean_embedding_distances_even_after_translation(ctx):
+    from scipy.spatial.distance import cdist
+
+    data = np.array([[1.0, 0.0], [2.0, 1.0], [0.0, 2.0]])
+    coords = np.array([[1.0, 0.0], [10.0, 1.0], [0.0, 2.0]])
+    rows = np.arange(len(data))[:, None, None]
+    original = cdist(data, data, "cosine")[rows, IDX]
+    embedded = cdist(coords, coords)[rows, IDX]
+    write_triplets(IDX, "toy", 1, 42, metric="cosine", dist=original)
+    rte = RandomTripletEval(metric="cosine", n_triplets_per_point=1)
+    rpc = RandomPairCorrelEval(metric="cosine", n_triplets_per_point=1)
+    expected = (original[:, 0, 0] < original[:, 0, 1]) == (
+        embedded[:, 0, 0] < embedded[:, 0, 1]
+    )
+
+    for points in (coords, coords + [11.0, -3.0]):
+        assert_array_equal(rte.evaluatev(data, points, ctx), expected)
+        left, right = rpc.evaluatev(data, points, ctx)
+        np.testing.assert_allclose(left, original.ravel())
+        np.testing.assert_allclose(right, embedded.ravel())
+        assert (
+            random_triplet_eval(data, points, triplets=IDX, metric="cosine")
+            == expected.mean()
+        )
+
+    # Old results measured cosine in both spaces. Keep those columns distinct.
+    assert str(rte) == "rte-1-cosine-to-euclidean"
+    assert str(rpc) == "rpc-1-cosine-to-euclidean"
+    exporter = EmbedPipelineExporter()
+    exporter.cache_data([rte, rpc], {"coords": coords}, ctx)
+    idx, dist = find_precomputed_triplets(ctx.embed_triplets_name, "run", 1, seed=42)
+    assert_array_equal(idx, IDX)
+    assert dist is not None
+    np.testing.assert_allclose(dist, embedded)
+
+
 def test_repeated_exports_use_the_original_pairs_and_latest_coordinates(ctx):
     write_triplets(IDX, "toy", 1, 42, dist=distances(X, IDX))
     # A new pickle beside this NumPy cache would still leave the old result visible.

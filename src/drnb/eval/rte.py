@@ -3,7 +3,12 @@ from dataclasses import dataclass
 import numpy as np
 
 from drnb.embed.context import EmbedContext
-from drnb.eval._triplets import cached_input, triplet_distances
+from drnb.eval._triplets import (
+    EMBEDDING_METRIC,
+    cached_input,
+    triplet_distances,
+    triplet_label,
+)
 from drnb.eval.base import EmbeddingEval, EvalResult
 
 
@@ -19,7 +24,7 @@ class RandomTripletEval(EmbeddingEval):
         n_triplets_per_point: Number of triplets to sample per point.
         use_precomputed_triplets: Reuse the input sample and its distances.
             Embedding distances always use the supplied coordinates.
-        metric: Distance metric to use for calculating the RTE score.
+        metric: Input distance metric. Embedding distances are Euclidean.
     """
 
     random_state: int | None = None
@@ -45,7 +50,11 @@ class RandomTripletEval(EmbeddingEval):
         return EvalResult(
             eval_type="RTE",
             label=str(self),
-            info={"metric": self.metric, "ntpp": self.n_triplets_per_point},
+            info={
+                "metric": self.metric,
+                "embedding_metric": EMBEDDING_METRIC,
+                "ntpp": self.n_triplets_per_point,
+            },
             value=np.mean(scores),
         )
 
@@ -79,7 +88,7 @@ class RandomTripletEval(EmbeddingEval):
         return scores
 
     def __str__(self):
-        return f"rte-{self.n_triplets_per_point}-{self.metric}"
+        return triplet_label("rte", self.n_triplets_per_point, self.metric)
 
 
 # Based on:
@@ -99,7 +108,8 @@ def random_triplet_evalv(
     """Return matching distance comparisons per anchor, normalized by default.
 
     Both spaces use the same ordered pairs and strict less-than comparison.
-    Supply triplets or the seed that generated them with precomputed distances.
+    Use metric for X and Euclidean distance for X_new. Supply triplets or their
+    seed with precomputed distances.
     With return_triplets, also return input distances and the sample width.
     """
     X_dist, Xnew_dist, triplets = triplet_distances(
@@ -137,7 +147,8 @@ def random_triplet_eval(
 ) -> tuple[float, np.ndarray, int] | float:
     """Average the per-anchor scores from random_triplet_evalv.
 
-    Supply triplets or the seed that generated them with precomputed distances.
+    Use metric for X and Euclidean distance for X_new. Supply triplets or their
+    seed with precomputed distances.
     With return_triplets, also return input distances and the sample width.
     """
     res = random_triplet_evalv(
