@@ -5,7 +5,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 import scipy.sparse
-from numba import jit, njit
+from numba import njit
 from scipy.sparse.csgraph import connected_components
 
 from drnb._numba import prange
@@ -79,50 +79,6 @@ def n_components(
     return connected_components(csgraph=wadj_graph, directed=True, return_labels=False)
 
 
-@jit(nopython=True)
-def _nn_to_sparse(idx, dist):
-    n_items = idx.shape[0]
-    n_neighbors = idx.shape[1]
-    size = idx.size
-    rows = np.zeros(size, dtype=np.int32)
-    cols = np.zeros(size, dtype=np.int32)
-    vals = np.zeros(size, dtype=np.float32)
-
-    for i in range(n_items):
-        inbrs = i * n_neighbors
-        for j in range(n_neighbors):
-            idx1d = inbrs + j
-            rows[idx1d] = i
-            cols[idx1d] = idx[i, j]
-            vals[idx1d] = dist[i, j]
-
-    return rows, cols, vals
-
-
-@jit(nopython=True)
-def _nn_to_sparse_binary(idx):
-    n_items = idx.shape[0]
-    n_neighbors = idx.shape[1]
-    size = idx.size
-    rows = np.zeros(size, dtype=np.int32)
-    cols = np.zeros(size, dtype=np.int32)
-    vals = np.zeros(size, dtype=np.float32)
-
-    for i in range(n_items):
-        inbrs = i * n_neighbors
-        for j in range(n_neighbors):
-            idx1d = inbrs + j
-            rows[idx1d] = i
-            cols[idx1d] = idx[i, j]
-            vals[idx1d] = 1
-
-    return rows, cols, vals
-
-
-# symmetrize operation to carry out on matrix and its transpose:
-# "and" to carry out AND operation (mutual nearest neighbors only)
-# "or" to carry out OR operation (undirected nearest neighbors)
-# "mean" to carry out mean operation (average of matrix and its transpose)
 def nn_to_sparse(
     nbrs: np.ndarray | tuple | NearestNeighbors,
     symmetrize: Literal["or", "and", "mean"] | None = None,
@@ -139,14 +95,20 @@ def nn_to_sparse(
     else:
         idx = nbrs.idx
         dist = nbrs.dist
-    n_items = idx.shape[0]
+    validate_neighbor_indices(idx)
+    if dist is not None and dist.shape != idx.shape:
+        raise ValueError("Neighbor indices and distances must have the same shape")
 
-    if dist is None:
-        rows, cols, vals = _nn_to_sparse_binary(idx)
-    else:
-        rows, cols, vals = _nn_to_sparse(idx, dist)
-
-    # creates an asymmetric adjacency matrix from the undirected nn graph
+    # COO keeps repeated edges and explicit zeros. Copy the data so edits to
+    # the sparse graph cannot mutate the original neighbor lists.
+    n_items, width = idx.shape
+    rows = np.repeat(np.arange(n_items, dtype=np.int32), width)
+    cols = idx.astype(np.int32, order="C").ravel()
+    vals = (
+        np.ones(idx.size, dtype=np.float32)
+        if dist is None
+        else dist.astype(np.float32, order="C").ravel()
+    )
     dmat = scipy.sparse.coo_matrix((vals, (rows, cols)), shape=(n_items, n_items))
 
     if symmetrize is not None:
