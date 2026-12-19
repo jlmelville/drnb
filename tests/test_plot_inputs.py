@@ -251,6 +251,8 @@ def test_grid_uses_the_same_color_for_the_same_neighbor_overlap(tmp_path):
 
     fig, axes = exp.plot(show=False, color_by="nbrpres", data=data, alpha_scale=1)
     try:
+        assert len(fig.axes) == 3
+        assert fig.axes[-1].get_ylim() == (0, 1)
         for ax, colors in zip(axes[0], expected, strict=True):
             points = ax.collections[0]
             assert isinstance(points, PathCollection)

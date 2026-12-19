@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 from matplotlib.axes import Axes
+from matplotlib.cm import ScalarMappable
 
 from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
@@ -145,6 +146,8 @@ class SeabornPlotter:
         show_axes: Whether to show the axes (default False).
         equal_axes: Use the same scale on both axes (default True).
         show: Display standalone plots immediately (default True).
+        colorbar: Show a diagnostic bar, hide it with False, or pass a function
+            that places the resolved Matplotlib ScalarMappable in a layout.
     """
 
     cex: float | None = None
@@ -162,6 +165,7 @@ class SeabornPlotter:
     show_axes: bool = False
     equal_axes: bool = DEFAULT_EQUAL_AXES
     show: bool = True
+    colorbar: bool | Callable[[ScalarMappable], object] = True
 
     @classmethod
     def new(cls, **kwargs) -> Self:
@@ -224,7 +228,10 @@ class SeabornPlotter:
             hue_norm=hue_norm,
         )
         if scalar_mappable is not None:
-            ax_out.figure.colorbar(scalar_mappable, ax=ax_out)
+            if callable(self.colorbar):
+                self.colorbar(scalar_mappable)
+            elif self.colorbar:
+                ax_out.figure.colorbar(scalar_mappable, ax=ax_out)
         if self.show and ax is None:
             plt.show()
         return ax_out

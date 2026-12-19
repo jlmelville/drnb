@@ -5,10 +5,13 @@ from collections.abc import Sequence
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.axes import Axes
+from matplotlib.cm import ScalarMappable
 
 from drnb.embed import get_coords
-from drnb.plot.color_helpers import row_plot_options
+from drnb.plot.color_helpers import FixedVectorColorBy, row_plot_options
 from drnb.plot.common import plot_embedding
+from drnb.plot.scale.nbrpres import ColorByNbrPres
+from drnb.plot.scale.rte import ColorByRte
 from drnb.types import EmbeddingInput
 
 type GridAxes = Axes | Sequence[Axes] | Sequence[Sequence[Axes]] | np.ndarray
@@ -69,6 +72,45 @@ def _caption(ax: Axes, scores: dict[str, float | None]) -> None:
         )
 
 
+def _panel_options(
+    axes: np.ndarray, results: list[EmbeddingInput | None], options: dict
+) -> dict[int, dict]:
+    """Share a guide only when the row has one compatible color mapping."""
+    prepared = {}
+    panels = {
+        col: row_plot_options(result, options, prepared)
+        for col, result in enumerate(results)
+        if result is not None
+    }
+    if not panels:
+        return panels
+
+    last = max(panels)
+    color = panels[last].get("color_by")
+    same_source = len(prepared) == 1
+    # A fixed input vector has the same range in every panel. These two
+    # embedding-dependent diagnostics have fixed units and natural bounds.
+    share_bar = same_source and isinstance(
+        color, (FixedVectorColorBy, ColorByNbrPres, ColorByRte)
+    )
+
+    def row_colorbar(mappable: ScalarMappable) -> None:
+        bar = axes[last].figure.colorbar(mappable, ax=axes, pad=0.02)
+        bar.set_label(str(color), fontsize="small")
+
+    for col, panel in panels.items():
+        legend = panel.get("legend", False)
+        if legend == "row":
+            legend = not same_source or color is not None or col == last
+        bar = panel.get("colorbar", "row")
+        if bar == "row":
+            bar = True
+            if share_bar:
+                bar = row_colorbar if col == last else False
+        panels[col] = panel | {"legend": legend, "colorbar": bar}
+    return panels
+
+
 def plot_row(
     axes: np.ndarray,
     dataset: str,
@@ -82,8 +124,7 @@ def plot_row(
 ) -> None:
     """Draw one dataset, aligning to the first available method in this row."""
     fixed = None
-    prepared = {}
-    options = {"legend": False} | options
+    panels = _panel_options(axes, results, options)
     for col, (ax, result, values) in enumerate(zip(axes, results, scores, strict=True)):
         if result is None:
             ax.set_axis_off()
@@ -96,7 +137,7 @@ def plot_row(
                 ax=ax,
                 title="",
                 fixed=fixed,
-                **row_plot_options(result, options, prepared),
+                **panels[col],
             )
             if align and fixed is None:
                 fixed = get_coords(result)

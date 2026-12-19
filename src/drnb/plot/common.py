@@ -82,6 +82,8 @@ def plot_embedding(
     coordinates. Diagnostics always receive the original embedding.
     Triplet accuracy, neighbor preservation and mutual occurrence use the full
     score range across panels. Pass vmin or vmax to focus on a narrower range.
+    For Matplotlib use colorbar=False to suppress a diagnostic bar or pass
+    a function such as lambda m: fig.colorbar(m, cax=bar_ax) to place it.
     Other options go to the selected plotter.
     """
     from drnb.plot.color_helpers import get_ctx_from_embed_result

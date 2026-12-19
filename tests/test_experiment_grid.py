@@ -109,3 +109,46 @@ def test_grid_captions_distinguish_stored_scores_and_missing_values(
         ]
     finally:
         plt.close(fig)
+
+
+def test_row_legend_respects_different_saved_targets(comparison, tmp_path):
+    from drnb.embed.context import EmbedContext
+
+    (tmp_path / "data").mkdir()
+    for suffix, labels in [("species", ["A", "B", "A"]), ("batch", ["X", "Y", "Y"])]:
+        np.save(tmp_path / f"data/one-{suffix}.npy", labels)
+    for method in ("a", "b"):
+        comparison.results[method]["one"]["context"] = EmbedContext(
+            "one", method, drnb_home=tmp_path, target_suffix="species"
+        )
+    for suffix, expected in [
+        ("species", [[], ["A", "B"]]),
+        ("batch", [["A", "B"], ["X", "Y"]]),
+    ]:
+        comparison.results["b"]["one"]["context"].target_suffix = suffix
+        left, right = Figure().subplots(1, 2)
+        comparison.plot(datasets="one", axes=[left, right], legend="row")
+        labels = [
+            [text.get_text() for text in ax.get_legend().get_texts()]
+            if ax.get_legend()
+            else []
+            for ax in (left, right)
+        ]
+        assert labels == expected
+
+
+def test_custom_diagnostics_keep_independent_color_scales(comparison):
+    from drnb.plot.scale import ColorScale
+
+    class Magnitude:
+        scale = ColorScale()
+
+        def __call__(self, data, labels, coords, ctx):
+            return coords[:, 0]
+
+    comparison.results["b"]["one"]["coords"] *= 10
+    fig = Figure()
+    comparison.plot(
+        datasets="one", axes=fig.subplots(1, 2), color_by=Magnitude(), data=np.eye(3)
+    )
+    assert [bar.get_ylim() for bar in fig.axes[2:]] == [(0, 2), (0, 20)]

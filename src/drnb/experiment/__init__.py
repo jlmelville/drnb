@@ -561,7 +561,10 @@ class Experiment:
         By default a new figure is displayed. Pass show=False or supply axes
         from Matplotlib to return (figure, axes) for further editing. The
         returned axes are always two-dimensional, even for a single panel.
-        Set legend=True for per-panel legends.
+        Use legend="row" for one legend per dataset or True for each panel.
+        Diagnostic plots share a colorbar within a row by default. Use
+        colorbar=True for separate bars or False to hide them. Different input
+        sources and custom diagnostics keep separate guides.
 
         Pass metrics="rte-5-euclidean" or a sequence to annotate panels with
         stored scores. Short names must be unambiguous as in to_df(). Captions
