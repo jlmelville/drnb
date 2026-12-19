@@ -12,7 +12,6 @@ from umap.utils import tau_rand_int
 
 import drnb.embed
 import drnb.embed.base
-import drnb.neighbors.compute as nbrs
 import drnb.neighbors.random
 from drnb._numba import prange
 from drnb.embed.context import EmbedContext
@@ -96,23 +95,21 @@ def knn_pca(
     knn_dist: np.ndarray,
     n_components: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Perform PCA reduction on the data if requested, and update the nearest neighbor
-    data accordingly."""
-    if n_components is not None:
-        if np.min(X.shape) > n_components:
-            X = pca_reduce(X, n_components=n_components)
-            n_neighbors = knn_idx.shape[1]
-            log.info("Calculating new nearest neighbor data after PCA reduction")
-            pca_nn = nbrs.calculate_exact_neighbors(
-                data=X, metric="euclidean", n_neighbors=n_neighbors + 1
-            )
-            knn_idx, knn_dist = pca_nn.idx, pca_nn.require_distances()
-        else:
-            log.info(
-                "Requested PCA with n_components=%d is not possible, skipping",
-                n_components,
-            )
-    return X, knn_idx[:, 1:], knn_dist[:, 1:]
+    """Keep the same number of non-self neighbors across optional PCA."""
+    if n_components is None:
+        return X, knn_idx, knn_dist
+    if min(X.shape) <= n_components:
+        log.info(
+            "Requested PCA with n_components=%d is not possible, skipping", n_components
+        )
+        return X, knn_idx, knn_dist
+
+    X = pca_reduce(X, n_components=n_components)
+    log.info("Calculating new nearest neighbor data after PCA reduction")
+    pca_nn = calculate_exact_neighbors(
+        data=X, metric="euclidean", n_neighbors=knn_idx.shape[1], include_self=False
+    )
+    return X, pca_nn.idx, pca_nn.require_distances()
 
 
 def knn_init(

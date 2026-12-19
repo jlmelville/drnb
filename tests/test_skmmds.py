@@ -1,0 +1,35 @@
+"""Check the first MDS update against the requested input graph."""
+
+import numpy as np
+import pytest
+
+from drnb.embed import embedder
+from drnb.embed.pipeline import create_pipeline
+
+
+@pytest.mark.parametrize("pca", [None, 2, 1], ids=["off", "skipped", "reduced"])
+def test_sikmmds_keeps_the_closest_other_point(tmp_path, pca):
+    # Two mutual pairs at distances 1 and 3. Projecting this line to one
+    # component leaves both distances unchanged.
+    data = np.array([[0, 0], [1, 0], [5, 0], [8, 0]], dtype=np.float32)
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", data)
+    init = np.array([[0, 0], [3, 0], [6, 0], [7, 0]], dtype=np.float32)
+    method = embedder(
+        "sikmmds",
+        precomputed_init=init,
+        params=dict(
+            pca=pca,
+            n_neighbors=1,
+            n_samples=0,
+            init_scale=None,
+            opt="steepd",
+            learning_rate=0.25,
+            n_epochs=1,
+        ),
+    )
+    pipeline = create_pipeline(method, data_config={"drnb_home": tmp_path}, plot=False)
+    coords = pipeline.run("toy")["coords"]
+    # Both pairs start two units off. Each end moves half a unit before centering.
+    np.testing.assert_allclose(coords[:, 0], [-3.5, -1.5, 1.5, 3.5], atol=1e-6)
+    np.testing.assert_array_equal(coords[:, 1], 0)
