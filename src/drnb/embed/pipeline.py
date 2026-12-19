@@ -396,34 +396,29 @@ def diag_plots(metric: str = "euclidean") -> list[ActionConfig]:
     - `nbrpres`: neighbor preservation, Spectral palette.
     - `rte`: random triplet evaluation, Spectral palette.
     """
-    return [
-        ("ko", {"n_neighbors": 15, "color_scale": {"palette": "Spectral"}}),
-        ("so", {"n_neighbors": 15, "color_scale": {"palette": "Spectral"}}),
+    # Keep the recipe editable, including the palette and sample sizes.
+    plots: list[ActionConfig] = [
         (
-            "lid",
+            name,
             {
                 "n_neighbors": 15,
                 "metric": metric,
                 "color_scale": {"palette": "Spectral"},
             },
-        ),
-        (
-            "nbrpres",
-            {
-                "n_neighbors": 15,
-                "color_scale": {"palette": "Spectral"},
-                "metric": metric,
-            },
-        ),
+        )
+        for name in ("ko", "so", "lid", "nbrpres")
+    ]
+    plots.append(
         (
             "rte",
             {
                 "n_triplets_per_point": 5,
-                "color_scale": {"palette": "Spectral"},
                 "metric": metric,
+                "color_scale": {"palette": "Spectral"},
             },
-        ),
-    ]
+        )
+    )
+    return plots
 
 
 def extra_plots(metric: str = "euclidean") -> list[ActionConfig]:

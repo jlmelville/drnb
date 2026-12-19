@@ -24,6 +24,7 @@ def color_by_ko(
     color_scale: dict | None = None,
     normalize: bool = True,
     log1p: bool = False,
+    metric: str = "euclidean",
 ):
     from drnb.plot.scale.ko import ColorByKo
 
@@ -35,6 +36,7 @@ def color_by_ko(
         scale=_color_scale(color_scale),
         normalize=normalize,
         log1p=log1p,
+        metric=metric,
     )
 
 
@@ -43,6 +45,7 @@ def color_by_so(
     color_scale: dict | None = None,
     normalize: bool = True,
     log1p: bool = False,
+    metric: str = "euclidean",
 ):
     from drnb.plot.scale.so import ColorBySo
 
@@ -54,6 +57,7 @@ def color_by_so(
         scale=_color_scale(color_scale),
         normalize=normalize,
         log1p=log1p,
+        metric=metric,
     )
 
 

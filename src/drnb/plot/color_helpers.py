@@ -16,6 +16,7 @@ from drnb.types import EmbedResult
 class FixedVectorColorBy:
     """Treat a precomputed numeric vector as a color-by input."""
 
+    needs_features = False
     values: np.ndarray
     scale: ColorScale = field(default_factory=ColorScale)
     label: str | None = None
@@ -70,7 +71,7 @@ def plot_inputs(
     """Load only the missing inputs required to color points or show tooltips."""
     if data is not None:
         return data, y
-    if callable(color_by) and not isinstance(color_by, FixedVectorColorBy):
+    if callable(color_by) and getattr(color_by, "needs_features", True):
         if ctx is None:
             raise ValueError("Must provide data or context to compute a diagnostic")
         features, target = read_dataset_from_ctx(ctx)
