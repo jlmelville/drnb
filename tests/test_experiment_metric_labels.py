@@ -88,3 +88,48 @@ def test_reporting_refuses_ambiguous_stored_labels(tmp_path, scores):
     exp.results = {"pca": {"toy": {"evaluations": evaluations}}}
     with pytest.raises(ValueError, match="nnp-15"):
         exp.to_df()
+
+
+def test_legacy_scores_with_equal_counts_need_new_labels_without_refitting(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    data = np.random.default_rng(432).normal(size=(21, 3))
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", data)
+    coords = data[:, :2]
+    exp = Experiment(
+        name="legacy",
+        datasets=["toy"],
+        evaluations=[("rte", {"metric": "cosine", "random_state": 42})],
+    )
+    exp.add_method("pca")
+    old = "rte-5-cosine"
+    exp.results = {
+        "pca": {
+            "toy": {"coords": coords, "evaluations": [EvalResult("RTE", old, 0.75)]}
+        }
+    }
+    exp.save()
+
+    reopened = read_experiment("legacy")
+    # A previous version considered its one cosine score complete.
+    reopened.run_info["pca"]["toy"].update(status="completed", evals_completed=1)
+    assert reopened.status().loc["toy", "pca"] == "evals_partial(0/1)"
+    reopened.run()
+    updated = read_experiment("legacy")
+    assert updated.status().loc["toy", "pca"] == "completed"
+    np.testing.assert_array_equal(updated.results["pca"]["toy"]["coords"], coords)
+    scores = updated.to_df()["pca"].loc["toy"]
+    assert scores[old] == 0.75
+    assert 0 <= scores["rte-5-cosine-to-euclidean"] <= 1
+
+
+def test_scores_remain_available_when_coordinates_are_offline(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    exp = _save("summary", "cosine", 0.75)
+    # Metadata is readable even when the coordinates are offline.
+    (path,) = (tmp_path / "experiments" / "summary").rglob("coords.npz")
+    path.rename(path.with_suffix(".offline"))
+    assert exp.to_df().loc["toy", ("pca", "nnp-15")] == 0.75
+    assert exp.status().loc["toy", "pca"] == "missing"

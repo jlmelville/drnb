@@ -27,7 +27,6 @@ from drnb.experiment.persistence import (
     LazyResult,
     experiment_dir,
     experiment_storage_state,
-    load_result_shard,
     manifest_path,
     shard_dir,
     write_result_shard,
@@ -130,7 +129,7 @@ class Experiment:
         shard_path = shard_dir(
             self.name, self.drnb_home, method_name, dataset, run_record, create=False
         )
-        return LazyResult(shard_path, load_result_shard)
+        return LazyResult(shard_path)
 
     def _write_result_shard(
         self, method_name: str, dataset: str, embed_result: dict
@@ -144,9 +143,6 @@ class Experiment:
             embed_result,
             run_record,
         )
-
-    def _load_result_shard(self, shard_dir_path: Path) -> dict:
-        return load_result_shard(shard_dir_path)
 
     def run(self):
         """Run the experiment, checkpointing each dataset/method pair as soon as it completes."""

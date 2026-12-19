@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import asdict, is_dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -229,7 +230,7 @@ def normalize_evaluations(evaluations: Any | list[Any]) -> list[Any]:
     return [evaluations]
 
 
-def eval_label_set(res: dict | None) -> set[str]:
+def eval_label_set(res: Mapping[str, Any] | None) -> set[str]:
     if not res or "evaluations" not in res:
         return set()
     return set(results_by_label(res["evaluations"]))

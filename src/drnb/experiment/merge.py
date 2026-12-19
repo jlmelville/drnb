@@ -18,6 +18,7 @@ from drnb.experiment.persistence import (
     LazyResult,
     experiment_dir,
     experiment_storage_state,
+    load_result_shard,
     shard_dir,
 )
 from drnb.experiment.runner import result_progress
@@ -108,7 +109,7 @@ def merge_experiments(
                         create=False,
                     )
                     # Check the source before replacing any existing result.
-                    materialized = exp_src._load_result_shard(src_shard_dir)
+                    materialized = load_result_shard(src_shard_dir)
                 else:
                     materialized = res
                 first = (
@@ -143,9 +144,7 @@ def merge_experiments(
                         shutil.rmtree(dest_shard_dir)
                     dest_shard_dir.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copytree(src_shard_dir, dest_shard_dir)
-                    merged.results[method_name][dataset] = LazyResult(
-                        dest_shard_dir, merged._load_result_shard
-                    )
+                    merged.results[method_name][dataset] = LazyResult(dest_shard_dir)
                 else:
                     merged.results[method_name][dataset] = materialized
                 status, completed, expected_count, _ = result_progress(

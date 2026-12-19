@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import asdict, is_dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -74,33 +75,75 @@ def shard_dir(
     return path
 
 
-class LazyResult:
-    """Wrapper that loads a shard on first access."""
+class LazyResult(Mapping[str, Any]):
+    """Read a result one field at a time. Reporting needs only the JSON index."""
 
-    def __init__(self, shard_dir: Path, loader: Callable[[Path], dict]):
+    def __init__(self, shard_dir: Path):
         self.shard_dir = shard_dir
-        self._loader = loader
-        self._cache: dict | None = None
+        self._values: dict[str, Any] = {}
+        self._complete = False
 
-    def _load(self) -> dict:
-        if self._cache is None:
-            self._cache = self._loader(self.shard_dir)
-        return self._cache
+    @cached_property
+    def _entries(self) -> dict[str, dict]:
+        meta_path = self.shard_dir / RESULT_JSON
+        with meta_path.open(encoding="utf-8") as f:
+            meta = json.load(f)
+        version = meta.get("version")
+        if version not in (None, RESULT_FORMAT_VERSION):
+            raise ValueError(
+                f"Unsupported result format version {version} in {meta_path}"
+            )
+        return meta.get("entries", {})
 
-    def __getitem__(self, key: str):
-        return self._load()[key]
+    def __getitem__(self, key: str) -> Any:
+        if not self._complete and key not in self._values:
+            self._values[key] = self._read_entry(self._entries[key])
+        return self._values[key]
 
-    def __iter__(self) -> Iterator:
-        return iter(self._load())
+    @property
+    def _index(self) -> dict:
+        return self._values if self._complete else self._entries
 
-    def __contains__(self, key: str) -> bool:
-        return key in self._load()
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._index)
 
-    def get(self, key: str, default: Any = None) -> Any:
-        return self._load().get(key, default)
+    def __len__(self) -> int:
+        return len(self._index)
+
+    def __contains__(self, key: object) -> bool:
+        return key in self._index
+
+    def has_coords(self) -> bool:
+        """Check availability without decompressing the array."""
+        if self._complete or "coords" in self._values:
+            return "coords" in self._values
+        coords = self._entries.get("coords")
+        if coords is None:
+            return False
+        return (
+            coords.get("type") != "npz" or (self.shard_dir / coords["file"]).is_file()
+        )
+
+    def _read_entry(self, entry: dict) -> Any:
+        match entry.get("type"):
+            case "npz":
+                with np.load(self.shard_dir / entry["file"]) as data:
+                    return data[data.files[0]]
+            case "context":
+                return context_from_dict(entry.get("value"))
+            case "eval_result":
+                return eval_from_dict(entry["value"])
+            case "eval_results":
+                return [eval_from_dict(v) for v in entry.get("value", [])]
+            case _:
+                return entry.get("value")
 
     def materialize(self) -> dict:
-        return self._load()
+        """Return the complete, mutable result, keeping any already loaded fields."""
+        if not self._complete:
+            self._values = dict(self)
+            self._complete = True
+        return self._values
 
 
 def write_result_shard(
@@ -151,26 +194,4 @@ def write_result_shard(
 
 
 def load_result_shard(shard_dir_path: Path) -> dict:
-    meta_path = shard_dir_path / RESULT_JSON
-    with open(meta_path, encoding="utf-8") as f:
-        meta = json.load(f)
-    version = meta.get("version")
-    if version not in (None, RESULT_FORMAT_VERSION):
-        raise ValueError(f"Unsupported result format version {version} in {meta_path}")
-    entries = meta.get("entries", {})
-    result = {}
-    for key, entry in entries.items():
-        entry_type = entry.get("type")
-        if entry_type == "npz":
-            data = np.load(shard_dir_path / entry["file"])
-            arr = data[data.files[0]]
-            result[key] = arr
-        elif entry_type == "context":
-            result[key] = context_from_dict(entry.get("value"))
-        elif entry_type == "eval_result":
-            result[key] = eval_from_dict(entry["value"])
-        elif entry_type == "eval_results":
-            result[key] = [eval_from_dict(v) for v in entry.get("value", [])]
-        else:
-            result[key] = entry.get("value")
-    return result
+    return LazyResult(shard_dir_path).materialize()

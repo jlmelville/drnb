@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 from drnb.experiment.common import (
     RUN_STATUS_PARTIAL_EVALS,
     expected_eval_labels,
-    param_signature,
     results_by_label,
     short_col,
 )
@@ -26,35 +25,11 @@ def status(experiment: Experiment):
     expected_labels = expected_eval_labels(experiment.evaluations)
     df = pd.DataFrame(index=experiment.datasets, columns=methods)
     for method in methods:
-        method_config = next((m for m, n in experiment.methods if n == method), None)
-        current_sig = (
-            param_signature(method_config, experiment.evaluations)
-            if method_config is not None
-            else None
-        )
         for dataset in experiment.datasets:
-            run_entry = experiment.run_info.get(method, {}).get(dataset)
             res = experiment.results.get(method, {}).get(dataset)
-            status_value: str
-            completed = run_entry.get("evals_completed") if run_entry else None
-            expected = run_entry.get("evals_expected") if run_entry else None
-            sig_mismatch = (
-                current_sig is not None
-                and run_entry is not None
-                and current_sig != run_entry.get("signature")
-            )
-            if (
-                sig_mismatch
-                or run_entry is None
-                or completed is None
-                or expected != len(expected_labels)
-            ):
-                status_value, completed, expected, _ = result_progress(
-                    res, expected_labels
-                )
-            else:
-                status_value = run_entry.get("status", "missing")
-            if status_value == RUN_STATUS_PARTIAL_EVALS and expected is not None:
+            # A saved count can match even when the definition of a score changed.
+            status_value, completed, expected, _ = result_progress(res, expected_labels)
+            if status_value == RUN_STATUS_PARTIAL_EVALS:
                 df.loc[dataset, method] = (
                     f"{RUN_STATUS_PARTIAL_EVALS}({completed}/{expected})"
                 )

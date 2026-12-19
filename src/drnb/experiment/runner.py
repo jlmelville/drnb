@@ -17,14 +17,16 @@ from drnb.experiment.persistence import LazyResult
 def result_progress(
     res: dict | LazyResult | None, expected_labels: list[str]
 ) -> tuple[str, int, int, set[str]]:
-    if isinstance(res, LazyResult):
-        try:
-            res = res.materialize()
-        except FileNotFoundError:
-            res = None
     expected_set = set(expected_labels)
     expected_count = len(expected_set)
-    if res is None or "coords" not in res:
+    if isinstance(res, LazyResult):
+        try:
+            has_coords = res.has_coords()
+        except FileNotFoundError:
+            has_coords = False
+    else:
+        has_coords = res is not None and "coords" in res
+    if not has_coords:
         return RUN_STATUS_MISSING, 0, expected_count, expected_set
     if expected_count == 0:
         return RUN_STATUS_COMPLETED, 0, 0, set()
