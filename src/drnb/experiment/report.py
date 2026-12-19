@@ -107,6 +107,7 @@ def plot(
 
     from drnb.embed import get_coords
     from drnb.plot import plot_embedding
+    from drnb.plot.color_helpers import row_plot_options
 
     if not experiment.results:
         raise ValueError("No results to plot")
@@ -131,6 +132,7 @@ def plot(
     kwargs.setdefault("legend", False)
     for dataset, row in zip(datasets, axes, strict=True):
         fixed = None
+        prepared = {}
         for method, ax in zip(methods, row, strict=True):
             if grid_color and ax is not row[0]:
                 # Anchor separators to the panel so they follow layout and resizing.
@@ -162,7 +164,7 @@ def plot(
                 ax=ax,
                 title=f"{method} on {dataset}",
                 fixed=fixed,
-                **kwargs,
+                **row_plot_options(result, kwargs, prepared),
             )
             if align and fixed is None:
                 fixed = get_coords(result)

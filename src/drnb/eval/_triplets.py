@@ -57,26 +57,36 @@ def triplet_distances(
     Xnew_dist: np.ndarray | None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Use metric in the input and Euclidean distance in the embedding."""
-    if len(X) != len(X_new):
-        raise ValueError("Input and embedding must have the same number of rows")
-    if triplets is None:
-        if random_state is None and (X_dist is not None or Xnew_dist is not None):
-            raise ValueError("Supply triplets or a seed with precomputed distances")
-        triplets = get_triplets(
-            X, seed=random_state, n_triplets_per_point=n_triplets_per_point
-        )
+    if (
+        triplets is None
+        and random_state is None
+        and (X_dist is not None or Xnew_dist is not None)
+    ):
+        raise ValueError("Supply triplets or a seed with precomputed distances")
+    sample = _input_sample(
+        X, triplets, X_dist, random_state, n_triplets_per_point, metric
+    )
+    distances = sample.compare(X_new, Xnew_dist)
+    return distances.original, distances.embedded, sample.indices
+
+
+def _input_sample(
+    X: np.ndarray,
+    indices: np.ndarray | None,
+    distances: np.ndarray | None,
+    seed: int | None,
+    count: int,
+    metric: str,
+) -> "TripletSample":
+    if indices is None:
+        indices = get_triplets(X, seed=seed, n_triplets_per_point=count)
     else:
-        validate_triplets(triplets, len(X))
-
-    for distances in (X_dist, Xnew_dist):
-        if distances is not None and distances.shape != triplets.shape:
-            raise ValueError("Distances must match the triplet shape")
-
-    if X_dist is None:
-        X_dist = calc_distances(X, triplets, distance_function(metric))
-    if Xnew_dist is None:
-        Xnew_dist = calc_distances(X_new, triplets, distance_function(EMBEDDING_METRIC))
-    return X_dist, Xnew_dist, triplets
+        validate_triplets(indices, len(X))
+    if distances is None:
+        distances = calc_distances(X, indices, distance_function(metric))
+    elif distances.shape != indices.shape:
+        raise ValueError("Distances must match the triplet shape")
+    return TripletSample(indices, distances)
 
 
 @dataclass
@@ -98,6 +108,27 @@ class TripletDistances:
 
 
 @dataclass
+class TripletSample:
+    """The input half of a comparison, reusable across embeddings of the same rows."""
+
+    indices: np.ndarray
+    original: np.ndarray
+
+    def compare(
+        self, coords: np.ndarray, embedded: np.ndarray | None = None
+    ) -> TripletDistances:
+        if len(self.indices) != len(coords):
+            raise ValueError("Input and embedding must have the same number of rows")
+        if embedded is None:
+            embedded = calc_distances(
+                coords, self.indices, distance_function(EMBEDDING_METRIC)
+            )
+        elif embedded.shape != self.indices.shape:
+            raise ValueError("Distances must match the triplet shape")
+        return TripletDistances(self.original, embedded)
+
+
+@dataclass
 class TripletEval(EmbeddingEval):
     """Select one sample and compute its distances for compatible diagnostics."""
 
@@ -116,6 +147,18 @@ class TripletEval(EmbeddingEval):
             "random_state": self.random_state,
         }
 
+    def input_sample(self, X: np.ndarray, ctx: EmbedContext | None) -> TripletSample:
+        """Use the selected stored endpoints when available, otherwise draw once."""
+        idx, original = cached_input(
+            ctx if self.use_precomputed_triplets else None,
+            self.n_triplets_per_point,
+            self.metric,
+            self.random_state,
+        )
+        return _input_sample(
+            X, idx, original, self.random_state, self.n_triplets_per_point, self.metric
+        )
+
     def distances(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None
     ) -> TripletDistances:
@@ -129,23 +172,7 @@ class TripletEval(EmbeddingEval):
         if run is not None and key in run.triplets:
             return run.triplets[key]
 
-        idx, original = cached_input(
-            ctx if self.use_precomputed_triplets else None,
-            self.n_triplets_per_point,
-            self.metric,
-            self.random_state,
-        )
-        original, embedded, _ = triplet_distances(
-            X,
-            coords,
-            triplets=idx,
-            random_state=self.random_state,
-            n_triplets_per_point=self.n_triplets_per_point,
-            X_dist=original,
-            metric=self.metric,
-            Xnew_dist=None,
-        )
-        sample = TripletDistances(original, embedded)
+        distances = self.input_sample(X, ctx).compare(coords)
         if run is not None:
-            run.triplets[key] = sample
-        return sample
+            run.triplets[key] = distances
+        return distances

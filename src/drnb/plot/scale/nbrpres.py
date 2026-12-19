@@ -22,6 +22,8 @@ class ColorByNbrPres:
             "euclidean").
     """
 
+    # This diagnostic requires a saved input graph. The features are never searched.
+    needs_features = False
     n_neighbors: int = 15
     scale: ColorScale = field(default_factory=ColorScale)
     normalize: bool = True
@@ -41,7 +43,7 @@ class ColorByNbrPres:
 
     def __call__(
         self,
-        data: np.ndarray,
+        data: np.ndarray | None,
         _: pd.DataFrame | pd.Series | np.ndarray | range | None,
         coords: np.ndarray,
         ctx: EmbedContext | None = None,

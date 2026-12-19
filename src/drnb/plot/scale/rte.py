@@ -1,9 +1,11 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import Self
 
 import numpy as np
 import pandas as pd
 
 from drnb.embed.context import EmbedContext
+from drnb.eval._triplets import TripletSample
 from drnb.eval.rte import RandomTripletEval
 from drnb.plot.scale import ColorScale
 
@@ -29,6 +31,17 @@ class ColorByRte:
     normalize: bool = True
     metric: str = "euclidean"
     random_state: int | None = None
+    _sample: TripletSample | None = field(
+        default=None, kw_only=True, repr=False, compare=False
+    )
+
+    def for_input(self, data: np.ndarray, ctx: EmbedContext | None) -> Self:
+        """Fix the input comparisons for one row of a method comparison."""
+        return replace(self, _sample=self.rte().input_sample(data, ctx))
+
+    @property
+    def needs_features(self) -> bool:
+        return self._sample is None
 
     @property
     def color_limits(self) -> tuple[float, float]:
@@ -46,11 +59,15 @@ class ColorByRte:
 
     def __call__(
         self,
-        data: np.ndarray,
+        data: np.ndarray | None,
         _: pd.DataFrame | pd.Series | np.ndarray | range | None,
         coords: np.ndarray,
         ctx: EmbedContext | None = None,
     ) -> np.ndarray:
+        if self._sample is not None:
+            return self._sample.compare(coords).accuracy(self.normalize)
+        if data is None:
+            raise ValueError("Original data is required to compare distances")
         return self.rte().evaluatev(data, coords, ctx, normalize=self.normalize)
 
     def __str__(self):

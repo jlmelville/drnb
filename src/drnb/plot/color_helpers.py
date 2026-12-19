@@ -20,6 +20,7 @@ class FixedVectorColorBy:
     values: np.ndarray
     scale: ColorScale = field(default_factory=ColorScale)
     label: str | None = None
+    color_limits: tuple[float | None, float | None] = (None, None)
 
     def __call__(
         self,
@@ -105,3 +106,73 @@ def get_palette(ctx: EmbedContext | None) -> dict | None:
         )
     except FileNotFoundError:
         return None
+
+
+def row_plot_options(
+    result: EmbeddingInput, options: dict, prepared: dict[tuple, dict]
+) -> dict:
+    """Prepare one plotting recipe per input source in an experiment row.
+
+    Methods can come from different homes, feature files or graph directories.
+    Leave arbitrary callables alone as they may depend on method-specific data.
+    """
+    from drnb.embed import get_coords
+
+    ctx = get_ctx_from_embed_result(result)
+    coords = get_coords(result)
+    source = (
+        (
+            ctx.drnb_home,
+            ctx.dataset_name,
+            ctx.data_sub_dir,
+            ctx.data_suffix,
+            ctx.target_suffix,
+            ctx.nn_sub_dir,
+            ctx.triplet_sub_dir,
+        )
+        if ctx is not None
+        else ()
+    )
+    key = (*source, len(coords))
+    if key not in prepared:
+        prepared[key] = _prepare_row_options(coords, ctx, options)
+    return prepared[key]
+
+
+def _prepare_row_options(
+    coords: np.ndarray, ctx: EmbedContext | None, options: dict
+) -> dict:
+    from drnb.plot.colorby import create_color_by
+    from drnb.plot.palette import prepare_colors
+
+    spec = options.get("color_by")
+    data = options.get("data")
+    labels = options.get("labels")
+    if spec is None:
+        if labels is not None or data is not None or ctx is None:
+            return options
+        _, labels = plot_inputs(coords, None, None, ctx, None)
+        palette = options.get("palette")
+        if palette is None:
+            palette = get_palette(ctx)
+        labels, palette = prepare_colors(labels, palette or None)
+        return options | {"labels": labels, "palette": palette or False}
+
+    from drnb.plot.scale.lid import ColorByLid
+    from drnb.plot.scale.occurrence import ColorByOccurrence
+    from drnb.plot.scale.rte import ColorByRte
+
+    color = create_color_by(spec)
+    if not isinstance(color, (ColorByLid, ColorByOccurrence, ColorByRte)):
+        return options
+    data, labels = plot_inputs(coords, data, labels, ctx, color)
+    if isinstance(color, ColorByRte):
+        return options | {"color_by": color.for_input(data, ctx)}
+    values = color(data, labels, coords, ctx)
+    fixed = FixedVectorColorBy(
+        values,
+        scale=color.scale,
+        label=str(color),
+        color_limits=diagnostic_limits(color, None, None),
+    )
+    return options | {"color_by": fixed}

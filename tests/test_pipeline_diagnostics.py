@@ -107,3 +107,47 @@ def test_different_sampling_requests_and_repeated_runs_stay_independent(tmp_path
         assert [score.value for score in result["evaluations"]] == pytest.approx(
             expected
         )
+
+
+def test_grid_compares_the_same_triplets_across_methods_and_respects_feature_files(
+    tmp_path,
+):
+    from drnb.embed.context import EmbedContext
+    from drnb.experiment import Experiment
+
+    rng = np.random.default_rng(365)
+    coords = rng.normal(size=(48, 2))
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", rng.normal(size=(48, 5)))
+    np.save(tmp_path / "data/toy-other.npy", coords)
+    exp = Experiment(name="grid", datasets=["toy"], drnb_home=tmp_path)
+    for name, suffix in [
+        ("one", "data"),
+        ("different", "other"),
+        ("reversed", "data"),
+        ("same", "data"),
+    ]:
+        exp.add_method("pca", name=name)
+        ctx = EmbedContext("toy", name, drnb_home=tmp_path, data_suffix=suffix)
+        exp.results[name] = {
+            "toy": {
+                "coords": coords[::-1].copy() if name == "reversed" else coords.copy(),
+                "context": ctx,
+            }
+        }
+
+    fig, axes = exp.plot(show=False, color_by="rte", alpha_scale=1)
+    try:
+        first, different, reversed_points, same = axes[0]
+
+        def colors(ax):
+            return np.asarray(ax.collections[0].get_facecolors())
+
+        np.testing.assert_array_equal(colors(first), colors(same))
+        np.testing.assert_allclose(
+            colors(different), colormaps["Spectral"](np.ones(len(coords)))
+        )
+        assert not np.array_equal(colors(first), colors(different))
+        assert not np.array_equal(colors(first), colors(reversed_points))
+    finally:
+        plt.close(fig)
