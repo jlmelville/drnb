@@ -97,6 +97,22 @@ def test_snapshots_fill_supplied_panels_in_iteration_order():
     assert spare.get_visible() and not spare.has_data()
 
 
+def test_replacing_labels_does_not_reuse_the_saved_palette(tmp_path):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data/toy-target-palette.json").write_text(
+        '{"animal": {"mouse": "black", "bird": "blue"}}'
+    )
+    result = {
+        "coords": np.eye(3, 2),
+        "context": EmbedContext("toy", "pca", drnb_home=tmp_path),
+    }
+    labels = pd.Series(["A", "B", "A"], name="treatment")
+    ax = plot_embedding(result, labels=labels, ax=Figure().subplots())
+    assert ax.get_legend().get_title().get_text() == "treatment"
+    fig = plot_embedding(result, labels=labels, backend="plotly")
+    assert [t.name for t in fig.data] == ["A", "B"]
+
+
 def test_plot_options_can_be_reused():
     options = {"backend": "plotly", "color_by": ["lid"], "extras": ["lidhist"]}
     first = create_plotters(options)

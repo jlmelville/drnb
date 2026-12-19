@@ -79,7 +79,7 @@ class EmbeddingSnapshotPlot:
         # All iterations refer to the same points in the same order.
         fixed = embedding_result["coords"] if self.align else None
         _, labels = plot_inputs(iterations[0][1], data, y, ctx, None)
-        palette = get_palette(ctx)
+        palette = get_palette(ctx) if y is None else None
         for panel, (iteration, coords) in zip(
             axes.flat[:count], iterations, strict=True
         ):

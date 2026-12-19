@@ -220,8 +220,6 @@ class SeabornPlotter:
             hue_norm=hue_norm,
         )
         if scalar_mappable is not None:
-            if ax_out.get_legend() is not None:
-                ax_out.get_legend().remove()
             ax_out.figure.colorbar(scalar_mappable, ax=ax_out)
         if self.show and ax is None:
             plt.show()

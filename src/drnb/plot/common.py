@@ -77,7 +77,7 @@ def plot_embedding(
 
     Supply an existing Matplotlib ax or select backend="plotly" for a figure
     or clickable widget. By default the caller controls display. Pass labels
-    in point order to override the saved target. A diagnostic such as
+    in point order to override the saved target and its palette. A diagnostic such as
     color_by="lid" uses the original data, supplied here or read from the
     result context. Use fixed to align to another set of coordinates.
     Other options go to the selected plotter.
@@ -91,6 +91,9 @@ def plot_embedding(
     ctx = get_ctx_from_embed_result(result)
     if color_by is not None:
         kwargs["color_by"] = create_color_by(color_by)
+    elif labels is not None:
+        # The saved palette describes the saved target, not new labels.
+        kwargs.setdefault("palette", False)
     if backend == "seaborn":
         from drnb.plot.seaborn import SeabornPlotter
 
