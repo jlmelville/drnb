@@ -6,6 +6,11 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.axes import Axes
 
+from drnb.embed import get_coords
+from drnb.plot.color_helpers import row_plot_options
+from drnb.plot.common import plot_embedding
+from drnb.types import EmbeddingInput
+
 type GridAxes = Axes | Sequence[Axes] | Sequence[Sequence[Axes]] | np.ndarray
 
 
@@ -20,10 +25,11 @@ def grid_axes(
     if axes is None:
         return plt.subplots(
             *shape,
-            figsize=figsize or (ncols * 6, nrows * 4),
+            figsize=figsize or (ncols * 4.5, nrows * 3.5),
             squeeze=False,
             layout="constrained",
-            subplot_kw={"anchor": "N"},
+            # Align the boxes while preserving equal units on both dimensions.
+            subplot_kw={"adjustable": "datalim"},
         )
     if figsize is not None:
         raise ValueError("Set figsize on the figure when supplying axes")
@@ -39,3 +45,87 @@ def grid_axes(
     ):
         raise ValueError("Supply distinct axes from the same figure")
     return figure, panels
+
+
+def _caption(ax: Axes, scores: dict[str, float | None]) -> None:
+    if not scores:
+        return
+    caption = "\n".join(
+        f"{label}  {value:.3f}" if value is not None else f"{label}  —"
+        for label, value in scores.items()
+    )
+    if ax.axison:
+        ax.set_xlabel(caption, fontsize="small")
+    else:
+        ax.annotate(
+            caption,
+            (0.5, 0),
+            xycoords="axes fraction",
+            xytext=(0, -5),
+            textcoords="offset points",
+            ha="center",
+            va="top",
+            fontsize="small",
+        )
+
+
+def plot_row(
+    axes: np.ndarray,
+    dataset: str,
+    results: list[EmbeddingInput | None],
+    *,
+    headings: list[str] | None,
+    scores: list[dict[str, float | None]],
+    align: bool,
+    grid_color: str,
+    options: dict,
+) -> None:
+    """Draw one dataset, aligning to the first available method in this row."""
+    fixed = None
+    prepared = {}
+    options = {"legend": False} | options
+    for col, (ax, result, values) in enumerate(zip(axes, results, scores, strict=True)):
+        if result is None:
+            ax.set_axis_off()
+            ax.text(
+                0.5, 0.5, "No result", ha="center", va="center", transform=ax.transAxes
+            )
+        else:
+            plot_embedding(
+                result,
+                ax=ax,
+                title="",
+                fixed=fixed,
+                **row_plot_options(result, options, prepared),
+            )
+            if align and fixed is None:
+                fixed = get_coords(result)
+            _caption(ax, values)
+        if headings:
+            ax.set_title(headings[col], fontweight="semibold")
+        if col == 0:
+            if ax.axison:
+                ax.set_ylabel(dataset, fontweight="semibold")
+            else:
+                ax.annotate(
+                    dataset,
+                    (0, 0.5),
+                    xycoords="axes fraction",
+                    xytext=(-8, 0),
+                    textcoords="offset points",
+                    ha="right",
+                    va="center",
+                    rotation=90,
+                    fontweight="semibold",
+                )
+        elif grid_color:
+            ax.add_artist(
+                plt.Line2D(
+                    [0, 0],
+                    [0, 1],
+                    color=grid_color,
+                    linewidth=1,
+                    transform=ax.transAxes,
+                    clip_on=False,
+                )
+            )

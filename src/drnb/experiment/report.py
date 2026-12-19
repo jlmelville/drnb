@@ -68,9 +68,29 @@ def to_df(
     datasets = _select(datasets, experiment.datasets, "dataset")
     if not methods:
         return pd.DataFrame()
+    rows, columns = _selected_scores(experiment, datasets, methods, metrics)
+    if not columns and metrics is None:
+        return pd.DataFrame()
+    frames = [
+        pd.DataFrame(
+            rows[method], index=datasets, columns=list(columns.values())
+        ).set_axis(list(columns), axis=1)
+        for method in methods
+    ]
+    return pd.concat(frames, axis=1, keys=methods, names=["method", "metric"])
+
+
+def _selected_scores(
+    experiment: Experiment,
+    datasets: list[str],
+    methods: list[str],
+    metrics: str | Sequence[str] | None,
+    *,
+    require_known: bool = False,
+) -> tuple[dict[str, list[dict[str, float]]], dict[str, str]]:
+    """Use the same stored labels for tables and panel captions."""
     if isinstance(metrics, str):
         metrics = [metrics]
-
     rows = {
         method: _score_rows(experiment.results.get(method, {}), datasets)
         for method in methods
@@ -81,18 +101,17 @@ def to_df(
         )
     )
     if not labels and metrics is None:
-        return pd.DataFrame()
-    # Use one mapping across methods and datasets, even for partial results.
-    columns = _metric_columns(
-        labels, metrics, expected_eval_labels(experiment.evaluations)
-    )
-    frames = [
-        pd.DataFrame(
-            rows[method], index=datasets, columns=list(columns.values())
-        ).set_axis(list(columns), axis=1)
-        for method in methods
-    ]
-    return pd.concat(frames, axis=1, keys=methods, names=["method", "metric"])
+        return rows, {}
+    expected = expected_eval_labels(experiment.evaluations)
+    columns = _metric_columns(labels, metrics, expected)
+    if require_known:
+        known = set(labels).union(expected)
+        for label in columns.values():
+            if label not in known:
+                raise ValueError(
+                    f"Unknown metric {label!r}. Available: {sorted(known)}"
+                )
+    return rows, columns
 
 
 def plot(
@@ -104,16 +123,14 @@ def plot(
     grid_color: str = "#dddddd",
     *,
     axes: GridAxes | None = None,
+    metrics: Sequence[str] | str | None = None,
     show: bool | None = None,
     **kwargs,
 ):
     """Plot the results of the experiment, datasets on the rows and methods on the columns."""
     import matplotlib.pyplot as plt
 
-    from drnb.embed import get_coords
-    from drnb.plot import plot_embedding
-    from drnb.plot.color_helpers import row_plot_options
-    from drnb.plot.grid import grid_axes
+    from drnb.plot.grid import grid_axes, plot_row
 
     if not experiment.results:
         raise ValueError("No results to plot")
@@ -123,48 +140,29 @@ def plot(
     if not datasets or not methods:
         raise ValueError("Select at least one dataset and one method to plot")
 
+    scores, columns = (
+        _selected_scores(experiment, datasets, methods, metrics, require_known=True)
+        if metrics
+        else ({}, {})
+    )
     owns_figure = axes is None
     fig, axes = grid_axes(len(datasets), len(methods), axes, figsize)
     try:
-        kwargs.setdefault("legend", False)
-        for dataset, row in zip(datasets, axes, strict=True):
-            fixed = None
-            prepared = {}
-            for method, ax in zip(methods, row, strict=True):
-                if grid_color and ax is not row[0]:
-                    # Anchor separators to the panel so they follow layout and resizing.
-                    ax.add_artist(
-                        plt.Line2D(
-                            [0, 0],
-                            [0, 1],
-                            color=grid_color,
-                            linewidth=1,
-                            transform=ax.transAxes,
-                            clip_on=False,
-                        )
-                    )
-                result = experiment.results.get(method, {}).get(dataset)
-                if result is None or not has_coordinates(result):
-                    ax.set_axis_off()
-                    ax.set_title(f"{method} on {dataset}")
-                    ax.text(
-                        0.5,
-                        0.5,
-                        "No result",
-                        ha="center",
-                        va="center",
-                        transform=ax.transAxes,
-                    )
-                    continue
-                plot_embedding(
-                    result,
-                    ax=ax,
-                    title=f"{method} on {dataset}",
-                    fixed=fixed,
-                    **row_plot_options(result, kwargs, prepared),
-                )
-                if align and fixed is None:
-                    fixed = get_coords(result)
+        for i, dataset in enumerate(datasets):
+            results = [experiment.results.get(m, {}).get(dataset) for m in methods]
+            plot_row(
+                axes[i],
+                dataset,
+                [r if r is not None and has_coordinates(r) else None for r in results],
+                headings=methods if i == 0 else None,
+                scores=[
+                    {label: scores[m][i].get(label) for label in columns.values()}
+                    for m in methods
+                ],
+                align=align,
+                grid_color=grid_color,
+                options=kwargs,
+            )
     except Exception:
         if owns_figure:
             plt.close(fig)
@@ -191,7 +189,7 @@ def _score_rows(results: dict[str, Any], datasets: list[str]) -> list[dict[str, 
 
 def _metric_columns(
     labels: list[str],
-    metrics: list[str] | None = None,
+    metrics: Sequence[str] | None = None,
     expected: list[str] | None = None,
 ) -> dict[str, str]:
     """Map report headings to stored labels. Shorten only unambiguous names."""
@@ -211,12 +209,14 @@ def _metric_columns(
     if metrics is None:
         return columns
 
+    # A configured score can be absent from an entire page of a saved experiment.
+    by_short = {short_col(label): label for label in known}
     selected = {}
     for key in metrics:
         if key not in known and counts[key] > 1:
             choices = sorted(label for label in known if short_col(label) == key)
             raise ValueError(f"Ambiguous metric {key!r}. Choose from {choices}")
-        selected[key] = columns.get(key, key)
+        selected[key] = key if key in known else by_short.get(key, key)
     return selected
 
 

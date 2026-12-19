@@ -67,3 +67,45 @@ def test_failed_grid_closes_only_its_own_figure(comparison):
         assert plt.get_fignums() == open_figures
     finally:
         plt.close(original)
+
+
+def test_grid_captions_distinguish_stored_scores_and_missing_values(
+    comparison, tmp_path, monkeypatch
+):
+    from drnb.eval.base import EvalResult
+    from drnb.experiment import read_experiment
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    cosine = "rte-5-cosine-to-euclidean"
+    euclidean = "rte-5-euclidean"
+    comparison.add_evaluations(["rte", ("rte", {"metric": "cosine"})])
+    comparison.results["b"]["two"]["evaluations"] = [
+        EvalResult("RTE", euclidean, 0.0),
+        EvalResult("RTE", cosine, 0.875),
+    ]
+    comparison.save()
+    reopened = read_experiment("grid")
+    with pytest.raises(ValueError, match="Ambiguous metric"):
+        reopened.plot(metrics="rte-5")
+    with pytest.raises(ValueError, match="Unknown metric"):
+        reopened.plot(metrics="rte-50")
+    fig, axes = reopened.plot(
+        datasets=("two", "one"),
+        methods=["b", "a"],
+        metrics=[cosine, euclidean],
+        show=False,
+    )
+    try:
+        fig.canvas.draw()
+        assert [ax.get_title() for ax in axes[0]] == ["b", "a"]
+        assert [ax.get_title() for ax in axes[1]] == ["", ""]
+        for row, dataset in zip(axes, ["two", "one"], strict=True):
+            assert dataset in [text.get_text() for text in row[0].texts]
+        assert f"{cosine}  0.875\n{euclidean}  0.000" in [
+            t.get_text() for t in axes[0, 0].texts
+        ]
+        assert f"{cosine}  —\n{euclidean}  —" in [
+            t.get_text() for t in axes[0, 1].texts
+        ]
+    finally:
+        plt.close(fig)

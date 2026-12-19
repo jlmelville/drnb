@@ -549,6 +549,7 @@ class Experiment:
         grid_color: str = "#dddddd",
         *,
         axes: GridAxes | None = None,
+        metrics: Sequence[str] | str | None = None,
         show: bool | None = None,
         **kwargs,
     ):
@@ -561,6 +562,11 @@ class Experiment:
         from Matplotlib to return (figure, axes) for further editing. The
         returned axes are always two-dimensional, even for a single panel.
         Set legend=True for per-panel legends.
+
+        Pass metrics="rte-5-euclidean" or a sequence to annotate panels with
+        stored scores. Short names must be unambiguous as in to_df(). Captions
+        show full metric labels and a dash for missing scores. Plotting never
+        recomputes the annotations.
         """
         return plot_report(
             self,
@@ -570,6 +576,7 @@ class Experiment:
             align=align,
             grid_color=grid_color,
             axes=axes,
+            metrics=metrics,
             show=show,
             **kwargs,
         )
