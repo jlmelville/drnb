@@ -60,7 +60,8 @@ def create_plotters(
             )
 
     for extra in extras:
-        extra, extra_kwds = get_method_and_args(extra, {})
+        extra, extra_kwds = get_method_and_args(extra)
+        extra_kwds = extra_kwds | {"show": plot_kwargs.get("show", True)}
 
         if extra == "nnphist":
             from drnb.plot.nphistogram import NbrPreservationHistogram

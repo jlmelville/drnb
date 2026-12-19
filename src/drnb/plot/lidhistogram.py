@@ -22,6 +22,7 @@ class LidHistogram:
     remove_self: bool = True
     eps: float = 1.0e-10
     knn_params: dict | None = None
+    show: bool = True
 
     def lid(self) -> ColorByLid:
         """Create a ColorByLid helper with matching parameters."""
@@ -41,13 +42,13 @@ class LidHistogram:
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,
         ax: Axes | None = None,
-    ) -> Axes | None:
+    ) -> Axes:
         """Plot a histogram of local intrinsic dimensionality values."""
         vec = self.lid()(data, None, get_coords(embedding_result), ctx)
         plot = sns.histplot(x=vec, ax=plot_axes(ax), bins="auto")
         plot.set(title=str(self))
         plot.set_xlabel("local intrinsic dimensionality")
-        if ax is None:
+        if self.show and ax is None:
             plt.show()
         return plot
 

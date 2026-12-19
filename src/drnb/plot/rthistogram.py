@@ -30,6 +30,7 @@ class RandomTripletHistogram:
     normalize: bool = True
     metric: str = "euclidean"
     random_state: int | None = None
+    show: bool = True
 
     def rte(self) -> RandomTripletEval:
         """Create a RandomTripletEval object."""
@@ -47,7 +48,7 @@ class RandomTripletHistogram:
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,
         ax: Axes | None = None,
-    ) -> Axes | None:
+    ) -> Axes:
         """Plot a histogram of the random triplet accuracy for the embedded data."""
         vec = self.rte().evaluatev(
             data, get_coords(embedding_result), ctx, normalize=self.normalize
@@ -58,7 +59,7 @@ class RandomTripletHistogram:
         plot.set_xlabel(
             "random triplet accuracy" if self.normalize else "preserved triplets"
         )
-        if ax is None:
+        if self.show and ax is None:
             plt.show()
         return plot
 

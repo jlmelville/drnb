@@ -177,12 +177,18 @@ def test_diagnostic_histogram_uses_tuple_coords_and_supplied_axes(extra, tmp_pat
     assert sum(bar.get_height() for bar in bars.patches) == len(data)
 
 
-def test_standalone_diagnostics_do_not_paint_over_an_open_figure(monkeypatch):
+@pytest.mark.parametrize("show", [False, True])
+def test_standalone_diagnostics_respect_display_and_leave_open_axes_alone(
+    monkeypatch, show
+):
     import matplotlib.pyplot as plt
 
-    monkeypatch.setattr(plt, "show", lambda: None)
+    displayed = []
+    monkeypatch.setattr(plt, "show", lambda: displayed.append(plt.gcf()))
     data = np.random.default_rng(34).normal(size=(22, 4))
-    _, histogram, scatter = create_plotters({"extras": ["rthist", "rpscatter"]})
+    _, histogram, scatter = create_plotters(
+        {"show": show, "extras": ["rthist", "rpscatter"]}
+    )
     existing = set(plt.get_fignums())
     original, panel = plt.subplots()
     try:
@@ -190,6 +196,7 @@ def test_standalone_diagnostics_do_not_paint_over_an_open_figure(monkeypatch):
         pairs = scatter.plot(data[:, :2], data=data)
         assert isinstance(hist, Axes) and isinstance(pairs, Axes)
         assert len({original, hist.figure, pairs.figure}) == 3
+        assert displayed == ([hist.figure, pairs.figure] if show else [])
         assert not panel.has_data()
     finally:
         for number in set(plt.get_fignums()) - existing:

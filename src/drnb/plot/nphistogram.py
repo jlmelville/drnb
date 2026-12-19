@@ -27,6 +27,7 @@ class NbrPreservationHistogram:
     n_neighbors: int = 15
     metric: str = "euclidean"
     normalize: bool = True
+    show: bool = True
 
     def npe(self) -> NbrPreservationEval:
         """Create a NbrPreservationEval object."""
@@ -42,7 +43,7 @@ class NbrPreservationHistogram:
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,
         ax: Axes | None = None,
-    ) -> Axes | None:
+    ) -> Axes:
         """Plot a histogram of the neighbor preservation evaluation for the embedded
         data."""
         vec = self.npe().evaluatev(
@@ -54,7 +55,7 @@ class NbrPreservationHistogram:
         plot.set_xlabel(
             "neighbor preservation" if self.normalize else "preserved neighbors"
         )
-        if ax is None:
+        if self.show and ax is None:
             plt.show()
         return plot
 

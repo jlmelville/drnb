@@ -36,6 +36,7 @@ class RandomPairDistanceScatterplot:
     cex: int = 1
     alpha_scale: float = 0.5
     show_isotonic: bool = False
+    show: bool = True
 
     def rpc(self) -> RandomPairCorrelEval:
         """Create a RandomPairCorrelEval object."""
@@ -54,7 +55,7 @@ class RandomPairDistanceScatterplot:
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,
         ax: Axes | None = None,
-    ) -> Axes | None:
+    ) -> Axes:
         """Plot a scatterplot of the random pair distances for the embedded data."""
         vec = self.rpc().evaluatev(data, get_coords(embedding_result), ctx)
         ambient_distances = vec[0]
@@ -85,7 +86,7 @@ class RandomPairDistanceScatterplot:
         plot.set(title=str(self))
         plot.set_xlabel("ambient distances")
         plot.set_ylabel("embedded distances")
-        if ax is None:
+        if self.show and ax is None:
             plt.show()
         return plot
 
