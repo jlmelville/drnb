@@ -417,12 +417,24 @@ class Experiment:
     def status(self):
         return status_report(self)
 
+    def result(self, method: str, dataset: str) -> dict:
+        """Return one complete pipeline result, loading only that run if saved.
+
+        For example, plot_embedding(exp.result("umap", "iris"), backend="plotly").
+        """
+        try:
+            result = self.results[method][dataset]
+        except KeyError:
+            raise KeyError(f"No result for {method!r} on {dataset!r}") from None
+        return result.materialize() if isinstance(result, LazyResult) else result
+
     def to_df(
         self,
-        datasets: list[str] | None = None,
+        datasets: list[str] | str | None = None,
         methods: list[str] | str | None = None,
-        metrics: list[str] | None = None,
+        metrics: list[str] | str | None = None,
     ):
+        """Compare scores. Each selection accepts one name or an ordered list."""
         return to_df_report(self, datasets=datasets, methods=methods, metrics=metrics)
 
     def _version_for(self, method_name: str, dataset: str) -> Any:
@@ -430,13 +442,11 @@ class Experiment:
         if run_entry and "version_info" in run_entry:
             return run_entry["version_info"]
         res = self.results.get(method_name, {}).get(dataset)
-        if isinstance(res, LazyResult):
-            try:
-                res = res.materialize()
-            except FileNotFoundError:
-                res = None
-        if isinstance(res, dict) and "version_info" in res:
-            return res["version_info"]
+        try:
+            if res is not None and "version_info" in res:
+                return res["version_info"]
+        except FileNotFoundError:
+            pass
         return dict(UNKNOWN_VERSION_INFO)
 
     def versions(self, *, as_df: bool = False):
@@ -528,8 +538,8 @@ class Experiment:
 
     def plot(
         self,
-        datasets: list[str] | None = None,
-        methods: list[str] | None = None,
+        datasets: list[str] | str | None = None,
+        methods: list[str] | str | None = None,
         figsize: tuple[float, float] | None = None,
         align: bool = True,
         grid_color: str = "#dddddd",
@@ -539,8 +549,9 @@ class Experiment:
     ):
         """Display the experiment grid, or return (figure, axes) with show=False.
 
-        Rows are datasets, columns are methods. Axes are always two-dimensional,
-        even for a single panel. Set legend=True for per-panel legends.
+        Select rows with datasets and columns with methods. Each accepts one
+        name or an ordered list. Axes are always two-dimensional, even for a
+        single panel. Set legend=True for per-panel legends.
         """
         return plot_report(
             self,

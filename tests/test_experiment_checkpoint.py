@@ -151,22 +151,50 @@ def test_rerun_on_mismatch_and_clear(monkeypatch, tmp_path):
     assert len(calls) == 3
 
 
-def test_context_preserved_on_read(monkeypatch, tmp_path):
+def test_select_and_plot_one_reopened_result(monkeypatch, tmp_path):
+    from matplotlib import pyplot as plt
+
+    from drnb.plot import embedding_frame, plot_embedding
+
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
-    calls: list[str] = []
-    _install_dummy_pipeline(monkeypatch, calls)
+    exp = Experiment(name="saved", datasets=["toy", "other"])
+    exp.add_method("pca")
+    coords = np.array([[0.0, 1.0], [2.0, 3.0], [1.0, 4.0]])
+    exp.results["pca"] = {
+        dataset: {
+            "coords": coords,
+            "context": EmbedContext(dataset, "pca", target_suffix="species"),
+            "evaluations": [EvalResult("score", "score", 0.5)],
+        }
+        for dataset in exp.datasets
+    }
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-species.npy", np.array([2, 3, 5]))
+    exp.save()
+    # The other dataset is offline. Selecting toy must leave it alone.
+    (other,) = (tmp_path / "experiments" / "saved").rglob("other/coords.npz")
+    other.rename(other.with_suffix(".offline"))
+    reopened = read_experiment("saved")
 
-    exp = Experiment(name="exp-context")
-    exp.add_method(("dummy", {"params": {}}), name="dummy")
-    exp.add_dataset("ds1")
-    exp.run()
-
-    loaded = read_experiment("exp-context")
-    result = loaded.results["dummy"]["ds1"]
-    if isinstance(result, LazyResult):
-        result = result.materialize()
-    assert result["context"].dataset_name == "ds1"
-    assert result["context"].embed_method_name == "dummy"
+    saved = reopened.results["pca"]["toy"]
+    np.testing.assert_array_equal(embedding_frame(saved)[["x", "y"]], coords)
+    fig = plot_embedding(saved, backend="plotly")
+    np.testing.assert_array_equal(fig.data[0].marker.color, [2, 3, 5])
+    result = reopened.result("pca", "toy")
+    assert isinstance(result, dict) and result["context"].dataset_name == "toy"
+    np.testing.assert_array_equal(result["coords"], exp.result("pca", "toy")["coords"])
+    scores = reopened.to_df(methods="pca", datasets="toy", metrics="score")
+    assert scores.shape == (1, 1) and scores.iloc[0, 0] == 0.5
+    figure, axes = reopened.plot(methods="pca", datasets="toy", show=False)
+    try:
+        assert axes.shape == (1, 1)
+        np.testing.assert_array_equal(axes[0, 0].collections[0].get_offsets(), coords)
+    finally:
+        plt.close(figure)
+    with pytest.raises(ValueError, match="Unknown method.*missing"):
+        reopened.plot(methods="missing", show=False)
+    with pytest.raises(ValueError, match="Unknown dataset.*typo"):
+        reopened.to_df(datasets="typo")
 
 
 def test_to_df_with_no_evaluations(monkeypatch, tmp_path):

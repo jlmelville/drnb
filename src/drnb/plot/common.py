@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 
 from drnb.embed import get_coords
-from drnb.types import EmbedResult
+from drnb.types import EmbeddingInput
 
 if TYPE_CHECKING:
     import plotly.graph_objects as go
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 def embedding_frame(
-    result: EmbedResult,
+    result: EmbeddingInput,
     *,
     pc_axes: bool = False,
     flipx: bool = False,
@@ -50,18 +50,18 @@ def embedding_frame(
 
 @overload
 def plot_embedding(
-    result: EmbedResult, *, backend: Literal["seaborn"] = "seaborn", **kwargs
+    result: EmbeddingInput, *, backend: Literal["seaborn"] = "seaborn", **kwargs
 ) -> Axes: ...
 
 
 @overload
 def plot_embedding(
-    result: EmbedResult, *, backend: Literal["plotly"], **kwargs
+    result: EmbeddingInput, *, backend: Literal["plotly"], **kwargs
 ) -> go.Figure | go.FigureWidget: ...
 
 
 def plot_embedding(
-    result: EmbedResult,
+    result: EmbeddingInput,
     *,
     backend: Literal["seaborn", "plotly"] = "seaborn",
     ax: Axes | None = None,
@@ -72,7 +72,7 @@ def plot_embedding(
     show: bool = False,
     **kwargs,
 ) -> Axes | go.Figure | go.FigureWidget:
-    """Build one editable embedding plot from a pipeline result or coordinates.
+    """Build one editable embedding plot from a pipeline result, saved result or coordinates.
 
     Supply an existing Matplotlib ax or select backend="plotly" for a figure
     or clickable widget. By default the caller controls display. Pass labels

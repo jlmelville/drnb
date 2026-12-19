@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -9,7 +9,7 @@ import pandas as pd
 from drnb.embed.context import EmbedContext, read_dataset_from_ctx
 from drnb.io.dataset import read_palette, read_target
 from drnb.plot.scale import ColorScale
-from drnb.types import EmbedResult
+from drnb.types import EmbeddingInput
 
 
 @dataclass
@@ -49,10 +49,10 @@ def normalize_color_values(
 
 
 def get_ctx_from_embed_result(
-    embed_result: EmbedResult | dict[str, object],
+    embed_result: EmbeddingInput,
 ) -> EmbedContext | None:
-    """Extract an EmbedContext from a pipeline result dict if present."""
-    if isinstance(embed_result, dict):
+    """Extract an EmbedContext from an embedding result if present."""
+    if isinstance(embed_result, Mapping):
         ctx = embed_result.get("context")
         if isinstance(ctx, EmbedContext):
             return ctx

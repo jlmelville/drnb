@@ -146,6 +146,16 @@ class LazyResult(Mapping[str, Any]):
         return self._values
 
 
+def has_coordinates(result: dict | LazyResult) -> bool:
+    """Check a fresh or saved panel without reading coordinate values."""
+    if isinstance(result, LazyResult):
+        try:
+            return result.has_coords()
+        except FileNotFoundError:
+            return False
+    return "coords" in result
+
+
 def write_result_shard(
     exp_name: str,
     drnb_home: Path | str | None,

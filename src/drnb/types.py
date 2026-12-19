@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -13,6 +13,7 @@ ActionConfig = str | tuple[str, dict]
 DataSet = tuple[np.ndarray | pd.DataFrame, pd.DataFrame | np.ndarray]
 DistanceFunc = Callable[[np.ndarray, np.ndarray], np.float32]
 EmbedResult = tuple | dict | np.ndarray
+EmbeddingInput = EmbedResult | Mapping[str, Any]
 
 
 @dataclass

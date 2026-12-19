@@ -9,7 +9,7 @@ from drnb.experiment.common import (
     results_by_label,
     short_col,
 )
-from drnb.experiment.persistence import LazyResult
+from drnb.experiment.persistence import has_coordinates
 
 if TYPE_CHECKING:
     from drnb.experiment import Experiment
@@ -38,23 +38,34 @@ def status(experiment: Experiment):
     return df
 
 
+def _select(names: list[str] | str | None, choices: list[str], kind: str) -> list[str]:
+    """Keep the requested order, including configured runs without a result."""
+    if names is None:
+        return choices
+    selected = [names] if isinstance(names, str) else names
+    for name in selected:
+        if choices and name not in choices:
+            raise ValueError(
+                f"Unknown {kind} {name!r}. Available: {', '.join(choices)}"
+            )
+    return selected
+
+
 def to_df(
     experiment: Experiment,
-    datasets: list[str] | None = None,
+    datasets: list[str] | str | None = None,
     methods: list[str] | str | None = None,
-    metrics: list[str] | None = None,
+    metrics: list[str] | str | None = None,
 ):
     """Convert the results of the experiment to a DataFrame."""
     import pandas as pd
 
-    if methods is None:
-        methods = [name for _, name in experiment.methods]
-    if not isinstance(methods, list):
-        methods = [methods]
+    methods = _select(methods, [name for _, name in experiment.methods], "method")
+    datasets = _select(datasets, experiment.datasets, "dataset")
     if not methods:
         return pd.DataFrame()
-    if datasets is None:
-        datasets = experiment.datasets
+    if isinstance(metrics, str):
+        metrics = [metrics]
 
     rows = {
         method: _score_rows(experiment.results.get(method, {}), datasets)
@@ -82,8 +93,8 @@ def to_df(
 
 def plot(
     experiment: Experiment,
-    datasets: list[str] | None = None,
-    methods: list[str] | None = None,
+    datasets: list[str] | str | None = None,
+    methods: list[str] | str | None = None,
     figsize: tuple[float, float] | None = None,
     align: bool = True,
     grid_color: str = "#dddddd",
@@ -100,10 +111,10 @@ def plot(
     if not experiment.results:
         raise ValueError("No results to plot")
 
-    if methods is None:
-        methods = [name for _, name in experiment.methods]
-    if datasets is None:
-        datasets = experiment.datasets
+    methods = _select(methods, [name for _, name in experiment.methods], "method")
+    datasets = _select(datasets, experiment.datasets, "dataset")
+    if not datasets or not methods:
+        raise ValueError("Select at least one dataset and one method to plot")
 
     if figsize is None:
         figsize = (len(methods) * 6, len(datasets) * 4)
@@ -134,13 +145,7 @@ def plot(
                     )
                 )
             result = experiment.results.get(method, {}).get(dataset)
-            if isinstance(result, LazyResult):
-                result = result.materialize()
-            if (
-                not isinstance(result, dict)
-                or "coords" not in result
-                or result.get("context") is None
-            ):
+            if result is None or not has_coordinates(result):
                 ax.set_axis_off()
                 ax.set_title(f"{method} on {dataset}")
                 ax.text(

@@ -1,11 +1,11 @@
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from copy import replace
 from typing import Any
 
 import numpy as np
 
 from drnb.log import log
-from drnb.types import EmbedConfig, EmbedResult
+from drnb.types import EmbedConfig, EmbeddingInput, EmbedResult
 
 
 # helper method to create an embedder configuration
@@ -126,11 +126,11 @@ def get_embedder_name(method: list | tuple | str | EmbedConfig | Callable) -> st
     return str(method)
 
 
-def get_coords(embedded: EmbedResult) -> np.ndarray:
+def get_coords(embedded: EmbeddingInput) -> np.ndarray:
     """Get the coordinates from the embedded data."""
     if isinstance(embedded, tuple):
         coords = embedded[0]
-    elif isinstance(embedded, dict):
+    elif isinstance(embedded, Mapping):
         coords = embedded["coords"]
     else:
         coords = embedded

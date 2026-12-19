@@ -11,7 +11,7 @@ from drnb.experiment.common import (
     labels_for_evaluator,
     merge_eval_results_by_label,
 )
-from drnb.experiment.persistence import LazyResult
+from drnb.experiment.persistence import LazyResult, has_coordinates
 
 
 def result_progress(
@@ -19,14 +19,7 @@ def result_progress(
 ) -> tuple[str, int, int, set[str]]:
     expected_set = set(expected_labels)
     expected_count = len(expected_set)
-    if isinstance(res, LazyResult):
-        try:
-            has_coords = res.has_coords()
-        except FileNotFoundError:
-            has_coords = False
-    else:
-        has_coords = res is not None and "coords" in res
-    if not has_coords:
+    if res is None or not has_coordinates(res):
         return RUN_STATUS_MISSING, 0, expected_count, expected_set
     if expected_count == 0:
         return RUN_STATUS_COMPLETED, 0, 0, set()
