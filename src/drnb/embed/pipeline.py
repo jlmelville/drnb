@@ -457,13 +457,9 @@ def standard_metrics() -> list[ActionConfig]:
         "rte",
         "rpc",
         ("nnp", {"n_neighbors": [15, 50, 150]}),
-        # ("lp", dict(n_neighbors=[15, 50, 150])),
-        # ("unnp", dict(n_neighbors=[15, 50, 150])),
-        # ("soccur", dict(n_neighbors=[15, 50, 150])),
     ]
 
 
-# Automatically adds usual eval and plotting
 def standard_pipeline(
     method: EmbedConfig | str | list | tuple,
     *,
@@ -486,8 +482,32 @@ def standard_pipeline(
     )
 
 
+def standard_run(
+    method: EmbedConfig | str | list | tuple,
+    dataset: str,
+    *,
+    params: dict | None = None,
+    verbose: bool = False,
+    extra_eval: ActionConfig | Sequence[ActionConfig] | None = None,
+    extra_plot: bool | dict | str | None = None,
+) -> dict:
+    """Fit once and keep the coordinates, scores and context for plotting.
+
+    For example, use `result = standard_run("pca", "iris", extra_plot=False)`
+    to skip the initial display, then pass result to drnb.plot.plot_embedding
+    or drnb.plot.plot_recipe. By default the pipeline shows the embedding.
+    """
+    return standard_pipeline(
+        method,
+        params=params,
+        extra_eval=extra_eval,
+        extra_plot=extra_plot,
+        verbose=verbose,
+    ).run(dataset)
+
+
 def standard_eval(
-    method: str | list | tuple,
+    method: EmbedConfig | str | list | tuple,
     dataset: str,
     *,
     params: dict | None = None,
@@ -495,14 +515,15 @@ def standard_eval(
     extra_eval: ActionConfig | Sequence[ActionConfig] | None = None,
     extra_plot: bool | dict | str | None = None,
 ) -> list[EvalResult]:
-    """Run a one-off standard pipeline and return the evaluation results."""
-    return standard_pipeline(
+    """Return just the scores from standard_run. Pass extra_plot=False for no plot."""
+    return standard_run(
         method,
+        dataset,
         params=params,
         extra_eval=extra_eval,
         extra_plot=extra_plot,
         verbose=verbose,
-    ).run(dataset)["evaluations"]
+    )["evaluations"]
 
 
 def embed(data, method, params=None):

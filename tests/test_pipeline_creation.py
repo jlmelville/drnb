@@ -3,7 +3,12 @@ import pytest
 from scipy.spatial.distance import pdist
 
 from drnb.embed import check_embed_method, embedder, get_coords, get_embedder_name
-from drnb.embed.pipeline import create_pipeline, standard_pipeline
+from drnb.embed.pipeline import (
+    create_pipeline,
+    standard_eval,
+    standard_pipeline,
+    standard_run,
+)
 from drnb.embed.umap import Umap
 from drnb.eval.globalscore import GlobalScore
 from drnb.eval.nbrpres import NbrPreservationEval
@@ -147,3 +152,37 @@ def test_replot_uses_selected_features_even_with_same_size_default_caches(tmp_pa
         {"coords": run["coords"], "context": ctx}, backend="plotly", color_by=spec
     )
     np.testing.assert_array_equal(fig.data[0].marker.color, np.ones(len(selected)))
+
+
+def test_standard_run_keeps_the_embedding_and_standard_eval_returns_its_scores(
+    tmp_path, monkeypatch
+):
+    from drnb.neighbors.compute import get_exact_neighbors
+    from drnb.triplets import TripletsRequest
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    data = np.random.default_rng(541).normal(size=(160, 4))
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", data)
+    get_exact_neighbors("toy", 151, data=data, drnb_home=tmp_path)
+    TripletsRequest(seed=42).create_triplets(
+        data, "toy", "triplets", drnb_home=tmp_path
+    )
+
+    result = standard_run(
+        "pca", "toy", params={"whiten": True}, extra_eval="gs", extra_plot=False
+    )
+    assert result["context"].dataset_name == "toy"
+    np.testing.assert_allclose(
+        np.cov(result["coords"], rowvar=False), np.eye(2), atol=1e-12
+    )
+    scores = standard_eval(
+        "pca", "toy", params={"whiten": True}, extra_eval="gs", extra_plot=False
+    )
+    assert [score.label for score in scores] == [
+        score.label for score in result["evaluations"]
+    ]
+    np.testing.assert_allclose(
+        [score.value for score in scores],
+        [score.value for score in result["evaluations"]],
+    )
