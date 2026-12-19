@@ -7,11 +7,12 @@ from umap.utils import tau_rand_int
 from drnb._numba import prange
 from drnb.distances import DistanceFunc, distance_function
 from drnb.embed.context import EmbedContext
-from drnb.eval.base import EvalResult
+from drnb.eval.base import EmbeddingEval, EvalResult
 from drnb.rng import setup_rngn
 
-from .base import EmbeddingEval
 from .stress import validate_stress_inputs
+
+_DEFAULT_SEED = 42
 
 
 def approx_stress(
@@ -19,12 +20,17 @@ def approx_stress(
     coords: np.ndarray,
     metric: str = "euclidean",
     n_samples: int = 3,
-    random_state: int | None = 42,
+    random_state: int | None = _DEFAULT_SEED,
 ) -> float:
     """Return the square root of the mean per-row sum of squared distance errors.
 
-    Each row draws n_samples endpoints with replacement. Self draws contribute
-    zero. The sum is over draws, so compare scores at the same sample budget.
+    Each row draws `n_samples` endpoints with replacement. Self draws contribute
+    zero. Increasing the budget usually increases the score even on unchanged
+    coordinates. Compare layouts on the same rows with the same budget and seed.
+    This score and `exact-stress` have different scales.
+
+    The default seed pairs the draws across layouts in the same row order.
+    Use a separate seed from the optimizer, or pass `None` for fresh draws.
     """
     validate_stress_inputs(X, coords)
     if n_samples < 1:
@@ -60,15 +66,17 @@ def _approx_stress(
 
 @dataclass
 class ApproxStressEval(EmbeddingEval):
-    """Evaluate sampled stress at a fixed budget (see approx_stress).
+    """Evaluate fixed-budget sampled stress with `approx_stress`.
+
+    Compare scores only at the same budget. Use `exact-stress` for all pairs.
 
     Attributes:
-    random_state: int - random seed
-    metric: str - distance metric to use (default: "euclidean")
-    n_samples: int - number of samples per item in the embedding (default: 3)
+        random_state: Seed for repeatable comparisons. Pass None for fresh draws.
+        metric: Input distance metric. Embedding distances are Euclidean.
+        n_samples: Number of draws per row, including repeats and self draws.
     """
 
-    random_state: int | None = None
+    random_state: int | None = _DEFAULT_SEED
     metric: str = "euclidean"
     n_samples: int = 3
 
