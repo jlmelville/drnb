@@ -69,6 +69,12 @@ class EmbedContext:
         default=None, repr=False, compare=False, kw_only=True
     )
 
+    def __post_init__(self) -> None:
+        self.nn_sub_dir = dataio.dataset_cache_dir(self.data_sub_dir, self.nn_sub_dir)
+        self.triplet_sub_dir = dataio.dataset_cache_dir(
+            self.data_sub_dir, self.triplet_sub_dir
+        )
+
     def for_diagnostics(
         self, data: np.ndarray | None, coords: np.ndarray
     ) -> EmbedContext:
@@ -86,7 +92,7 @@ class EmbedContext:
 
     @property
     def input_cache_name(self) -> str | None:
-        """Only the default feature file owns caches keyed by dataset name."""
+        """Only the default feature file in each folder owns the named caches."""
         suffix = nbio.ensure_suffix(self.data_suffix, self.data_sub_dir)
         return (
             self.dataset_name
@@ -135,6 +141,7 @@ def get_neighbors_with_ctx(
             {
                 "drnb_home": ctx.drnb_home,
                 "sub_dir": ctx.nn_sub_dir,
+                "data_sub_dir": ctx.data_sub_dir,
                 "name": ctx.input_cache_name,
             }
         )

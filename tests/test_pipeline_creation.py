@@ -119,7 +119,37 @@ def test_chain_rescales_pca_coordinates_for_each_dataset(tmp_path):
         )
 
 
-def test_replot_uses_selected_features_even_with_same_size_default_caches(tmp_path):
+def test_same_named_datasets_keep_their_own_graph_and_triplets(tmp_path):
+    from drnb.io.pipeline import create_data_pipeline
+
+    rng = np.random.default_rng(84)
+    writer = create_data_pipeline(
+        "npy",
+        neighbors={"method": "sklearn", "n_neighbors": 5},
+        triplets={"seed": 42},
+        drnb_home=tmp_path,
+    )
+    for folder in ("data", "alternate"):
+        writer.data_sub_dir = folder
+        writer.run("toy", rng.normal(size=(32, 2)))
+
+    # Both lossless fits must match their own input after the second write.
+    for folder in ("data", "alternate"):
+        result = create_pipeline(
+            "pca",
+            data_config={"drnb_home": tmp_path, "sub_dir": folder},
+            eval_metrics=[("nnp", {"n_neighbors": 5}), ("rte", {"random_state": 42})],
+            plot=False,
+        ).run("toy")
+        assert [score.value for score in result["evaluations"]] == [1, 1]
+
+
+@pytest.mark.parametrize(
+    ("folder", "suffix"), [("data", "other"), ("alternate", "data")]
+)
+def test_replot_uses_selected_features_even_with_same_size_default_caches(
+    tmp_path, folder, suffix
+):
     from drnb.embed.context import read_neighbors_with_ctx
     from drnb.experiment.common import context_from_dict, context_to_dict
     from drnb.neighbors.compute import get_exact_neighbors
@@ -131,7 +161,8 @@ def test_replot_uses_selected_features_even_with_same_size_default_caches(tmp_pa
     selected = rng.normal(size=(32, 2))
     (tmp_path / "data").mkdir()
     np.save(tmp_path / "data/toy-data.npy", default)
-    np.save(tmp_path / "data/toy-other.npy", selected)
+    (tmp_path / folder).mkdir(exist_ok=True)
+    np.save(tmp_path / folder / f"toy-{suffix}.npy", selected)
     get_exact_neighbors("toy", 16, data=default, drnb_home=tmp_path)
     TripletsRequest(seed=42).create_triplets(
         default, "toy", "triplets", drnb_home=tmp_path
@@ -141,7 +172,7 @@ def test_replot_uses_selected_features_even_with_same_size_default_caches(tmp_pa
     spec = ("rte", {"random_state": 42})
     run = create_pipeline(
         "pca",
-        data_config={"drnb_home": tmp_path, "data_suffix": "other"},
+        data_config={"drnb_home": tmp_path, "sub_dir": folder, "data_suffix": suffix},
         eval_metrics=spec,
         plot=False,
     ).run("toy")

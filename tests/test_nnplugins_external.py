@@ -1,4 +1,5 @@
 import logging
+import sys
 import textwrap
 from pathlib import Path
 
@@ -44,8 +45,9 @@ def _success_spec(tmp_path: Path) -> NNPluginSpec:
 
             x = np.load(request["input"]["x_path"], allow_pickle=False)
             n_neighbors = int(request["n_neighbors"])
-            idx = np.zeros((x.shape[0], n_neighbors), dtype=np.int32)
-            dist = np.zeros((x.shape[0], n_neighbors), dtype=np.float32)
+            distances = np.linalg.norm(x[:, None] - x[None, :], axis=-1)
+            idx = distances.argsort(axis=1)[:, :n_neighbors]
+            dist = np.take_along_axis(distances, idx, axis=1)
             np.savez(result_path, idx=idx, dist=dist)
 
             response = {"ok": True, "result_npz": str(result_path)}
@@ -60,7 +62,7 @@ def _success_spec(tmp_path: Path) -> NNPluginSpec:
     return NNPluginSpec(
         method="demo",
         plugin_dir=tmp_path,
-        runner=["python", str(script_path)],
+        runner=[sys.executable, str(script_path)],
     )
 
 
@@ -130,6 +132,26 @@ def test_plugin_failure_can_be_quiet(tmp_path, monkeypatch, caplog):
     assert stderr_logs
     assert all(record.levelno == logging.INFO for record in stderr_logs)
     assert not workspace.exists()
+
+
+def test_neighbor_runner_reads_the_selected_feature_folder(tmp_path, monkeypatch):
+    from drnb.embed.context import EmbedContext, get_neighbors_with_ctx
+    from drnb.neighbors import compute
+
+    (tmp_path / "data").mkdir()
+    (tmp_path / "alternate").mkdir()
+    selected = np.array([[0], [1], [8]], dtype=np.float32)
+    np.save(tmp_path / "data/toy-data.npy", selected[::-1])
+    np.save(tmp_path / "alternate/toy-data.npy", selected)
+    spec = _success_spec(tmp_path)
+    monkeypatch.setattr(compute, "_lookup_nn_plugin", lambda method: spec)
+    monkeypatch.delenv("DRNB_NN_PLUGIN_SANDBOX_INPUTS", raising=False)
+    ctx = EmbedContext("toy", "umap", drnb_home=tmp_path, data_sub_dir="alternate")
+    graph = get_neighbors_with_ctx(
+        selected, "euclidean", 2, knn_params={"method": "hnsw"}, ctx=ctx
+    )
+    np.testing.assert_array_equal(graph.idx[:, 1], [1, 0, 1])
+    np.testing.assert_allclose(graph.require_distances()[:, 1], [1, 1, 7])
 
 
 def test_plugin_logs_emitted_by_default(tmp_path, caplog):

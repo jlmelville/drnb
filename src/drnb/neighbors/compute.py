@@ -349,8 +349,10 @@ def get_neighbors(
     method_kwds: dict | None = None,
     quiet_plugin_failures: bool = False,
     quiet_plugin_logs: bool = False,
+    *,
+    data_sub_dir: str = "data",
 ) -> NearestNeighbors:
-    """Read cached neighbors or calculate them on demand."""
+    """Read graphs from sub_dir or compute them using features from data_sub_dir."""
     if method is not None:
         if method == "exact":
             read_exact = True
@@ -405,7 +407,7 @@ def get_neighbors(
         method_kwds=method_kwds,
         name=name or "",
         drnb_home=drnb_home,
-        data_sub_dir="data",
+        data_sub_dir=data_sub_dir,
         nn_sub_dir=sub_dir,
         quiet_plugin_failures=quiet_plugin_failures,
         quiet_plugin_logs=quiet_plugin_logs,

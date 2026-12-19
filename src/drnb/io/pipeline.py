@@ -7,7 +7,12 @@ import pandas as pd
 import sklearn.decomposition
 
 from drnb.io import FileExporter, find_data_file, stringify_paths, write_json
-from drnb.io.dataset import DATA_SUFFIX, TARGET_SUFFIX, create_dataset_exporters
+from drnb.io.dataset import (
+    DATA_SUFFIX,
+    TARGET_SUFFIX,
+    create_dataset_exporters,
+    dataset_cache_dir,
+)
 from drnb.log import log, log_verbosity
 from drnb.neighbors.compute import NeighborsRequest, create_neighbors_request
 from drnb.preprocess import filter_columns, numpyfy, scale_data
@@ -373,7 +378,10 @@ class DatasetPipeline:
         log.info("Calculating nearest neighbors")
 
         neighbors_output_paths = self.neighbors_request.create_neighbors(
-            numpyfy(data), dataset_name=name, nbr_dir="nn", drnb_home=self.drnb_home
+            numpyfy(data),
+            dataset_name=name,
+            nbr_dir=dataset_cache_dir(self.data_sub_dir, "nn"),
+            drnb_home=self.drnb_home,
         )
 
         return stringify_paths(neighbors_output_paths)
@@ -389,7 +397,7 @@ class DatasetPipeline:
         triplet_output_paths = self.triplets_request.create_triplets(
             numpyfy(data),
             dataset_name=name,
-            triplet_dir="triplets",
+            triplet_dir=dataset_cache_dir(self.data_sub_dir, "triplets"),
             drnb_home=self.drnb_home,
         )
 

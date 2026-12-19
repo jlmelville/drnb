@@ -21,6 +21,16 @@ DATA_SUFFIX = "data"
 TARGET_SUFFIX = "target"
 
 
+def dataset_cache_dir(data_sub_dir: str, cache_dir: str) -> str:
+    """Keep caches beside data/ for the default layout and inside custom folders.
+
+    An explicit nonstandard cache path is already relative to DRNB_HOME.
+    """
+    if cache_dir not in ("nn", "triplets") or Path(data_sub_dir) == Path("data"):
+        return cache_dir
+    return str(Path(data_sub_dir) / cache_dir)
+
+
 def read_target(
     dataset: str,
     drnb_home: Path | str | None = None,
