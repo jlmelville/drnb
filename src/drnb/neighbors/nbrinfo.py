@@ -14,6 +14,7 @@ __all__ = [
     "idx_to_dist",
     "nn_suffix",
     "replace_n_neighbors_in_path",
+    "validate_neighbor_indices",
 ]
 
 
@@ -63,6 +64,16 @@ class NearestNeighbors:
         if self.dist is None:
             raise ValueError("Neighbor distances are required")
         return self.dist
+
+
+def validate_neighbor_indices(idx: np.ndarray, n_items: int | None = None) -> None:
+    """Check a self-query graph before using its IDs as array indices."""
+    if idx.ndim != 2 or (n_items is not None and len(idx) != n_items):
+        raise ValueError("Expected a 2D array with one neighbor row per item")
+    if not np.issubdtype(idx.dtype, np.integer) or (
+        idx.size and (idx.min() < 0 or idx.max() >= len(idx))
+    ):
+        raise ValueError("Neighbor indices must be integers in range")
 
 
 def idx_to_dist(idx_path: Path) -> Path:

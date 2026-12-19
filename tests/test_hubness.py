@@ -8,11 +8,35 @@ import pytest
 from drnb.embed.context import EmbedContext
 from drnb.io import write_json
 from drnb.neighbors.compute import NeighborsRequest
-from drnb.neighbors.hubness import fetch_nbr_stats, nbr_stats_summary, read_nbr_stats
+from drnb.neighbors.distances import neighbor_distances
+from drnb.neighbors.hubness import (
+    fetch_nbr_stats,
+    k_occurrences,
+    nbr_stats_summary,
+    read_nbr_stats,
+    s_occurrences,
+)
 from drnb.neighbors.nbrinfo import idx_to_dist
 from drnb.plot.colorby import color_by_ko, color_by_so
 
 X = np.array([[0.0], [1.0], [4.0], [10.0], [22.0]])
+
+
+@pytest.mark.parametrize("count", [k_occurrences, s_occurrences])
+def test_missing_neighbor_is_not_the_last_point(count):
+    idx = np.array([[1, -1], [0, 2], [0, 1]])
+    with pytest.raises(ValueError, match="indices"):
+        count(idx)
+    assert count(idx, n_neighbors=1)[2] == 0
+
+
+def test_transferred_distances_follow_the_supplied_graph():
+    idx = np.array([[2, 1], [0, 2], [1, 0]])
+    np.testing.assert_array_equal(
+        neighbor_distances(X[:3], idx), [[4, 1], [1, 3], [3, 4]]
+    )
+    with pytest.raises(ValueError, match="one neighbor row"):
+        neighbor_distances(X[:2], idx)
 
 
 @pytest.fixture

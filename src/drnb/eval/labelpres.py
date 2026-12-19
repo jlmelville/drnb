@@ -10,7 +10,7 @@ from drnb.eval.base import EmbeddingEval, EvalResult
 from drnb.io import read_data
 from drnb.log import log
 from drnb.neighbors.compute import calculate_neighbors
-from drnb.neighbors.nbrinfo import NearestNeighbors
+from drnb.neighbors.nbrinfo import NearestNeighbors, validate_neighbor_indices
 
 
 def label_pres(
@@ -65,7 +65,9 @@ def _label_pres_impl(
         raise ValueError("Expected one label per neighbor row")
     if n_nbrs > nbr_idxs.shape[1]:
         return np.full(len(labels), np.nan)
-    predicted_labels = labels[nbr_idxs[:, :n_nbrs]]
+    neighbors = nbr_idxs[:, :n_nbrs]
+    validate_neighbor_indices(neighbors)
+    predicted_labels = labels[neighbors]
     return majority_vote(labels, predicted_labels, counts)
 
 

@@ -31,6 +31,7 @@ import numba
 import numpy as np
 
 from drnb._numba import prange
+from drnb.neighbors.nbrinfo import validate_neighbor_indices
 
 
 @numba.njit(parallel=True)
@@ -111,6 +112,8 @@ def _compute_locally_scaled_distances(
     lsd : np.ndarray
         (N, k) array of locally scaled distances LSD(i, j).
     """
+    if indices.shape != distances.shape:
+        raise ValueError("Neighbor indices and distances must have the same shape")
     n, k = distances.shape
     lsd = np.empty_like(distances)
 
@@ -196,6 +199,7 @@ def locally_scaled_neighbors(
     if l > m:
         raise ValueError(f"l must be <= m. Found {l=}, {m=}.")
 
+    validate_neighbor_indices(indices[:, :m])
     # 1) Compute the local scaling factor sigma[i] for each point.
     sigma = _compute_sigma(distances, scale_from=scale_from, scale_to=scale_to)
 

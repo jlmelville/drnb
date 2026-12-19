@@ -5,7 +5,7 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 import scipy.sparse
-from numba import jit
+from numba import jit, njit
 from scipy.sparse.csgraph import connected_components
 
 from drnb._numba import prange
@@ -14,30 +14,37 @@ from drnb.io import data_relative_path
 from drnb.io.dataset import get_dataset_info, list_available_datasets
 from drnb.log import log
 from drnb.neighbors.localscale import locally_scaled_neighbors
-from drnb.neighbors.nbrinfo import NearestNeighbors, idx_to_dist
+from drnb.neighbors.nbrinfo import (
+    NearestNeighbors,
+    idx_to_dist,
+    validate_neighbor_indices,
+)
 from drnb.neighbors.random import random_sample_nbrs
 from drnb.neighbors.store import find_candidate_neighbors_info, read_neighbors
 
 
+def _neighbor_prefix(idx: np.ndarray, n_neighbors: int | None) -> np.ndarray:
+    if n_neighbors is not None:
+        if not 0 <= n_neighbors <= idx.shape[1]:
+            raise ValueError(f"Expected between 0 and {idx.shape[1]} neighbors")
+        idx = idx[:, :n_neighbors]
+    validate_neighbor_indices(idx)
+    return idx
+
+
 def k_occurrences(idx: np.ndarray, n_neighbors: int | None = None) -> np.ndarray:
-    """Count occurrences of items in the k-nearest neighbors of all items (i.e. the
-    size of the reverse nearest neighbors list)."""
-    if n_neighbors is None:
-        n_neighbors = idx.shape[1]
-    if n_neighbors > idx.shape[1]:
-        raise ValueError(f"{n_neighbors} > {idx.shape[1]}")
-
-    return _k_occurrences(idx, n_neighbors)
+    """Count how many times each item occurs in the neighbor lists."""
+    return _k_occurrences(_neighbor_prefix(idx, n_neighbors))
 
 
-@jit(nopython=True)
-def _k_occurrences(idx: np.ndarray, n_neighbors: int) -> np.ndarray:
-    n_items = idx.shape[0]
+@njit(cache=True)
+def _k_occurrences(idx: np.ndarray) -> np.ndarray:
+    n_items, n_neighbors = idx.shape
     result = np.zeros(dtype=np.int32, shape=n_items)
 
     for i in range(n_items):
         for j in range(n_neighbors):
-            result[idx[i][j]] += 1
+            result[idx[i, j]] += 1
 
     return result
 
@@ -45,16 +52,10 @@ def _k_occurrences(idx: np.ndarray, n_neighbors: int) -> np.ndarray:
 def s_occurrences(idx: np.ndarray, n_neighbors: int | None = None) -> np.ndarray:
     """Count occurrences of shared neighbors of all items (i.e. the size of the mutual
     nearest neighbor lists)."""
-    if n_neighbors is None:
-        n_neighbors = idx.shape[1]
-    if n_neighbors > idx.shape[1]:
-        raise ValueError(f"{n_neighbors} > {idx.shape[1]}")
-
-    idx = idx[:, :n_neighbors]
-    return _s_occurrences(idx)
+    return _s_occurrences(_neighbor_prefix(idx, n_neighbors))
 
 
-@jit(nopython=True, parallel=True)
+@njit(parallel=True, cache=True)
 def _s_occurrences(idx: np.ndarray) -> np.ndarray:
     n_items = idx.shape[0]
     n_neighbors = idx.shape[1]
