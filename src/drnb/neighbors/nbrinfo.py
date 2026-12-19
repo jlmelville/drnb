@@ -12,6 +12,7 @@ __all__ = [
     "NbrInfo",
     "NearestNeighbors",
     "idx_to_dist",
+    "neighbor_index_extent",
     "nn_suffix",
     "replace_n_neighbors_in_path",
     "validate_neighbor_indices",
@@ -66,13 +67,18 @@ class NearestNeighbors:
         return self.dist
 
 
-def validate_neighbor_indices(idx: np.ndarray, n_items: int | None = None) -> None:
-    """Check a self-query graph before using its IDs as array indices."""
+def neighbor_index_extent(idx: np.ndarray, n_items: int | None = None) -> int:
+    """Check neighbor rows and return the smallest range covering their IDs."""
     if idx.ndim != 2 or (n_items is not None and len(idx) != n_items):
         raise ValueError("Expected a 2D array with one neighbor row per item")
-    if not np.issubdtype(idx.dtype, np.integer) or (
-        idx.size and (idx.min() < 0 or idx.max() >= len(idx))
-    ):
+    if not np.issubdtype(idx.dtype, np.integer) or (idx.size and idx.min() < 0):
+        raise ValueError("Neighbor indices must be nonnegative integers")
+    return int(idx.max()) + 1 if idx.size else 0
+
+
+def validate_neighbor_indices(idx: np.ndarray, n_items: int | None = None) -> None:
+    """Check a self-query graph before using its IDs as array indices."""
+    if neighbor_index_extent(idx, n_items) > len(idx):
         raise ValueError("Neighbor indices must be integers in range")
 
 

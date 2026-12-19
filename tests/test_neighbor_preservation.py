@@ -60,6 +60,7 @@ def test_overlap_counts_distinct_ids_and_uses_the_reference_width():
     reference = np.array([[1, 2], [2, 2], [1, 0]])
     assert_allclose(nn_accv(candidates, reference), [1, 0.5, 1])
     assert_allclose(nn_accv(reference, candidates), [2 / 3, 1 / 3, 2 / 3])
+    assert_allclose(nn_accv(candidates[:1], reference[:1]), [1])
 
 
 @pytest.mark.parametrize(
@@ -123,6 +124,10 @@ def test_graphs_must_match_the_number_of_points():
     for a, b in [(X, X[:-1]), (X[:-1], X)]:
         with pytest.raises(ValueError, match="one neighbor row"):
             nbr_presv(X[:-1], X[:-1], 1, neighbors(a), neighbors(b))
+    invalid = neighbors(X)
+    invalid.idx[0, 1] = len(X)
+    with pytest.raises(ValueError, match="indices"):
+        nbr_pres(X, Y, 1, invalid, neighbors(Y))
 
 
 def test_approximate_input_is_only_a_fallback_for_directed_overlap(context):

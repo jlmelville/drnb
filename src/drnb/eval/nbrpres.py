@@ -8,21 +8,35 @@ from drnb.embed.context import EmbedContext
 from drnb.eval.base import EmbeddingEval, EvalResult
 from drnb.log import log
 from drnb.neighbors.compute import calculate_neighbors, get_neighbors
-from drnb.neighbors.nbrinfo import NearestNeighbors, validate_neighbor_indices
+from drnb.neighbors.nbrinfo import (
+    NearestNeighbors,
+    neighbor_index_extent,
+    validate_neighbor_indices,
+)
 from drnb.neighbors.store import read_neighbors
 
 
 def nn_accv(
     approx_indices: np.ndarray, true_indices: np.ndarray, normalize: bool = True
 ) -> np.ndarray:
-    """Count distinct shared neighbors for each item in two self-query graphs.
+    """Count distinct shared neighbors for each pair of corresponding rows.
 
     The graphs may have different widths. Normalize by the width of the
     reference graph (`true_indices`) unless raw counts were requested.
     """
-    validate_neighbor_indices(true_indices)
-    validate_neighbor_indices(approx_indices, len(true_indices))
-    result = _overlap_counts(approx_indices, true_indices)
+    extent = neighbor_index_extent(true_indices)
+    approx_extent = neighbor_index_extent(approx_indices, len(true_indices))
+    if max(extent, approx_extent) <= len(true_indices):
+        result = _overlap_counts(approx_indices, true_indices)
+    else:
+        # Selected rows retain the original IDs. Avoid a table sized by the largest.
+        result = np.array(
+            [
+                len(set(a).intersection(b))
+                for a, b in zip(approx_indices, true_indices, strict=True)
+            ],
+            dtype=float,
+        )
     if normalize:
         result /= true_indices.shape[1]
     return result
@@ -133,7 +147,11 @@ def get_xy_nbr_idxs(
         )
 
     start_idx = int(not include_self)
-    return x_nbrs.idx[:, start_idx:max_n_nbrs], y_nbrs.idx[:, start_idx:max_n_nbrs]
+    x_idx = x_nbrs.idx[:, start_idx:max_n_nbrs]
+    y_idx = y_nbrs.idx[:, start_idx:max_n_nbrs]
+    validate_neighbor_indices(x_idx, n_items)
+    validate_neighbor_indices(y_idx, n_items)
+    return x_idx, y_idx
 
 
 def nbr_pres(
