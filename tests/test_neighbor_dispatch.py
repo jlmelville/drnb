@@ -42,6 +42,30 @@ def test_request_saves_exact_neighbors_for_reuse(options):
     assert config == {"metric": "manhattan", "n_neighbors": 1, **options}
 
 
+@pytest.mark.parametrize(
+    "options, retained", [({}, 0), ({"quiet_plugin_failures": False}, 1)]
+)
+def test_data_pipeline_can_keep_a_failed_plugin_request(
+    tmp_path, monkeypatch, options, retained
+):
+    import tempfile
+
+    from drnb.io.pipeline import create_data_pipeline
+
+    spec = registry.NNPluginSpec(
+        "hnsw", tmp_path, [sys.executable, "-c", "raise SystemExit(3)"]
+    )
+    monkeypatch.setattr(compute, "_lookup_nn_plugin", lambda method: spec)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.delenv("DRNB_NN_PLUGIN_KEEP_TMP", raising=False)
+    pipeline = create_data_pipeline(
+        "npy", neighbors={"method": "hnsw", "n_neighbors": 2} | options
+    )
+    with pytest.raises(ValueError, match="plugin exit 3"):
+        pipeline.run("toy", X)
+    assert len(list(tmp_path.glob("drnb-nn-hnsw-*/request.json"))) == retained
+
+
 def test_automatic_search_without_registry_keeps_the_requested_mode(monkeypatch):
     from drnb.neighbors import pynndescent
 

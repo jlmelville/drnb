@@ -432,7 +432,11 @@ def create_data_pipeline(
     drnb_home: Path | str | None = None,
     verbose: bool = False,
 ) -> DatasetPipeline:
-    """Create a data pipeline with the given parameters."""
+    """Create a data pipeline with the given parameters.
+
+    Neighbor plugin failures are quiet by default. Set quiet_plugin_failures
+    to False in neighbors to retain a failed plugin's workspace for inspection.
+    """
     if isinstance(convert, bool):
         if convert:
             convert_args = {"dtype": "float32", "layout": "c"}
@@ -457,7 +461,7 @@ def create_data_pipeline(
             data_exporters=data_exporters,
             target_exporters=target_exporters,
             neighbors_request=create_neighbors_request(
-                neighbors | {"quiet_plugin_failures": True}
+                {"quiet_plugin_failures": True} | neighbors
                 if neighbors is not None
                 else None
             ),
