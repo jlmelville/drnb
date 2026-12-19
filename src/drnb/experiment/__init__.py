@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from drnb.embed import check_embed_method, get_embedder_name
 from drnb.experiment.common import (
@@ -44,6 +45,9 @@ from drnb.experiment.runner import result_progress, run_missing_evaluations
 from drnb.io import get_path
 from drnb.log import log
 from drnb.util import dts_to_str
+
+if TYPE_CHECKING:
+    from drnb.plot.grid import GridAxes
 
 __all__ = [
     "Experiment",
@@ -538,20 +542,25 @@ class Experiment:
 
     def plot(
         self,
-        datasets: list[str] | str | None = None,
-        methods: list[str] | str | None = None,
+        datasets: Sequence[str] | str | None = None,
+        methods: Sequence[str] | str | None = None,
         figsize: tuple[float, float] | None = None,
         align: bool = True,
         grid_color: str = "#dddddd",
         *,
-        show: bool = True,
+        axes: GridAxes | None = None,
+        show: bool | None = None,
         **kwargs,
     ):
-        """Display the experiment grid, or return (figure, axes) with show=False.
+        """Compare methods (columns) on one or more datasets (rows).
 
-        Select rows with datasets and columns with methods. Each accepts one
-        name or an ordered list. Axes are always two-dimensional, even for a
-        single panel. Set legend=True for per-panel legends.
+        Select each by name or an ordered sequence. For a large experiment,
+        pass one group at a time from itertools.batched(exp.datasets, 4, strict=False).
+
+        By default a new figure is displayed. Pass show=False or supply axes
+        from Matplotlib to return (figure, axes) for further editing. The
+        returned axes are always two-dimensional, even for a single panel.
+        Set legend=True for per-panel legends.
         """
         return plot_report(
             self,
@@ -560,6 +569,7 @@ class Experiment:
             figsize=figsize,
             align=align,
             grid_color=grid_color,
+            axes=axes,
             show=show,
             **kwargs,
         )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from drnb.experiment.common import (
@@ -13,6 +14,7 @@ from drnb.experiment.persistence import has_coordinates
 
 if TYPE_CHECKING:
     from drnb.experiment import Experiment
+    from drnb.plot.grid import GridAxes
 
 
 def status(experiment: Experiment):
@@ -38,11 +40,13 @@ def status(experiment: Experiment):
     return df
 
 
-def _select(names: list[str] | str | None, choices: list[str], kind: str) -> list[str]:
+def _select(
+    names: Sequence[str] | str | None, choices: list[str], kind: str
+) -> list[str]:
     """Keep the requested order, including configured runs without a result."""
     if names is None:
         return choices
-    selected = [names] if isinstance(names, str) else names
+    selected = [names] if isinstance(names, str) else list(names)
     for name in selected:
         if choices and name not in choices:
             raise ValueError(
@@ -93,13 +97,14 @@ def to_df(
 
 def plot(
     experiment: Experiment,
-    datasets: list[str] | str | None = None,
-    methods: list[str] | str | None = None,
+    datasets: Sequence[str] | str | None = None,
+    methods: Sequence[str] | str | None = None,
     figsize: tuple[float, float] | None = None,
     align: bool = True,
     grid_color: str = "#dddddd",
     *,
-    show: bool = True,
+    axes: GridAxes | None = None,
+    show: bool | None = None,
     **kwargs,
 ):
     """Plot the results of the experiment, datasets on the rows and methods on the columns."""
@@ -108,6 +113,7 @@ def plot(
     from drnb.embed import get_coords
     from drnb.plot import plot_embedding
     from drnb.plot.color_helpers import row_plot_options
+    from drnb.plot.grid import grid_axes
 
     if not experiment.results:
         raise ValueError("No results to plot")
@@ -117,58 +123,55 @@ def plot(
     if not datasets or not methods:
         raise ValueError("Select at least one dataset and one method to plot")
 
-    if figsize is None:
-        figsize = (len(methods) * 6, len(datasets) * 4)
-
-    fig, axes = plt.subplots(
-        len(datasets),
-        len(methods),
-        figsize=figsize,
-        squeeze=False,
-        layout="constrained",
-        subplot_kw={"anchor": "N"},
-    )
-
-    kwargs.setdefault("legend", False)
-    for dataset, row in zip(datasets, axes, strict=True):
-        fixed = None
-        prepared = {}
-        for method, ax in zip(methods, row, strict=True):
-            if grid_color and ax is not row[0]:
-                # Anchor separators to the panel so they follow layout and resizing.
-                ax.add_artist(
-                    plt.Line2D(
-                        [0, 0],
-                        [0, 1],
-                        color=grid_color,
-                        linewidth=1,
-                        transform=ax.transAxes,
-                        clip_on=False,
+    owns_figure = axes is None
+    fig, axes = grid_axes(len(datasets), len(methods), axes, figsize)
+    try:
+        kwargs.setdefault("legend", False)
+        for dataset, row in zip(datasets, axes, strict=True):
+            fixed = None
+            prepared = {}
+            for method, ax in zip(methods, row, strict=True):
+                if grid_color and ax is not row[0]:
+                    # Anchor separators to the panel so they follow layout and resizing.
+                    ax.add_artist(
+                        plt.Line2D(
+                            [0, 0],
+                            [0, 1],
+                            color=grid_color,
+                            linewidth=1,
+                            transform=ax.transAxes,
+                            clip_on=False,
+                        )
                     )
+                result = experiment.results.get(method, {}).get(dataset)
+                if result is None or not has_coordinates(result):
+                    ax.set_axis_off()
+                    ax.set_title(f"{method} on {dataset}")
+                    ax.text(
+                        0.5,
+                        0.5,
+                        "No result",
+                        ha="center",
+                        va="center",
+                        transform=ax.transAxes,
+                    )
+                    continue
+                plot_embedding(
+                    result,
+                    ax=ax,
+                    title=f"{method} on {dataset}",
+                    fixed=fixed,
+                    **row_plot_options(result, kwargs, prepared),
                 )
-            result = experiment.results.get(method, {}).get(dataset)
-            if result is None or not has_coordinates(result):
-                ax.set_axis_off()
-                ax.set_title(f"{method} on {dataset}")
-                ax.text(
-                    0.5,
-                    0.5,
-                    "No result",
-                    ha="center",
-                    va="center",
-                    transform=ax.transAxes,
-                )
-                continue
-            plot_embedding(
-                result,
-                ax=ax,
-                title=f"{method} on {dataset}",
-                fixed=fixed,
-                **row_plot_options(result, kwargs, prepared),
-            )
-            if align and fixed is None:
-                fixed = get_coords(result)
+                if align and fixed is None:
+                    fixed = get_coords(result)
+    except Exception:
+        if owns_figure:
+            plt.close(fig)
+        raise
 
+    if show is None:
+        show = owns_figure
     if show:
         plt.show()
         return None
