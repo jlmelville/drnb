@@ -438,8 +438,8 @@ def extra_plots(metric: str = "euclidean") -> list[ActionConfig]:
 
     - `nnphist` -- a histogram of the nearest neighbor preservation values.
     - `rthist` -- a histogram of the random triplet preservation values.
-    - `rpscatter` -- a scatter plot of embedded against ambient distances. Distances are
-    sampled randomly with 5 distances sampled per point in the dataset.
+    - `rpscatter` -- a scatter plot of embedded against ambient distances. Each
+    triplet contributes two distance pairs, ten per point by default.
     - `lidhist` -- a histogram of the local intrinsic dimensionality (using the
     Levina-Bickel method).
     """
