@@ -1,5 +1,8 @@
-from dataclasses import dataclass, field
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -9,6 +12,20 @@ from drnb.neighbors.compute import get_neighbors
 from drnb.neighbors.nbrinfo import NearestNeighbors
 from drnb.neighbors.store import read_neighbors
 from drnb.types import DataSet
+
+if TYPE_CHECKING:
+    from drnb.eval._triplets import TripletDistances
+
+
+@dataclass
+class Diagnostics:
+    """Intermediate values for exactly one input matrix and one embedding."""
+
+    data: np.ndarray
+    coords: np.ndarray
+    triplets: dict[tuple[str, int, int | None, bool], TripletDistances] = field(
+        default_factory=dict
+    )
 
 
 @dataclass
@@ -41,6 +58,22 @@ class EmbedContext:
     experiment_name: str | None = None
     target_suffix: str = dataio.TARGET_SUFFIX
     data_suffix: str = dataio.DATA_SUFFIX
+    _diagnostics: Diagnostics | None = field(
+        default=None, repr=False, compare=False, kw_only=True
+    )
+
+    def for_diagnostics(self, data: np.ndarray, coords: np.ndarray) -> EmbedContext:
+        """Give evaluators and plotters a temporary context. Save the original."""
+        return replace(self, _diagnostics=Diagnostics(data, coords))
+
+    def diagnostics_for(
+        self, data: np.ndarray | None, coords: np.ndarray
+    ) -> Diagnostics | None:
+        """A different input or embedding always needs a fresh calculation."""
+        run = self._diagnostics
+        if run is not None and run.data is data and run.coords is coords:
+            return run
+        return None
 
     @property
     def input_cache_name(self) -> str | None:

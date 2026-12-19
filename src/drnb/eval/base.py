@@ -54,6 +54,8 @@ def evaluate_embedding(
     EvalResult objects."""
 
     coords = get_coords(embedding)
+    if ctx is not None and ctx.diagnostics_for(X, coords) is None:
+        ctx = ctx.for_diagnostics(X, coords)
 
     eval_results = []
     for evaluator in evaluators:

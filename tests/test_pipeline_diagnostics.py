@@ -1,0 +1,109 @@
+"""Compare public scores and rendered diagnostics for the same embedding."""
+
+import numpy as np
+import pytest
+from matplotlib import colormaps
+from matplotlib import pyplot as plt
+from matplotlib.collections import PathCollection
+from matplotlib.container import BarContainer
+from scipy.spatial.distance import cdist
+
+from drnb.embed.pipeline import create_pipeline
+from drnb.triplets import TripletsRequest
+
+
+@pytest.mark.parametrize("cached", [False, True])
+def test_pipeline_scores_colors_and_bars_agree_with_the_plotted_pairs(
+    tmp_path, monkeypatch, cached
+):
+    monkeypatch.setattr(plt, "show", lambda: None)
+    data = np.random.default_rng(382).normal(size=(40, 5))
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", data)
+    if cached:
+        TripletsRequest(seed=341).create_triplets(
+            data, "toy", "triplets", drnb_home=tmp_path
+        )
+    pipeline = create_pipeline(
+        "pca",
+        data_config={"drnb_home": tmp_path},
+        eval_metrics=["rte", "rpc"],
+        plot=dict(
+            color_by="rte",
+            extras=[("rthist", {"normalize": False}), "rpscatter"],
+            alpha_scale=1,
+        ),
+    )
+    existing = set(plt.get_fignums())
+    try:
+        result = pipeline.run("toy")
+        _, colors, hist, scatter = [
+            plt.figure(i).axes[0] for i in sorted(set(plt.get_fignums()) - existing)
+        ]
+        # The scatterplot gives us every pair, even without a seed or input cache.
+        points = np.asarray(scatter.collections[0].get_offsets())
+        if cached:
+            idx = np.random.default_rng(341).choice(len(data), (len(data), 5, 2))
+            for j, values in enumerate((data, result["coords"])):
+                expected = cdist(values, values)[
+                    np.arange(len(data))[:, None, None], idx
+                ]
+                np.testing.assert_allclose(points[:, j], expected.ravel(), rtol=1e-6)
+        pairs = points.reshape(len(data), 5, 2, 2)
+        closer = pairs[:, :, 0, :] < pairs[:, :, 1, :]
+        counts = (closer[:, :, 0] == closer[:, :, 1]).sum(axis=1)
+        rte, rpc = result["evaluations"]
+        assert rte.value == pytest.approx(np.mean(counts / 5))
+        assert rpc.value == pytest.approx(np.corrcoef(points.T)[0, 1], abs=1e-6)
+        collection = colors.collections[0]
+        assert isinstance(collection, PathCollection)
+        np.testing.assert_allclose(
+            np.asarray(collection.get_facecolor()), colormaps["Spectral"](counts / 5)
+        )
+        bars = hist.containers[0]
+        assert isinstance(bars, BarContainer)
+        np.testing.assert_array_equal(bars.datavalues, np.bincount(counts, minlength=6))
+    finally:
+        for i in set(plt.get_fignums()) - existing:
+            plt.close(i)
+
+
+def test_different_sampling_requests_and_repeated_runs_stay_independent(tmp_path):
+    from drnb.eval.rte import random_triplet_eval
+    from drnb.triplets import write_triplets
+
+    rng = np.random.default_rng(184)
+    data = rng.normal(size=(24, 5))
+    (tmp_path / "data").mkdir()
+    # A saved sample may differ from what its seed would generate today.
+    saved = rng.integers(len(data), size=(len(data), 5, 2))
+    write_triplets(saved, "toy", 5, 42, drnb_home=tmp_path)
+    settings = [
+        {"random_state": 42},
+        {"random_state": 42, "use_precomputed_triplets": False},
+        {"random_state": 17},
+        {"random_state": 17, "metric": "cosine"},
+        {"random_state": 17, "n_triplets_per_point": 3},
+    ]
+    pipeline = create_pipeline(
+        "pca",
+        data_config={"drnb_home": tmp_path},
+        plot=False,
+        eval_metrics=[("rte", options) for options in settings],
+    )
+    for values in (data, data[::-1]):
+        np.save(tmp_path / "data/toy-data.npy", values)
+        result = pipeline.run("toy")
+        coords = result["coords"]
+        expected = [
+            random_triplet_eval(values, coords, triplets=saved),
+            random_triplet_eval(values, coords, random_state=42),
+            random_triplet_eval(values, coords, random_state=17),
+            random_triplet_eval(values, coords, random_state=17, metric="cosine"),
+            random_triplet_eval(
+                values, coords, random_state=17, n_triplets_per_point=3
+            ),
+        ]
+        assert [score.value for score in result["evaluations"]] == pytest.approx(
+            expected
+        )

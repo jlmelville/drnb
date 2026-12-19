@@ -6,11 +6,11 @@ import scipy.stats
 from drnb.embed.context import EmbedContext
 from drnb.eval._triplets import (
     EMBEDDING_METRIC,
-    cached_input,
+    TripletEval,
     triplet_distances,
     triplet_label,
 )
-from drnb.eval.base import EmbeddingEval, EvalResult
+from drnb.eval.base import EvalResult
 
 
 def _pair_correlation(original: np.ndarray, embedded: np.ndarray) -> float:
@@ -78,7 +78,7 @@ def random_pairv(
 
 
 @dataclass
-class RandomPairCorrelEval(EmbeddingEval):
+class RandomPairCorrelEval(TripletEval):
     """Evaluate the embedding using random triplets. Return the Pearson correlation
     coefficient between the distances in the original and new embeddings.
 
@@ -89,21 +89,6 @@ class RandomPairCorrelEval(EmbeddingEval):
         Embedding distances always use the supplied coordinates.
     metric: Input distance metric. Embedding distances are Euclidean.
     """
-
-    random_state: int | None = None
-    n_triplets_per_point: int = 5
-    use_precomputed_triplets: bool = True
-    metric: str = "euclidean"
-
-    def requires(self):
-        if not self.use_precomputed_triplets:
-            return {}
-        return {
-            "name": "triplets",
-            "n_triplets_per_point": self.n_triplets_per_point,
-            "metric": self.metric,
-            "random_state": self.random_state,
-        }
 
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
@@ -126,22 +111,8 @@ class RandomPairCorrelEval(EmbeddingEval):
     ) -> tuple[np.ndarray, np.ndarray]:
         """Evaluate the embedding using random triplets. Return the distances in the
         original and new embeddings."""
-        idx, X_dist = cached_input(
-            ctx if self.use_precomputed_triplets else None,
-            self.n_triplets_per_point,
-            self.metric,
-            self.random_state,
-        )
-
-        return random_pairv(
-            X,
-            coords,
-            random_state=self.random_state,
-            triplets=idx,
-            n_triplets_per_point=self.n_triplets_per_point,
-            X_dist=X_dist,
-            metric=self.metric,
-        )
+        sample = self.distances(X, coords, ctx)
+        return sample.original.ravel(), sample.embedded.ravel()
 
     def __str__(self):
         return triplet_label("rpc", self.n_triplets_per_point, self.metric)

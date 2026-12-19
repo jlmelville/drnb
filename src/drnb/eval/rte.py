@@ -5,15 +5,16 @@ import numpy as np
 from drnb.embed.context import EmbedContext
 from drnb.eval._triplets import (
     EMBEDDING_METRIC,
-    cached_input,
+    TripletDistances,
+    TripletEval,
     triplet_distances,
     triplet_label,
 )
-from drnb.eval.base import EmbeddingEval, EvalResult
+from drnb.eval.base import EvalResult
 
 
 @dataclass
-class RandomTripletEval(EmbeddingEval):
+class RandomTripletEval(TripletEval):
     """Fraction of sampled comparisons preserved in the embedding.
 
     For each anchor, compare whether the first endpoint is closer than the
@@ -26,21 +27,6 @@ class RandomTripletEval(EmbeddingEval):
             Embedding distances always use the supplied coordinates.
         metric: Input distance metric. Embedding distances are Euclidean.
     """
-
-    random_state: int | None = None
-    n_triplets_per_point: int = 5
-    use_precomputed_triplets: bool = True
-    metric: str = "euclidean"
-
-    def requires(self):
-        if not self.use_precomputed_triplets:
-            return {}
-        return {
-            "name": "triplets",
-            "n_triplets_per_point": self.n_triplets_per_point,
-            "metric": self.metric,
-            "random_state": self.random_state,
-        }
 
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
@@ -67,25 +53,7 @@ class RandomTripletEval(EmbeddingEval):
         normalize: bool = True,
     ) -> np.ndarray:
         """Return the fraction or count of matching comparisons for each anchor."""
-        idx, X_dist = cached_input(
-            ctx if self.use_precomputed_triplets else None,
-            self.n_triplets_per_point,
-            self.metric,
-            self.random_state,
-        )
-
-        scores = random_triplet_evalv(
-            X,
-            coords,
-            random_state=self.random_state,
-            n_triplets_per_point=self.n_triplets_per_point,
-            triplets=idx,
-            X_dist=X_dist,
-            metric=self.metric,
-            normalize=normalize,
-        )
-        assert isinstance(scores, np.ndarray)
-        return scores
+        return self.distances(X, coords, ctx).accuracy(normalize)
 
     def __str__(self):
         return triplet_label("rte", self.n_triplets_per_point, self.metric)
@@ -123,11 +91,7 @@ def random_triplet_evalv(
         Xnew_dist=Xnew_dist,
     )
     n_triplets_per_point = triplets.shape[1]
-    labels = X_dist[:, :, 0] < X_dist[:, :, 1]
-    pred_vals = Xnew_dist[:, :, 0] < Xnew_dist[:, :, 1]
-    accv = np.sum(pred_vals == labels, axis=1, dtype=float)
-    if normalize:
-        accv /= float(n_triplets_per_point)
+    accv = TripletDistances(X_dist, Xnew_dist).accuracy(normalize)
     if return_triplets:
         return accv, X_dist, n_triplets_per_point
     return accv

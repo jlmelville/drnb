@@ -252,7 +252,11 @@ class EmbedderPipeline:
         return results
 
     def run(self, dataset_name: str, verbose: bool | None = None) -> dict:
-        """Run the pipeline. Returns the embedding result."""
+        """Run once and return the embedding result.
+
+        Matching triplet evaluations, colors and plots share one sample within
+        each run. Supply a random_state or a saved sample to reproduce it later.
+        """
         if verbose is None:
             verbose = self.verbose
         with log_verbosity(verbose):
@@ -305,7 +309,10 @@ class EmbedderPipeline:
             )
 
         log.info("Evaluating")
-        evaluations = evaluate_embedding(self.evaluators, x, embedding_result, ctx=ctx)
+        run_ctx = ctx.for_diagnostics(x, get_coords(embedding_result))
+        evaluations = evaluate_embedding(
+            self.evaluators, x, embedding_result, ctx=run_ctx
+        )
         if evaluations:
             embedding_result["evaluations"] = evaluations
 
@@ -316,7 +323,7 @@ class EmbedderPipeline:
         if self.plotters:
             log.info("Plotting")
             for plotter in self.plotters:
-                plotter.plot(embedding_result, data=x, y=y, ctx=ctx)
+                plotter.plot(embedding_result, data=x, y=y, ctx=run_ctx)
 
         embedding_result["context"] = ctx
         return embedding_result
