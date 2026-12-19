@@ -22,7 +22,7 @@ from drnb.plot.color_helpers import (
 )
 from drnb.plot.palette import Palette, prepare_colors
 from drnb.plot.scale import ColorScale
-from drnb.plot.util import DEFAULT_EQUAL_AXES, is_hex
+from drnb.plot.util import DEFAULT_EQUAL_AXES, is_hex, plot_axes
 from drnb.types import EmbedResult
 
 
@@ -88,10 +88,8 @@ def sns_embed_plot(
     if figsize is None:
         figsize = (6, 4)
     if ax is not None:
-        scatter_kwargs["ax"] = ax
         legend = False
-    else:
-        plt.figure(figsize=figsize)
+    scatter_kwargs["ax"] = plot_axes(ax, figsize)
 
     force_legend = isinstance(legend, str) and legend == "force"
     nlegcol = 0

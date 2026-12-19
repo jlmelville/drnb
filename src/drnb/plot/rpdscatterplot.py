@@ -10,6 +10,7 @@ from sklearn.isotonic import IsotonicRegression
 from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.eval.rpc import RandomPairCorrelEval
+from drnb.plot.util import plot_axes
 from drnb.types import EmbedResult
 
 
@@ -61,7 +62,7 @@ class RandomPairDistanceScatterplot:
         ambient_distances = vec[0]
         embedded_distances = vec[1]
         plot = sns.scatterplot(
-            ax=ax,
+            ax=plot_axes(ax),
             x=ambient_distances,
             y=embedded_distances,
             s=self.cex,

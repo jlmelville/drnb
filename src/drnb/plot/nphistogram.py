@@ -9,7 +9,7 @@ from matplotlib.axes import Axes
 from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.eval.nbrpres import NbrPreservationEval
-from drnb.plot.util import preservation_bins
+from drnb.plot.util import plot_axes, preservation_bins
 from drnb.types import EmbedResult
 
 
@@ -49,7 +49,7 @@ class NbrPreservationHistogram:
             data, get_coords(embedding_result), ctx=ctx, normalize=self.normalize
         )[0]
         bins = preservation_bins(self.n_neighbors, self.normalize)
-        plot = sns.histplot(x=vec, ax=ax, bins=bins)
+        plot = sns.histplot(x=vec, ax=plot_axes(ax), bins=bins)
         plot.set(title=str(self))
         plot.set_xlabel(
             "neighbor preservation" if self.normalize else "preserved neighbors"

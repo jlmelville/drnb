@@ -9,7 +9,7 @@ from matplotlib.axes import Axes
 from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.eval.rte import RandomTripletEval
-from drnb.plot.util import preservation_bins
+from drnb.plot.util import plot_axes, preservation_bins
 from drnb.types import EmbedResult
 
 
@@ -55,7 +55,7 @@ class RandomTripletHistogram:
             data, get_coords(embedding_result), ctx, normalize=self.normalize
         )
         bins = preservation_bins(self.n_triplets_per_point, self.normalize)
-        plot = sns.histplot(x=vec, ax=ax, bins=bins)
+        plot = sns.histplot(x=vec, ax=plot_axes(ax), bins=bins)
         plot.set(title=str(self))
         plot.set_xlabel(
             "random triplet accuracy" if self.normalize else "preserved triplets"

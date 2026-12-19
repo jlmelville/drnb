@@ -1,11 +1,20 @@
 from typing import TypeGuard
 
 import matplotlib
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.axes import Axes
 
 # Keep one unit the same length in both directions on embedding plots.
 DEFAULT_EQUAL_AXES = True
+
+
+def plot_axes(ax: Axes | None, figsize: tuple[float, float] | None = None) -> Axes:
+    """Only reuse axes when the caller supplies them explicitly."""
+    if ax is None:
+        _, ax = plt.subplots(figsize=figsize)
+    return ax
 
 
 def preservation_bins(total: int, normalize: bool) -> np.ndarray:

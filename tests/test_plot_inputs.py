@@ -59,6 +59,25 @@ def test_diagnostic_histogram_uses_tuple_coords_and_supplied_axes(extra, tmp_pat
     assert sum(bar.get_height() for bar in bars.patches) == len(data)
 
 
+def test_standalone_diagnostics_do_not_paint_over_an_open_figure(monkeypatch):
+    import matplotlib.pyplot as plt
+
+    monkeypatch.setattr(plt, "show", lambda: None)
+    data = np.random.default_rng(34).normal(size=(22, 4))
+    _, histogram, scatter = create_plotters({"extras": ["rthist", "rpscatter"]})
+    existing = set(plt.get_fignums())
+    original, panel = plt.subplots()
+    try:
+        hist = histogram.plot(data[:, :2], data=data)
+        pairs = scatter.plot(data[:, :2], data=data)
+        assert hist is not None and pairs is not None
+        assert len({original, hist.figure, pairs.figure}) == 3
+        assert not panel.has_data()
+    finally:
+        for number in set(plt.get_fignums()) - existing:
+            plt.close(number)
+
+
 def test_colorbar_preserves_plotter_legend_option():
     data = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 2.0]])
     plotter = SeabornPlotter(color_by=FixedVectorColorBy(data[:, 0], label="score"))
