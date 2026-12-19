@@ -300,6 +300,12 @@ def _lcmmds(
     return Y
 
 
+@numba.njit(inline="always")
+def _log_cosh_gradient(dij: float, rij: float, t: float, eps: float) -> float:
+    """Use the bounded derivative directly to avoid overflow at large distances."""
+    return t * np.tanh(t * (dij - rij)) / (dij + eps)
+
+
 @numba.jit(nopython=True, fastmath=True, parallel=True)
 def _glcmmds_nbrs(
     Y: np.ndarray,
@@ -319,8 +325,7 @@ def _glcmmds_nbrs(
             Yj = Y[j]
 
             dij = euclidean(Yi, Yj)
-            gc = np.exp(2.0 * t * (rij - dij))
-            grad_coeff = (t * (1.0 - gc)) / ((1.0 + gc) * (dij + eps))
+            grad_coeff = _log_cosh_gradient(dij, rij, t, eps)
 
             for d in range(ndim):
                 grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
@@ -357,8 +362,7 @@ def _glcmmds_non_nbrs(
 
             rij = euclidean(Xi, X[j])
             dij = euclidean(Yi, Yj)
-            gc = np.exp(2.0 * t * (rij - dij))
-            grad_coeff = (t * (1.0 - gc)) / ((1.0 + gc) * (dij + eps))
+            grad_coeff = _log_cosh_gradient(dij, rij, t, eps)
 
             for d in range(ndim):
                 grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
@@ -388,8 +392,7 @@ def _glcmmds_non_nbrs_fixed(
 
             dij = euclidean(Yi, Yj)
 
-            gc = np.exp(2.0 * t * (rij - dij))
-            grad_coeff = (t * (1.0 - gc)) / ((1.0 + gc) * (dij + eps))
+            grad_coeff = _log_cosh_gradient(dij, rij, t, eps)
             for d in range(ndim):
                 grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
 

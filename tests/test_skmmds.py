@@ -5,6 +5,7 @@ import pytest
 
 from drnb.embed import embedder
 from drnb.embed.pipeline import create_pipeline
+from drnb.embed.skmmds import lcmmds
 from drnb.sampling import create_sample_plan
 
 
@@ -60,3 +61,23 @@ def test_sikmmds_sampling_on_column_major_data(tmp_path):
 def test_sample_schedule_respects_zero_and_single_epoch(strategy):
     np.testing.assert_array_equal(create_sample_plan(0, 4, strategy), [0] * 4)
     np.testing.assert_array_equal(create_sample_plan(3, 1, strategy), [3])
+
+
+def test_lcmmds_large_sampled_distances_have_bounded_force():
+    x = np.array([[0, 0], [1, 0], [1000, 0], [1001, 0]], dtype=np.float32)
+    init = np.array([[0, 0], [1, 0], [2, 0], [3, 0]], dtype=np.float32)
+    coords = lcmmds(
+        x,
+        np.array([[1], [0], [3], [2]]),
+        np.ones((4, 1)),
+        init=init,
+        init_scale=None,
+        opt="steepd",
+        learning_rate=1.0,
+        n_epochs=1,
+        n_samples=3,
+        random_state=42,
+    )
+    # Near pairs are already correct. The only long draws are 1 -> 3
+    # twice and 3 -> 0 once, each contributing a unit step.
+    np.testing.assert_allclose(coords[:, 0], [-1.25, -2.25, 0.75, 2.75], atol=1e-6)
