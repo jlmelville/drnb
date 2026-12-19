@@ -1,3 +1,4 @@
+import math
 from typing import TypeGuard
 
 import matplotlib
@@ -15,6 +16,33 @@ def plot_axes(ax: Axes | None, figsize: tuple[float, float] | None = None) -> Ax
     if ax is None:
         _, ax = plt.subplots(figsize=figsize)
     return ax
+
+
+def plot_coordinates(
+    coords: np.ndarray, *, pc_axes: bool, flipx: bool, flipy: bool
+) -> tuple[np.ndarray, np.ndarray]:
+    """Project first, then reflect only the displayed coordinates."""
+    if pc_axes:
+        from sklearn.decomposition import PCA
+
+        coords = PCA(n_components=2).fit_transform(coords)
+    x, y = coords[:, 0], coords[:, 1]
+    return -x if flipx else x, -y if flipy else y
+
+
+def point_style(
+    n: int, area: float | None, alpha: float | None, *, opaque_legend: bool = False
+) -> tuple[float, float]:
+    """Estimate marker area and opacity from the mean 15-neighbor spacing."""
+    if area is None or alpha is None:
+        spacing = 10.0 ** (0.4591008 - 0.3722813 * math.log10(n))
+        if area is None:
+            area = 100.0 * spacing
+        if alpha is None:
+            # Plotly's interactive legend uses the opacity of the points.
+            low, high = (0.8, 1.0) if opaque_legend else (0.05, 0.8)
+            alpha = min(high, max(low, 2.0 * spacing))
+    return area, alpha
 
 
 def preservation_bins(total: int, normalize: bool) -> np.ndarray:

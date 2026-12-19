@@ -7,7 +7,6 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-import sklearn.decomposition
 from IPython.display import display
 from matplotlib.axes import Axes
 from matplotlib.colors import Colormap, to_hex
@@ -28,7 +27,7 @@ from drnb.plot.color_helpers import (
 )
 from drnb.plot.palette import Palette, prepare_colors
 from drnb.plot.scale import ColorScale
-from drnb.plot.util import DEFAULT_EQUAL_AXES, is_hex
+from drnb.plot.util import DEFAULT_EQUAL_AXES, is_hex, plot_coordinates, point_style
 from drnb.types import EmbedResult
 
 
@@ -107,9 +106,6 @@ def plotly_embed_plot(
     elif isinstance(palette, dict):
         scatter_kwargs["color_discrete_map"] = palette
 
-    if pc_axes:
-        coords = sklearn.decomposition.PCA(n_components=2).fit_transform(coords)
-
     if figsize is None:
         figsize = (6.5, 5)
 
@@ -129,10 +125,11 @@ def plotly_embed_plot(
     if show_colorbar is None:
         show_colorbar = legend
 
+    x, y = plot_coordinates(coords, pc_axes=pc_axes, flipx=flipx, flipy=flipy)
     df = pd.DataFrame(
         {
-            "x": -coords[:, 0] if flipx else coords[:, 0],
-            "y": -coords[:, 1] if flipy else coords[:, 1],
+            "x": x,
+            "y": y,
             "color": color_col,
             "idx": np.arange(len(coords)),
         }
@@ -155,7 +152,14 @@ def plotly_embed_plot(
         scatter_kwargs["hover_data"] = hover_data
     scatter_kwargs["labels"] = labels
 
-    # pylint:disable=no-member
+    axes = dict(
+        showline=show_axes,
+        linecolor="black",
+        mirror=True,
+        showticklabels=show_axes,
+        showgrid=show_axes,
+        title_text="",
+    )
     plot = (
         px.scatter(
             df,
@@ -177,22 +181,8 @@ def plotly_embed_plot(
             # https://community.plotly.com/t/modify-marker-size-in-legend/5338/13
             legend={"itemsizing": "constant"},
         )
-        .update_xaxes(
-            showline=show_axes,
-            linecolor="black",
-            mirror=True,
-            showticklabels=show_axes,
-            showgrid=show_axes,
-            title={"text": ""},
-        )
-        .update_yaxes(
-            showline=show_axes,
-            linecolor="black",
-            mirror=True,
-            showticklabels=show_axes,
-            showgrid=show_axes,
-            title={"text": ""},
-        )
+        .update_xaxes(**axes)
+        .update_yaxes(**axes)
     )
 
     if literal_colors:
@@ -327,29 +317,9 @@ class PlotlyPlotter:
 
             y = pd.Series(y, name=yname)
 
-        # did a log-log plot of N vs the average 15-NN distance in the embedded space
-        # multiplying the 15-NN distance by 100 gave a good-enough value for the
-        # point size when figsize=(9, 6)
-        if self.cex is None:
-            cex = 100.0 * (
-                10.0 ** (0.4591008 - 0.3722813 * math.log10(coords.shape[0]))
-            )
-        else:
-            cex = self.cex
-
-        if self.alpha_scale is None:
-            estimated_cex = 10.0 ** (
-                0.4591008 - 0.3722813 * math.log10(coords.shape[0])
-            )
-            # if you are displaying the legend then presumably you would like it have
-            # identifiable points, so make them more opaque: you can always zoom and
-            # toggle points. If the legend is off we don't need to be as constrained
-            alpha_lower = 0.8 if self.legend else 0.05
-            alpha_upper = 1.0 if self.legend else 0.8
-            alpha_scale = np.clip(estimated_cex * 2.0, alpha_lower, alpha_upper)
-        else:
-            alpha_scale = self.alpha_scale
-
+        cex, alpha_scale = point_style(
+            len(coords), self.cex, self.alpha_scale, opaque_legend=self.legend
+        )
         fig = plotly_embed_plot(
             coords,
             color_col=y,

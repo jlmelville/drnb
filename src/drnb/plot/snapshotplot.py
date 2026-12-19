@@ -91,6 +91,7 @@ class EmbeddingSnapshotPlot:
             result_plot(
                 snapshot_result,
                 ax=ax,
+                legend=False,
                 title=f"Iteration {key.split('_')[1]}",
                 cex=self.cex,
                 alpha_scale=self.alpha_scale,

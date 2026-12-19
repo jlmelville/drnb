@@ -135,6 +135,7 @@ def plot(
         nrows=len(datasets), ncols=len(methods), figsize=figsize, squeeze=False
     )
 
+    kwargs.setdefault("legend", False)
     for i, dataset in enumerate(datasets):
         fixed = None
         for j, method in enumerate(methods):

@@ -1,4 +1,5 @@
 import numpy as np
+import pandas as pd
 import pytest
 from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
@@ -26,6 +27,15 @@ def test_axis_flips_are_display_only(backend):
         assert fig.layout.yaxis.scaleanchor == "x"
     np.testing.assert_array_equal(displayed, -original)
     np.testing.assert_array_equal(coords, original)
+
+
+def test_embedding_panel_keeps_shared_ticks_and_requested_legend():
+    left, right = Figure().subplots(1, 2, sharex=True)
+    right.set_xticks([0, 1])
+    sns_embed_plot(np.eye(3, 2), pd.Series(["A", "B", "A"]), ax=left, legend=True)
+    np.testing.assert_array_equal(right.get_xticks(), [0, 1])
+    assert not left.axison and right.axison
+    assert [t.get_text() for t in left.get_legend().get_texts()] == ["A", "B"]
 
 
 def test_failed_plot_does_not_replace_result_coordinates():

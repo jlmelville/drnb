@@ -1,15 +1,12 @@
-import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Self
+from typing import Any, Literal, Self
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
-import sklearn.decomposition
 from matplotlib.axes import Axes
-from matplotlib.ticker import AutoLocator
 
 from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext, read_dataset_from_ctx
@@ -22,7 +19,13 @@ from drnb.plot.color_helpers import (
 )
 from drnb.plot.palette import Palette, prepare_colors
 from drnb.plot.scale import ColorScale
-from drnb.plot.util import DEFAULT_EQUAL_AXES, is_hex, plot_axes
+from drnb.plot.util import (
+    DEFAULT_EQUAL_AXES,
+    is_hex,
+    plot_axes,
+    plot_coordinates,
+    point_style,
+)
 from drnb.types import EmbedResult
 
 
@@ -36,7 +39,7 @@ def sns_embed_plot(
     hue_norm: tuple[float, float] | plt.Normalize | None = None,
     title: str | None = "",
     figsize: tuple[float, float] | None = None,
-    legend: bool = True,
+    legend: bool | Literal["force"] = True,
     pc_axes: bool = False,
     flipx: bool = False,
     flipy: bool = False,
@@ -63,8 +66,6 @@ def sns_embed_plot(
         equal_axes: Use the same scale on both axes. Set False to fill the panel.
         ax: The axes to use for the plot.
     """
-    if title is None:
-        title = ""
     scatter_kwargs: dict[str, object] = {}
 
     if color_col is None:
@@ -85,77 +86,45 @@ def sns_embed_plot(
 
         scatter_kwargs["palette"] = palette if palette is not None else "viridis"
 
-    if figsize is None:
-        figsize = (6, 4)
-    if ax is not None:
-        legend = False
-    scatter_kwargs["ax"] = plot_axes(ax, figsize)
+    figsize = figsize or (6, 4)
+    ncols = 1
+    if legend and isinstance(color_col, pd.Series):
+        ncols += int(color_col.nunique() / (figsize[1] * 4))
+        if ncols > 1 and legend != "force":
+            log.info("Not showing large legend")
+            legend = False
 
-    force_legend = isinstance(legend, str) and legend == "force"
-    nlegcol = 0
-    if legend:
-        if isinstance(color_col, range):
-            nlegcol = 1
-        else:
-            nclasses = color_col.nunique()
-            nlegcol = int(nclasses / (figsize[1] * 4)) + 1
-        if nlegcol > 1:
-            if legend and not force_legend:
-                log.info("Not showing large legend")
-            legend = force_legend
-        elif force_legend:
-            # in this case forced legend was unnecessary
-            legend = True
-
-    if pc_axes:
-        coords = sklearn.decomposition.PCA(n_components=2).fit_transform(coords)
-
+    x, y = plot_coordinates(coords, pc_axes=pc_axes, flipx=flipx, flipy=flipy)
     plot = sns.scatterplot(
-        x=-coords[:, 0] if flipx else coords[:, 0],
-        y=-coords[:, 1] if flipy else coords[:, 1],
+        x=x,
+        y=y,
+        ax=plot_axes(ax, figsize),
         s=cex,
         alpha=alpha_scale,
-        legend=legend,
+        legend=bool(legend),
         edgecolor=None,
         **scatter_kwargs,
     )
-    plot.set_title(title)
-
-    # Configure axes, axis labels, and frame
-    if not show_axes:
-        plot.set_axis_off()
-        plot.set_xticks([])
-        plot.set_yticks([])
-        for spine in plot.spines.values():
-            spine.set_visible(False)
+    plot.set(aspect="equal" if equal_axes else "auto")
+    if title is not None:
+        plot.set_title(title)
+    if show_axes:
+        plot.set_axis_on()
     else:
-        plot.xaxis.set_major_locator(AutoLocator())
-        plot.yaxis.set_major_locator(AutoLocator())
+        plot.set_axis_off()
 
-    plot.set_aspect("equal" if equal_axes else "auto")
-
-    if legend and (nlegcol == 1 or force_legend):
-        leg_title = None
-        if hasattr(color_col, "name"):
-            leg_title = color_col.name
-        if leg_title == "V1":
-            leg_title = None
-        handles, labels = plot.get_legend_handles_labels()
-        for handle in handles:
-            handle.set_alpha(1.0)
-            if hasattr(handle, "set_sizes"):
-                handle.set_sizes([100])
-            else:
-                handle.set_markersize(10)
-        plot.legend(
-            handles,
-            labels,
+    if legend and plot.get_legend() is not None:
+        name = getattr(color_col, "name", None)
+        sns.move_legend(
+            plot,
+            "upper left",
             bbox_to_anchor=(1.02, 1),
-            loc="upper left",
             borderaxespad=0,
-            ncol=nlegcol,
-            title=leg_title,
+            ncols=ncols,
+            title=None if name == "V1" else name,
         )
+        for marker in plot.get_legend().get_lines():
+            marker.set(alpha=1, markersize=10)
 
     return plot
 
@@ -182,11 +151,11 @@ class SeabornPlotter:
         equal_axes: Use the same scale on both axes (default True).
     """
 
-    cex: int | None = None
+    cex: float | None = None
     alpha_scale: float | None = None
     title: str | None = None
     figsize: tuple[float, float] | None = None
-    legend: bool = True
+    legend: bool | Literal["force"] = True
     palette: Palette | None = None
     color_by: Any | None = None
     vmin: float | None = None
@@ -242,24 +211,7 @@ class SeabornPlotter:
                 if title is None:
                     title = str(self.color_by)
 
-        # did a log-log plot of N vs the average 15-NN distance in the embedded space
-        # multiplying the 15-NN distance by 100 gave a good-enough value for the
-        # point size when figsize=(9, 6)
-        if self.cex is None:
-            cex = 100.0 * (
-                10.0 ** (0.4591008 - 0.3722813 * math.log10(coords.shape[0]))
-            )
-        else:
-            cex = self.cex
-
-        if self.alpha_scale is None:
-            estimated_cex = 10.0 ** (
-                0.4591008 - 0.3722813 * math.log10(coords.shape[0])
-            )
-            alpha_scale = np.clip(estimated_cex * 2.0, 0.05, 0.8)
-        else:
-            alpha_scale = self.alpha_scale
-
+        cex, alpha_scale = point_style(len(coords), self.cex, self.alpha_scale)
         ax_out = sns_embed_plot(
             coords,
             color_col=y,
