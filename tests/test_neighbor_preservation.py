@@ -143,6 +143,13 @@ def test_approximate_input_is_only_a_fallback_for_directed_overlap(context):
         with pytest.raises(ValueError, match="Recalculation of X"):
             evaluator(n_neighbors=1).evaluate(X, Y, context)
 
+    # Adding a wider request must not replace the exact reference at k=1.
+    np.save(cache / "toy.2.euclidean.exact.sklearn.idx.npy", neighbors(Y).idx[:, :2])
+    standalone = NbrPreservationEval(n_neighbors=1).evaluate(X, Y, context)
+    assert standalone[0].value == 1
+    scores = evaluation.evaluate(X, Y, context)
+    assert_allclose([score.value for score in scores], [0.6, 1, np.nan])
+
     np.save(cache / "toy.3.euclidean.exact.sklearn.idx.npy", neighbors(Y).idx)
     assert_allclose(evaluation.evaluatev(None, Y, context)[:2], np.ones((2, 5)))
 

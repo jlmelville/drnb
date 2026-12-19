@@ -1,4 +1,6 @@
-from dataclasses import dataclass
+from bisect import bisect_right
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -13,7 +15,7 @@ from drnb.neighbors.nbrinfo import (
     neighbor_index_extent,
     validate_neighbor_indices,
 )
-from drnb.neighbors.store import read_neighbors
+from drnb.neighbors.store import find_candidate_neighbors_info, read_neighbors
 
 
 def nn_accv(
@@ -374,6 +376,38 @@ class NbrPreservationEval(_NeighborEval):
     verbose: bool - print verbose output
     """
 
+    def _size_groups(
+        self, sizes: list[int], n_items: int, ctx: EmbedContext | None
+    ) -> Iterator[list[int]]:
+        """Group sizes served by the same preferred input graph.
+
+        A wider request must not displace an exact graph with an approximate
+        one. The preferred file for the smallest k stays preferred until it
+        runs out of columns.
+        """
+        if not self.use_precomputed_knn or ctx is None or len(sizes) < 2:
+            yield sizes
+            return
+
+        width = neighbor_search_width(sizes, n_items, self.include_self)
+        offset = int(not self.include_self)
+        sizes = sorted(sizes)
+        while sizes[0] + offset < width:
+            info = find_candidate_neighbors_info(
+                name=ctx.input_cache_name,
+                drnb_home=ctx.drnb_home,
+                sub_dir=ctx.nn_sub_dir,
+                n_neighbors=sizes[0] + offset,
+                metric=self.metric,
+                return_distance=False,
+            )
+            if info is None or info.n_nbrs >= width:
+                break
+            stop = bisect_right(sizes, info.n_nbrs - offset)
+            yield sizes[:stop]
+            sizes = sizes[stop:]
+        yield sizes
+
     def evaluatev(
         self,
         X: np.ndarray | None,
@@ -383,42 +417,35 @@ class NbrPreservationEval(_NeighborEval):
         normalize: bool = True,
     ) -> list[np.ndarray]:
         """Return per-point fractions or raw overlap counts at each size."""
-        x_nbrs, y_nbrs = self._evaluate_setup(X, coords, ctx, x_exact=None)
-
-        return nbr_presv(
-            X,
-            coords,
-            normalize=normalize,
-            n_nbrs=self.n_neighbors,
-            x_metric=self.metric,
-            include_self=self.include_self,
-            verbose=self.verbose,
-            x_nbrs=x_nbrs,
-            y_nbrs=y_nbrs,
-        )
+        values = {}
+        for sizes in self._size_groups(self._sizes, len(coords), ctx):
+            evaluation = replace(self, n_neighbors=sizes)
+            x_nbrs, y_nbrs = evaluation._evaluate_setup(X, coords, ctx, x_exact=None)
+            vectors = nbr_presv(
+                X,
+                coords,
+                normalize=normalize,
+                n_nbrs=sizes,
+                x_metric=self.metric,
+                include_self=self.include_self,
+                verbose=self.verbose,
+                x_nbrs=x_nbrs,
+                y_nbrs=y_nbrs,
+            )
+            values.update(zip(sizes, vectors, strict=True))
+        return [values[k] for k in self._sizes]
 
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> list[EvalResult]:
-        x_nbrs, y_nbrs = self._evaluate_setup(X, coords, ctx, x_exact=None)
-
-        nnps = nbr_pres(
-            X,
-            coords,
-            n_nbrs=self.n_neighbors,
-            x_metric=self.metric,
-            include_self=self.include_self,
-            verbose=self.verbose,
-            x_nbrs=x_nbrs,
-            y_nbrs=y_nbrs,
-        )
+        nnps = self.evaluatev(X, coords, ctx)
 
         return [
             EvalResult(
                 eval_type="NNP",
                 label=self.to_str(n_nbrs),
                 info={"metric": self.metric, "n_neighbors": n_nbrs},
-                value=nnp,
+                value=np.mean(nnp),
             )
             for n_nbrs, nnp in zip(self._sizes, nnps, strict=True)
         ]
