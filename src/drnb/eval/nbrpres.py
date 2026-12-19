@@ -2,26 +2,47 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+from numba import njit
 
 from drnb.embed.context import EmbedContext
 from drnb.eval.base import EmbeddingEval, EvalResult
 from drnb.log import log
 from drnb.neighbors.compute import calculate_neighbors, get_neighbors
-from drnb.neighbors.nbrinfo import NearestNeighbors
+from drnb.neighbors.nbrinfo import NearestNeighbors, validate_neighbor_indices
 from drnb.neighbors.store import read_neighbors
 
 
 def nn_accv(
     approx_indices: np.ndarray, true_indices: np.ndarray, normalize: bool = True
 ) -> np.ndarray:
-    """Calculate the nearest neighbor accuracy for each point in the dataset, the number
-    of neighbors that overlap between the true and approximate nearest neighbors.
-    Returns a 1D array of accuracies, one per item in the dataset. If normalize is True,
-    the accuracy is normalized by the number of neighbors."""
-    result = np.zeros(approx_indices.shape[0])
-    for i in range(approx_indices.shape[0]):
-        n_correct = np.intersect1d(approx_indices[i], true_indices[i]).shape[0]
-        result[i] = n_correct / true_indices.shape[1] if normalize else n_correct
+    """Count distinct shared neighbors for each item in two self-query graphs.
+
+    The graphs may have different widths. Normalize by the width of the
+    reference graph (`true_indices`) unless raw counts were requested.
+    """
+    validate_neighbor_indices(true_indices)
+    validate_neighbor_indices(approx_indices, len(true_indices))
+    result = _overlap_counts(approx_indices, true_indices)
+    if normalize:
+        result /= true_indices.shape[1]
+    return result
+
+
+@njit(cache=True)
+def _overlap_counts(approx_indices: np.ndarray, true_indices: np.ndarray) -> np.ndarray:
+    # A row number marks membership without clearing the table between rows.
+    # Keep the loop serial because the table is shared.
+    seen = np.full(len(true_indices), -1)
+    result = np.empty(len(true_indices))
+    for i in range(len(true_indices)):
+        for neighbor in true_indices[i]:
+            seen[neighbor] = i
+        count = 0
+        for neighbor in approx_indices[i]:
+            if seen[neighbor] == i:
+                count += 1
+                seen[neighbor] = -1  # Count repeated IDs only once.
+        result[i] = count
     return result
 
 

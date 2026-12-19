@@ -8,7 +8,7 @@ from numpy.testing import assert_allclose
 
 from drnb.embed.context import EmbedContext
 from drnb.embed.pipeline import EmbedPipelineExporter
-from drnb.eval.nbrpres import NbrPreservationEval, nbr_pres, nbr_presv
+from drnb.eval.nbrpres import NbrPreservationEval, nbr_pres, nbr_presv, nn_accv
 from drnb.eval.soccur import SOccurrenceEval
 from drnb.eval.unbrpres import (
     UndirectedNbrPreservationEval,
@@ -53,6 +53,13 @@ def test_raw_overlaps_and_self_inclusion():
     assert_allclose(
         unbr_presv(*args, include_self=True), [[1] * 5, [2 / 3, 1, 1, 2 / 3, 1 / 3]]
     )
+
+
+def test_overlap_counts_distinct_ids_and_uses_the_reference_width():
+    candidates = np.array([[1, 1, 2], [2, 0, 0], [1, 1, 0]], dtype=np.int32)
+    reference = np.array([[1, 2], [2, 2], [1, 0]])
+    assert_allclose(nn_accv(candidates, reference), [1, 0.5, 1])
+    assert_allclose(nn_accv(reference, candidates), [2 / 3, 1 / 3, 2 / 3])
 
 
 @pytest.mark.parametrize(
