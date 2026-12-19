@@ -132,20 +132,21 @@ class LazyResult(Mapping[str, Any]):
                     return data[data.files[0]]
             case "context":
                 ctx = context_from_dict(entry.get("value"))
-                if (
-                    ctx is not None
-                    and (digest := entry.get("input_digest")) is not None
-                ):
-                    ctx.input_digest = digest
-                    # A moved home can supply the same rows. Live reads still
-                    # have to match the saved digest before they can use them.
-                    if (
-                        self.drnb_home is not None
-                        and ctx.drnb_home is not None
+                if ctx is None:
+                    return None
+                ctx.input_digest = entry.get("input_digest")
+                # An implicit home belongs to the opened experiment. A moved
+                # source can fall back to that home only with an input check.
+                if self.drnb_home is not None and (
+                    ctx.drnb_home is None
+                    or ctx.drnb_home == Path(".")
+                    or (
+                        ctx.input_digest is not None
                         and ctx.drnb_home != self.drnb_home
                         and not ctx.drnb_home.exists()
-                    ):
-                        ctx.drnb_home = self.drnb_home
+                    )
+                ):
+                    ctx.drnb_home = self.drnb_home
                 return ctx
             case "eval_result":
                 return eval_from_dict(entry["value"])

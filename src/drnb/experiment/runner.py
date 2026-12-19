@@ -47,8 +47,8 @@ def run_missing_evaluations(
     if not filtered_evaluators:
         return embed_result
     ctx = embed_result.get("context")
-    if ctx is not None and ctx.input_digest is not None:
-        # Use the same source as the saved graphs, even after an experiment merge.
+    if ctx is not None and ctx.drnb_home is not None:
+        # Use the recorded source for features and samples, even for older fits.
         x = read_features_from_ctx(ctx)
     else:
         x = pipeline.reader.read_data(dataset)[0]

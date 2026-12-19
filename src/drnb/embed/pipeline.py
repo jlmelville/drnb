@@ -272,7 +272,7 @@ class EmbedderPipeline:
             embed_method_name=self.embed_method_name,
             embed_method_variant=self.embed_method_variant,
             dataset_name=dataset_name,
-            drnb_home=self.reader.drnb_home,
+            drnb_home=nbio.get_path(self.reader.drnb_home).absolute(),
             data_sub_dir=self.reader.sub_dir,
             data_suffix=self.reader.data_suffix,
             target_suffix=self.reader.target_suffix,

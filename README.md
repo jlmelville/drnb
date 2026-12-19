@@ -137,6 +137,10 @@ diagnostics from live data. If they differ, you can still read the original scor
 Restore the original input to resume. Older checkpoints, custom feature files and edits
 outside the data pipeline lack this protection.
 
+When merging experiments, keep each fit's source folder available for missing scores
+and diagnostics. Check that older fits used the same input rows before combining their
+scores. Different inputs can produce identical projected coordinates.
+
 ### Embedding
 
 The first part of [Experiments](notebooks/basics/experiments.ipynb) compares PCA and random
