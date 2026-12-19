@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -28,14 +29,56 @@ if TYPE_CHECKING:
     from drnb.experiment import Experiment
 
 
+def _check_score_transfer(
+    first: Mapping[str, Any],
+    second: Mapping[str, Any],
+    method: str,
+    dataset: str,
+    *,
+    assume_same_input: bool,
+) -> None:
+    """Check both sides of a score before attaching it to another fit."""
+    error = f"Cannot combine evaluations for {method} on {dataset}"
+    if (
+        "coords" not in first
+        or "coords" not in second
+        or not np.array_equal(first["coords"], second["coords"])
+    ):
+        raise ValueError(
+            f"{error} with different coordinates. Use distinct method names."
+        )
+
+    # A projection can drop a feature that affects the scores.
+    first_input = getattr(first.get("context"), "input_digest", None)
+    second_input = getattr(second.get("context"), "input_digest", None)
+    if first_input and second_input:
+        if first_input != second_input:
+            raise ValueError(
+                f"{error} from different inputs. Use distinct dataset names."
+            )
+    elif not assume_same_input:
+        raise ValueError(
+            f"{error} because the original inputs cannot be verified. "
+            "Pass assume_same_input=True only after checking that the features "
+            "and row order match."
+        )
+
+
 def merge_experiments(
     exp1: Experiment,
     exp2: Experiment,
     name: str | None = None,
     *,
     overwrite: bool = False,
+    assume_same_input: bool = False,
 ) -> Experiment:
-    """Merge two experiments, allowing holes when datasets are missing in one side."""
+    """Merge experiments, keeping separate methods and datasets side by side.
+
+    Combining scores for the same method and dataset requires identical coordinates
+    and matching recorded inputs. If either input is unverified, pass
+    assume_same_input=True only after checking the features and row order for
+    every affected fit. This cannot override a known mismatch.
+    """
     merged_name = name or f"merged-{exp1.name}-{exp2.name}"
     merged_home = exp1.drnb_home or exp2.drnb_home
     dest_existing, _ = experiment_storage_state(merged_name, merged_home)
@@ -117,25 +160,13 @@ def merge_experiments(
                 if first is not None and eval_label_set(first) - eval_label_set(
                     materialized
                 ):
-                    if (
-                        "coords" not in first
-                        or "coords" not in materialized
-                        or not np.array_equal(first["coords"], materialized["coords"])
-                    ):
-                        raise ValueError(
-                            f"Cannot combine evaluations for {method_name} on {dataset} "
-                            "with different coordinates. Use distinct method names."
-                        )
-                    # A projection can drop a feature that affects the scores.
-                    first_input = getattr(first.get("context"), "input_digest", None)
-                    second_input = getattr(
-                        materialized.get("context"), "input_digest", None
+                    _check_score_transfer(
+                        first,
+                        materialized,
+                        method_name,
+                        dataset,
+                        assume_same_input=assume_same_input,
                     )
-                    if first_input and second_input and first_input != second_input:
-                        raise ValueError(
-                            f"Cannot combine evaluations for {method_name} on {dataset} "
-                            "from different inputs. Use distinct dataset names."
-                        )
                     materialized = dict(materialized)
                     materialized["evaluations"] = merge_eval_results_by_label(
                         first["evaluations"],

@@ -38,8 +38,8 @@ def _save(name, metric, value, dataset="toy", offset=0, *, input_digest=None):
 
 def test_merge_preserves_distinct_scores_for_the_same_embedding(tmp_path, monkeypatch):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
-    first = _save("one", "euclidean", 0.25)
-    second = _save("two", "cosine", 0.5)
+    first = _save("one", "euclidean", 0.25, input_digest="a")
+    second = _save("two", "cosine", 0.5, input_digest="a")
     assert first.to_df().loc["toy", ("pca", "nnp-15")] == 0.25
     comparison = merge_experiments(first, second, name="both")
     comparison.save()
@@ -72,7 +72,21 @@ def test_merge_cannot_mix_scores_from_different_coordinates(tmp_path, monkeypatc
     first = _save("one", "euclidean", 0.25)
     second = _save("two", "cosine", 0.5, offset=1)
     with pytest.raises(ValueError, match="coordinates"):
-        merge_experiments(first, second)
+        merge_experiments(first, second, assume_same_input=True)
+
+
+@pytest.mark.parametrize("inputs", [(None, "a"), ("a", None), (None, None)])
+def test_pooling_scores_requires_verified_inputs_or_confirmation(
+    tmp_path, monkeypatch, inputs
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    first = _save("one", "euclidean", 0.25, input_digest=inputs[0])
+    second = _save("two", "cosine", 0.5, input_digest=inputs[1])
+    with pytest.raises(ValueError, match="assume_same_input"):
+        merge_experiments(first, second, name="both")
+    merge_experiments(first, second, name="both", assume_same_input=True).save()
+    scores = read_experiment("both").to_df()["pca"]
+    assert scores.loc["toy"].to_dict() == {EUCLIDEAN: 0.25, COSINE: 0.5}
 
 
 def test_merge_checks_features_even_when_coordinates_match(tmp_path, monkeypatch):
@@ -88,7 +102,7 @@ def test_merge_checks_features_even_when_coordinates_match(tmp_path, monkeypatch
     assert read_experiment("dest").to_df().iloc[0, 0] == 0.75
 
     with pytest.raises(ValueError, match="different inputs"):
-        merge_experiments(first, second, name="retry")
+        merge_experiments(first, second, name="retry", assume_same_input=True)
     same = _save("another", "cosine", 0.5, input_digest="a")
     assert merge_experiments(first, same, name="retry").to_df().shape == (1, 2)
 

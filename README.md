@@ -138,8 +138,12 @@ Restore the original input to resume. Older checkpoints, custom feature files an
 outside the data pipeline lack this protection.
 
 When merging experiments, keep each fit's source folder available for missing scores
-and diagnostics. Check that older fits used the same input rows before combining their
-scores. Different inputs can produce identical projected coordinates.
+and diagnostics. Different inputs can produce identical projected coordinates.
+`merge_experiments` therefore checks the original inputs before pooling scores for
+the same method and dataset. If either fit lacks that record, pass
+`assume_same_input=True` only after checking that the features and row order match.
+This option cannot override different coordinates or a known input mismatch.
+You can still compare separate methods side by side without it.
 
 ### Embedding
 
