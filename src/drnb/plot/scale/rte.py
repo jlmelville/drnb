@@ -26,6 +26,7 @@ class ColorByRte:
             accuracy (default None).
     """
 
+    needs_features = False
     n_triplets_per_point: int = 5
     scale: ColorScale = field(default_factory=ColorScale)
     normalize: bool = True
@@ -35,13 +36,9 @@ class ColorByRte:
         default=None, kw_only=True, repr=False, compare=False
     )
 
-    def for_input(self, data: np.ndarray, ctx: EmbedContext | None) -> Self:
+    def for_input(self, data: np.ndarray | None, ctx: EmbedContext | None) -> Self:
         """Fix the input comparisons for one row of a method comparison."""
         return replace(self, _sample=self.rte().input_sample(data, ctx))
-
-    @property
-    def needs_features(self) -> bool:
-        return self._sample is None
 
     @property
     def color_limits(self) -> tuple[float, float]:
@@ -66,8 +63,6 @@ class ColorByRte:
     ) -> np.ndarray:
         if self._sample is not None:
             return self._sample.compare(coords).accuracy(self.normalize)
-        if data is None:
-            raise ValueError("Original data is required to compare distances")
         return self.rte().evaluatev(data, coords, ctx, normalize=self.normalize)
 
     def __str__(self):

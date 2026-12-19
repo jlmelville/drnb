@@ -56,8 +56,6 @@ class RandomPairDistanceScatterplot:
         ax: Axes | None = None,
     ) -> Axes | None:
         """Plot a scatterplot of the random pair distances for the embedded data."""
-        if data is None:
-            raise ValueError("Original data is required to compare distances")
         vec = self.rpc().evaluatev(data, get_coords(embedding_result), ctx)
         ambient_distances = vec[0]
         embedded_distances = vec[1]

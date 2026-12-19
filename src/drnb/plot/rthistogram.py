@@ -49,8 +49,6 @@ class RandomTripletHistogram:
         ax: Axes | None = None,
     ) -> Axes | None:
         """Plot a histogram of the random triplet accuracy for the embedded data."""
-        if data is None:
-            raise ValueError("Original data is required to compare distances")
         vec = self.rte().evaluatev(
             data, get_coords(embedding_result), ctx, normalize=self.normalize
         )

@@ -68,6 +68,35 @@ def test_pipeline_scores_colors_and_bars_agree_with_the_plotted_pairs(
             plt.close(i)
 
 
+def test_replot_from_saved_triplets_without_a_feature_file(tmp_path):
+    from matplotlib.figure import Figure
+
+    from drnb.embed.context import EmbedContext
+    from drnb.plot.factory import create_plotters
+
+    coords = np.random.default_rng(184).normal(size=(48, 2))
+    TripletsRequest(seed=42).create_triplets(
+        coords, "toy", "triplets", drnb_home=tmp_path
+    )
+    ctx = EmbedContext("toy", "pca", drnb_home=tmp_path)
+    _, color, hist, scatter = create_plotters(
+        dict(color_by="rte", extras=["rthist", "rpscatter"], alpha_scale=1)
+    )
+    left, middle, right = Figure().subplots(1, 3)
+    result = {"coords": coords}
+    color.plot(result, ctx=ctx, ax=left)
+    hist.plot(result, ctx=ctx, ax=middle)
+    scatter.plot(result, ctx=ctx, ax=right)
+    np.testing.assert_allclose(
+        left.collections[0].get_facecolor(), colormaps["Spectral"](np.ones(len(coords)))
+    )
+    assert middle.patches[-1].get_height() == len(coords)
+    original, embedded = np.asarray(right.collections[0].get_offsets()).T
+    np.testing.assert_array_equal(original, embedded)
+    with pytest.raises(ValueError, match="same number of rows"):
+        scatter.plot({"coords": coords[:-1]}, ctx=ctx, ax=right)
+
+
 def test_different_sampling_requests_and_repeated_runs_stay_independent(tmp_path):
     from drnb.eval.rte import random_triplet_eval
     from drnb.triplets import write_triplets

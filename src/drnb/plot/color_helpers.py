@@ -165,7 +165,6 @@ def _prepare_row_options(
     color = create_color_by(spec)
     if not isinstance(color, (ColorByLid, ColorByOccurrence, ColorByRte)):
         return options
-    data, labels = plot_inputs(coords, data, labels, ctx, color)
     if isinstance(color, ColorByRte):
         return options | {"color_by": color.for_input(data, ctx)}
     values = color(data, labels, coords, ctx)

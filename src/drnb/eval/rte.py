@@ -46,7 +46,7 @@ class RandomTripletEval(TripletEval):
 
     def evaluatev(
         self,
-        X: np.ndarray,
+        X: np.ndarray | None,
         coords: np.ndarray,
         ctx: EmbedContext | None = None,
         *,

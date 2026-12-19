@@ -107,7 +107,7 @@ class RandomPairCorrelEval(TripletEval):
         )
 
     def evaluatev(
-        self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
+        self, X: np.ndarray | None, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> tuple[np.ndarray, np.ndarray]:
         """Evaluate the embedding using random triplets. Return the distances in the
         original and new embeddings."""

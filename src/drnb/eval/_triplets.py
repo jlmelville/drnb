@@ -6,7 +6,7 @@ from functools import cached_property
 import numpy as np
 
 from drnb.distances import distance_function
-from drnb.embed.context import EmbedContext
+from drnb.embed.context import EmbedContext, read_dataset_from_ctx
 from drnb.eval.base import EmbeddingEval
 from drnb.triplets import (
     calc_distances,
@@ -147,7 +147,9 @@ class TripletEval(EmbeddingEval):
             "random_state": self.random_state,
         }
 
-    def input_sample(self, X: np.ndarray, ctx: EmbedContext | None) -> TripletSample:
+    def input_sample(
+        self, X: np.ndarray | None, ctx: EmbedContext | None
+    ) -> TripletSample:
         """Use the selected stored endpoints when available, otherwise draw once."""
         idx, original = cached_input(
             ctx if self.use_precomputed_triplets else None,
@@ -155,12 +157,20 @@ class TripletEval(EmbeddingEval):
             self.metric,
             self.random_state,
         )
+        if X is None:
+            if idx is not None and original is not None:
+                # The reader checked both shapes. compare() checks the embedding rows.
+                validate_triplets(idx, len(idx))
+                return TripletSample(idx, original)
+            if ctx is None:
+                raise ValueError("Must provide data or context to compare distances")
+            X = np.asarray(read_dataset_from_ctx(ctx)[0])
         return _input_sample(
             X, idx, original, self.random_state, self.n_triplets_per_point, self.metric
         )
 
     def distances(
-        self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None
+        self, X: np.ndarray | None, coords: np.ndarray, ctx: EmbedContext | None
     ) -> TripletDistances:
         run = ctx.diagnostics_for(X, coords) if ctx is not None else None
         key = (
