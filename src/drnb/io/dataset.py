@@ -206,7 +206,7 @@ def prepared_input_digest(
         raise ValueError(
             f"Cannot match the current input for {name!r} to the saved embedding. "
             "Restore the original dataset or start a new experiment. "
-            "Saved coordinates and scores are still available."
+            "Any remaining saved results are unchanged."
         )
     return digest
 

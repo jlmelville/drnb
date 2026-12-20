@@ -207,13 +207,8 @@ class Experiment:
                 run_record = self.run_info.get(method_name, {}).get(dataset)
                 existing = method_results.get(dataset)
                 if isinstance(existing, LazyResult):
-                    try:
-                        existing = existing.materialize()
-                    except FileNotFoundError:
-                        existing = None
-                status, completed, expected_count, missing = result_progress(
-                    existing, expected_labels
-                )
+                    existing = existing.for_resume()
+                status, _, _, missing = result_progress(existing, expected_labels)
                 prior_sig = run_record.get("signature") if run_record else None
 
                 if status == RUN_STATUS_COMPLETED and prior_sig == signature:
@@ -222,10 +217,6 @@ class Experiment:
                         method_name,
                         dataset,
                     )
-                    if dataset not in method_results:
-                        method_results[dataset] = self._lazy_result(
-                            method_name, dataset
-                        )
                     continue
 
                 if prior_sig is not None and prior_sig != signature:
@@ -249,6 +240,8 @@ class Experiment:
                         dataset,
                         len(missing),
                     )
+                    if isinstance(existing, LazyResult):
+                        existing = existing.materialize()
                     embed_result = run_missing_evaluations(
                         pipeline, dataset, existing, missing, expected_labels
                     )

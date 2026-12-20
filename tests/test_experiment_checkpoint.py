@@ -71,6 +71,90 @@ def test_manifest_and_lazy_load(monkeypatch, tmp_path):
     assert df.loc["ds1", ("dummy", "score")] == pytest.approx(1.0)
 
 
+def test_resume_loads_only_the_incomplete_fit(tmp_path, monkeypatch):
+    from drnb.io.pipeline import create_data_pipeline
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    create_data_pipeline("npy").run(
+        "toy", np.random.default_rng(5).normal(size=(24, 3))
+    )
+    exp = Experiment(name="trial", datasets=["toy"], evaluations=["rte"])
+    exp.add_method("pca")
+    exp.add_method("randproj", params={"random_state": 11})
+    exp.run()
+    coords = exp.result("randproj", "toy")["coords"].copy()
+    exp.result("randproj", "toy")["evaluations"] = []
+    exp.save()
+
+    reads = []
+    load = np.load
+
+    def observe(path, *args, **kwargs):
+        if Path(path).name == "coords.npz":
+            reads.append(Path(path).parents[1].name)
+        return load(path, *args, **kwargs)
+
+    monkeypatch.setattr(np, "load", observe)
+    read_experiment("trial").run()
+    assert reads == ["randproj"]
+    reopened = read_experiment("trial")
+    reopened.run()
+    assert reopened.status().eq("completed").all().all()
+    assert reads == ["randproj"]
+    np.testing.assert_array_equal(reopened.result("randproj", "toy")["coords"], coords)
+    assert reads == ["randproj", "randproj"]
+
+
+def test_missing_array_preserves_the_input_check(tmp_path, monkeypatch):
+    from drnb.io.pipeline import create_data_pipeline
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    data = np.random.default_rng(7).normal(size=(24, 3))
+    writer = create_data_pipeline("npy")
+    writer.run("toy", data)
+    exp = Experiment(name="trial", datasets=["toy"])
+    exp.add_method("pca")
+    exp.run()
+    (coords,) = (tmp_path / "experiments").rglob("coords.npz")
+    coords.unlink()
+
+    writer.run("toy", data[::-1])
+    with pytest.raises(ValueError, match="toy"):
+        read_experiment("trial").run()
+    assert not coords.exists()
+    writer.run("toy", data)
+    read_experiment("trial").run()
+    np.testing.assert_allclose(
+        read_experiment("trial").result("pca", "toy")["coords"],
+        exp.result("pca", "toy")["coords"],
+    )
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_resume_rejects_damaged_archives_without_replacing_them(
+    tmp_path, monkeypatch, legacy
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    exp = Experiment(name="trial", datasets=["toy"])
+    exp.add_method("pca")
+    exp.results = {"pca": {"toy": {"coords": np.zeros((3, 2))}}}
+    exp.save()
+    (coords,) = (tmp_path / "experiments").rglob("coords.npz")
+    if legacy:
+        index = coords.with_name("result.json")
+        meta = json.loads(index.read_text())
+        meta["entries"]["coords"] = {"type": "npz", "file": coords.name}
+        index.write_text(json.dumps(meta))
+    # The length alone would miss this replacement.
+    stat = coords.stat()
+    damaged = b"x" * stat.st_size
+    coords.write_bytes(damaged)
+    os.utime(coords, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**10))
+    with pytest.raises(ValueError):
+        read_experiment("trial").run()
+    assert coords.read_bytes() == damaged
+
+
 def test_copied_experiment_reads_and_clears_only_the_copy(monkeypatch, tmp_path):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
     source = Experiment(name="source", datasets=["toy"])

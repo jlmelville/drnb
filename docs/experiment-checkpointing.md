@@ -37,6 +37,13 @@ Each shard directory holds:
 - One `.npz` per array field (e.g., `coords.npz`).
 - JSON entries such as `version_info` are stored alongside evaluations/context so version metadata travels with the shard.
 
+New array entries include the file size and modification time under `stat`.
+On resume, drnb can skip a completed fit without opening unchanged arrays.
+It reads changed files and older arrays without these hints to check that
+they still load. An unreadable archive stops the run. This check cannot
+detect damage that preserves both the size and modification time until
+you load the array, for example with `exp.result(method, dataset)`.
+
 ## Runtime Behavior
 
 - `Experiment.run()` processes each `(method, dataset)`:
@@ -52,6 +59,11 @@ Each shard directory holds:
   appears as `stale` when its recorded settings no longer match the request or
   its signature is missing. The saved coordinates and scores remain readable.
 - `run_info` is rewritten to `manifest.json` after each dataset; shards are written immediately when produced.
+
+If a saved array is missing, drnb refits the task. When the remaining
+`result.json` identifies the original input, drnb checks the prepared rows
+before replacing the fit. Restore the original data or use a new experiment
+name if they differ. Without that index the input check is unavailable.
 
 Editing a method or an evaluation changes what the next `run()` will compute.
 Saving those settings, including under a new name, preserves the signature of

@@ -114,6 +114,11 @@ def shard_dir(
     return path
 
 
+def _array_stat(path: Path) -> dict[str, int]:
+    info = path.stat()
+    return {"size": info.st_size, "mtime_ns": info.st_mtime_ns}
+
+
 class LazyResult(Mapping[str, Any]):
     """Read a result one field at a time. Reporting needs only the JSON index."""
 
@@ -163,6 +168,27 @@ class LazyResult(Mapping[str, Any]):
         return (
             coords.get("type") != "npz" or (self.shard_dir / coords["file"]).is_file()
         )
+
+    def for_resume(self) -> LazyResult | dict | None:
+        """Check stored arrays without retaining them just to skip a task."""
+        try:
+            entries = self._entries
+        except FileNotFoundError:
+            return None
+        for entry in entries.values():
+            if entry.get("type") != "npz":
+                continue
+            try:
+                current = _array_stat(self.shard_dir / entry["file"])
+            except FileNotFoundError:
+                # A refit still has to match the input rows in the surviving index.
+                return {"context": self.get("context")}
+            if entry.get("stat") != current:
+                # Check a changed or legacy archive with the normal reader. Keep
+                # the hint in memory so a second resume needs only a stat.
+                self._read_entry(entry)
+                entry["stat"] = current
+        return self
 
     def _read_entry(self, entry: dict) -> Any:
         match entry.get("type"):
@@ -235,8 +261,9 @@ def write_result_shard(
             continue
         if isinstance(value, np.ndarray):
             filename = f"{key}.npz"
-            np.savez_compressed(shard_dir_path / filename, data=value)
-            entries[key] = {"type": "npz", "file": filename}
+            path = shard_dir_path / filename
+            np.savez_compressed(path, data=value)
+            entries[key] = {"type": "npz", "file": filename, "stat": _array_stat(path)}
             continue
         if is_dataclass(value):
             value = asdict(value)
