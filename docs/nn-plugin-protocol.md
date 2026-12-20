@@ -1,6 +1,10 @@
 # NN Plugin Runner Protocol
 
-This document describes the contract between `drnb` (the host) and every nearest-neighbor (NN) plugin runner. The protocol mirrors the embedder plugin flow: the host writes a JSON request plus serialized inputs into a temporary workspace, the plugin writes its outputs and a final JSON response, and the host loads the result. Zero-copy is the default; sandbox copies are opt-in.
+This document describes the contract between `drnb` (the host) and every nearest-neighbor (NN) plugin runner. The host writes a JSON request in a temporary workspace. The plugin writes its outputs and a final JSON response, and the host loads the result.
+
+Read `input.x_path` with `np.load(..., allow_pickle=False)`. Both kinds of
+plugin use the same [feature file rules](plugin-protocol.md#feature-files).
+For NN plugins, `use_sandbox_copies` is true whenever the host stages the matrix.
 
 ## Location
 

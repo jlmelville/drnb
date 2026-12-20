@@ -5,6 +5,7 @@ import pytest
 
 from drnb.embed import embedder
 from drnb.embed.pipeline import create_pipeline
+from drnb.io.pipeline import create_data_pipeline
 from drnb.neighbors.compute import get_exact_neighbors
 
 
@@ -52,6 +53,18 @@ def test_uniform_neighborhood_survives_cache_selection(
         runs.append(coords)
     # The same seed and start used to produce identical fits for both requests.
     assert not np.allclose(*runs)
+
+
+def test_csv_features_keep_their_prepared_graph(tmp_path, features, caplog):
+    create_data_pipeline("csv", drnb_home=tmp_path).run("table", features)
+    get_exact_neighbors("table", 91, data=features, drnb_home=tmp_path)
+    pipeline = create_pipeline(
+        _tsne(), data_config={"drnb_home": tmp_path}, plot=False, verbose=True
+    )
+    with caplog.at_level("INFO"):
+        coords = pipeline.run("table")["coords"]
+    assert np.isfinite(coords).all()
+    assert "90 nonself neighbors from supplied graph" in caplog.text
 
 
 def test_annealing_accepts_a_rescaled_start_without_a_cache(tmp_path, features, caplog):

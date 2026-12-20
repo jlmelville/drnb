@@ -34,12 +34,24 @@ and always contains:
 - `output.result_path`: where the plugin must write its `.npz` result.
 - `output.response_path`: where the plugin must write the final JSON response.
 
+### Feature files
+
+Read `input.x_path` with `np.load(..., allow_pickle=False)`. The host reuses a
+NumPy file when its shape, dtype and values in row order match the selected
+matrix. Otherwise it writes the matrix once to the temporary workspace,
+preserving its dtype. This also works for CSV and in-memory inputs. Staging
+the features alone leaves the graph and initialization options unchanged.
+
 ### Neighbor files
 
 New automatic neighbor caches use paired NumPy files. The host offers plugins
 only complete `.npy` index and distance pairs. It prefers exact graphs among
 these pairs, then the widest graph. Column zero holds the point itself.
 Load both arrays with `allow_pickle=False`.
+
+For a prepared table, the host checks the ordered features against the
+recorded input digest before offering its graph. If the rows differ or the
+host cannot verify the table, the plugin gets no graph from that dataset.
 
 The host still reads legacy pickle caches. If only legacy pairs are available,
 it warns and starts the plugin without precomputed neighbors. To share an

@@ -26,6 +26,7 @@ from drnb.log import log
 from drnb.neighbors.nbrinfo import NbrInfo, NearestNeighbors
 from drnb.nnplugins.registry import NNPluginSpec
 from drnb.plugins._env import plugin_environment
+from drnb.plugins._inputs import matching_npy, write_features
 from drnb.util import FromDict
 
 
@@ -154,14 +155,10 @@ def _build_request(
     result_path = tmpdir / "result.npz"
     response_path = tmpdir / "response.json"
 
-    source_x = _find_source_data_path(ctx)
-    sandbox = use_sandbox or source_x is None
-    if sandbox:
-        x_path = tmpdir / "x.npy"
-        np.save(x_path, np.asarray(data, dtype=np.float32, order="C"))
-        input_paths = NNPluginInputPaths(x_path=str(x_path))
-    else:
-        input_paths = NNPluginInputPaths(x_path=str(source_x))
+    source = None
+    if not use_sandbox and ctx is not None:
+        source = matching_npy(data, ctx.dataset_name, ctx.drnb_home, ctx.data_sub_dir)
+    x_path = source or write_features(tmpdir, data)
 
     request = NNPluginRequest(
         protocol_version=NN_PLUGIN_PROTOCOL_VERSION,
@@ -169,10 +166,10 @@ def _build_request(
         metric=metric,
         n_neighbors=int(n_neighbors),
         params=params,
-        input=input_paths,
+        input=NNPluginInputPaths(x_path=str(x_path)),
         options=NNPluginOptions(
             keep_temps=keep_tmp,
-            use_sandbox_copies=sandbox,
+            use_sandbox_copies=source is None,
         ),
         output=NNPluginOutputPaths(
             result_path=str(result_path),
@@ -312,36 +309,6 @@ def _load_response(response_path: Path) -> dict[str, Any]:
         raise NNPluginWorkspaceError(
             f"invalid plugin response at {response_path}: {exc}"
         ) from exc
-
-
-_DATA_EXTS: tuple[str, ...] = (
-    ".npy",
-    ".npz",
-    ".feather",
-    ".parquet",
-    ".pkl",
-    ".pkl.gz",
-    ".pkl.bz2",
-    ".csv",
-    ".csv.gz",
-)
-
-
-def _find_source_data_path(ctx: NNPluginContextInfo | None) -> Path | None:
-    if ctx is None or ctx.drnb_home is None or ctx.dataset_name is None:
-        return None
-    data_dir = Path(ctx.drnb_home) / (ctx.data_sub_dir or "data")
-    stems = [
-        f"{ctx.dataset_name}-data",
-        f"{ctx.dataset_name}_data",
-        ctx.dataset_name,
-    ]
-    for stem in stems:
-        for ext in _DATA_EXTS:
-            candidate = data_dir / f"{stem}{ext}"
-            if candidate.exists():
-                return candidate
-    return None
 
 
 def _default_runner(spec: NNPluginSpec) -> list[str]:

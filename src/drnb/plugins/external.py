@@ -27,15 +27,17 @@ from drnb_plugin_sdk import (
 from drnb.embed.base import Embedder
 from drnb.embed.context import EmbedContext
 from drnb.embed.version import UNKNOWN_VALUE
-from drnb.io import ensure_suffix
+from drnb.io.dataset import prepared_input_digest
 from drnb.log import log
 from drnb.neighbors.store import find_candidate_neighbors_info
 from drnb.plugins._env import plugin_environment
+from drnb.plugins._inputs import matching_npy, write_features
 from drnb.plugins.protocol import (
     context_to_payload,
 )
 from drnb.plugins.registry import PluginSpec, get_registry
 from drnb.types import EmbedResult
+from drnb.util import array_digest
 
 
 class PluginWorkspaceError(RuntimeError):
@@ -163,78 +165,57 @@ class ExternalEmbedder(Embedder):
         result_path = tmpdir / "result.npz"
         response_path = tmpdir / "response.json"
 
-        init_source = None
-        init_array = None
+        init_path = None
         if self.drnb_init is not None:
-            init_source = _init_source_path(self.drnb_init)
-            if init_source is None:
+            init_path = Path(self.drnb_init).absolute()
+            if not init_path.is_file():
                 workspace.fail(f"init path not found: {self.drnb_init}")
-        else:
-            init_array = self.precomputed_init
-        source_neighbors = _find_source_neighbors(ctx, params) if use_knn else None
-
-        input_paths = PluginInputPaths(
-            x_path="",
-            neighbors=PluginNeighbors(),
-        )
-        neighbors = PluginNeighbors()
-
-        if use_sandbox:
-            x_path = tmpdir / "x.npy"
-            np.save(x_path, np.asarray(x, dtype=np.float32, order="C"))
-            input_paths.x_path = str(x_path)
-            if use_knn:
-                neighbors = _prepare_neighbor_paths(
-                    tmpdir,
-                    use_knn=use_knn,
-                    source_neighbors=source_neighbors,
-                    params=params,
-                    x=x,
-                    ctx=ctx,
-                    method=self.method,
-                )
-            init_path = None
-            if init_source is not None:
-                init_path = _prepare_init_path(tmpdir, init_source)
-            elif init_array is not None:
-                init_path = _write_init_array(tmpdir, init_array)
-            input_paths.init_path = str(init_path) if init_path else None
-        else:
-            missing_inputs: list[str] = []
-            source_x = _find_source_data_path(ctx)
-            if source_x is None:
-                missing_inputs.append("x")
-            if missing_inputs:
-                missing = ", ".join(missing_inputs)
-                workspace.fail(f"missing source inputs for zero-copy: {missing}")
-            input_paths.x_path = str(source_x)
-            if use_knn:
-                neighbors = source_neighbors or PluginNeighbors()
-            if init_source is not None:
-                input_paths.init_path = str(init_source)
-            elif init_array is not None:
-                init_path = _write_init_array(tmpdir, init_array)
-                input_paths.init_path = str(init_path)
-
-        resolved_use_knn = use_knn and bool(neighbors.idx_path)
-        if use_knn and not resolved_use_knn:
-            log.info(
-                "%s requested precomputed knn but none available; disabling",
-                workspace.prefix,
+            if use_sandbox:
+                init_path = shutil.copyfile(init_path, tmpdir / "init.npy")
+        elif self.precomputed_init is not None:
+            init_path = tmpdir / "init.npy"
+            np.save(
+                init_path,
+                np.asarray(self.precomputed_init, dtype=np.float32, order="C"),
             )
-            neighbors = PluginNeighbors()
 
-        input_paths.neighbors = neighbors
+        source = None
+        if ctx is not None and (not use_sandbox or use_knn):
+            source = matching_npy(
+                x, ctx.dataset_name, ctx.drnb_home, ctx.data_sub_dir, ctx.data_suffix
+            )
+        x_path = source if source and not use_sandbox else write_features(tmpdir, x)
+
+        neighbors = PluginNeighbors()
+        if use_knn:
+            neighbors = _prepare_neighbor_paths(
+                tmpdir,
+                params=params,
+                x=x,
+                ctx=ctx,
+                method=self.method,
+                use_sandbox=use_sandbox,
+                matched_npy=source is not None,
+            )
+            if not neighbors.idx_path:
+                log.info(
+                    "%s requested precomputed knn but none available; disabling",
+                    workspace.prefix,
+                )
 
         request = PluginRequest(
             protocol_version=PROTOCOL_VERSION,
             method=self.method,
             params=params,
             context=context_to_payload(ctx),
-            input=input_paths,
+            input=PluginInputPaths(
+                x_path=str(x_path),
+                init_path=str(init_path) if init_path else None,
+                neighbors=neighbors,
+            ),
             options=PluginOptions(
                 keep_temps=keep_tmp,
-                use_precomputed_knn=resolved_use_knn,
+                use_precomputed_knn=bool(neighbors.idx_path),
                 use_sandbox_copies=use_sandbox,
             ),
             output=PluginOutputPaths(
@@ -387,45 +368,6 @@ def _normalize_version_info(raw: Any, method: str) -> dict[str, Any] | None:
     return {"package": method or UNKNOWN_VALUE, "version": str(raw)}
 
 
-_DATA_EXTS: tuple[str, ...] = (
-    ".npy",
-    ".npz",
-    ".feather",
-    ".parquet",
-    ".pkl",
-    ".pkl.gz",
-    ".pkl.bz2",
-    ".csv",
-    ".csv.gz",
-)
-
-
-def _find_source_data_path(ctx: EmbedContext | None) -> Path | None:
-    if ctx is None or ctx.drnb_home is None:
-        return None
-    data_dir = Path(ctx.drnb_home) / (ctx.data_sub_dir or "data")
-    stems = [ctx.dataset_name + ensure_suffix(ctx.data_suffix, ctx.data_sub_dir)]
-    if ctx.input_cache_name is not None:
-        # Legacy input names are fallbacks only for the default feature file.
-        stems.extend([f"{ctx.dataset_name}_data", ctx.dataset_name])
-    for stem in stems:
-        for ext in _DATA_EXTS:
-            candidate = data_dir / f"{stem}{ext}"
-            if candidate.exists():
-                return candidate
-    return None
-
-
-def _init_source_path(drnb_init: str | Path | None) -> Path | None:
-    if drnb_init is None:
-        return None
-    if isinstance(drnb_init, (str, Path)):
-        path = Path(drnb_init)
-        if path.exists():
-            return path
-    return None
-
-
 def _find_source_neighbors(
     ctx: EmbedContext | None, params: dict[str, Any]
 ) -> PluginNeighbors | None:
@@ -477,17 +419,27 @@ def _find_source_neighbors(
 def _prepare_neighbor_paths(
     tmpdir: Path,
     *,
-    use_knn: bool,
-    source_neighbors: PluginNeighbors | None,
     params: dict[str, Any],
     x: np.ndarray,
     ctx: EmbedContext | None,
     method: str,
+    use_sandbox: bool,
+    matched_npy: bool,
 ) -> PluginNeighbors:
-    if not use_knn:
-        return PluginNeighbors()
-    if source_neighbors is not None:
-        return _copy_neighbor_files(tmpdir, source_neighbors)
+    if ctx is not None and ctx.drnb_home is not None and not matched_npy:
+        # A prepared table can still have a valid graph. A subset or
+        # permutation must not inherit it, even in a sandbox.
+        if ctx.input_cache_name is not None:
+            digest = prepared_input_digest(
+                ctx.dataset_name, ctx.drnb_home, ctx.data_sub_dir
+            )
+            if digest is None or digest != array_digest(x):
+                ctx = None
+    source = _find_source_neighbors(ctx, params)
+    if not use_sandbox:
+        return source or PluginNeighbors()
+    if source is not None:
+        return _copy_neighbor_files(tmpdir, source)
     try:
         from drnb.embed.context import get_neighbors_with_ctx
 
@@ -504,22 +456,6 @@ def _prepare_neighbor_paths(
             exc,
         )
         return PluginNeighbors()
-
-
-def _prepare_init_path(tmpdir: Path, init_source: Path | None) -> Path | None:
-    """Copy the provided init file into the workspace."""
-    if init_source is None:
-        return None
-    target = tmpdir / Path(init_source).name
-    shutil.copy(init_source, target)
-    return target
-
-
-def _write_init_array(tmpdir: Path, init_array: np.ndarray) -> Path:
-    """Write precomputed initialization coordinates into the workspace."""
-    target = tmpdir / "init.npy"
-    np.save(target, np.asarray(init_array, dtype=np.float32, order="C"))
-    return target
 
 
 def _copy_neighbor_files(tmpdir: Path, neighbors: PluginNeighbors) -> PluginNeighbors:
