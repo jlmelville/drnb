@@ -49,6 +49,60 @@ def _read_coords(name):
     return read_experiment(name).results["pca"]["toy"]["coords"]
 
 
+def test_method_names_must_have_separate_shards(monkeypatch, tmp_path):
+    from drnb.io.pipeline import create_data_pipeline
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    rows = np.random.default_rng(721).normal(size=(32, 8))
+    create_data_pipeline("npy").run("toy", rows)
+    exp = Experiment(name="compare", datasets=["toy"])
+    exp.add_method("randproj", params={"random_state": 11}, name="RP")
+    exp.add_method("randproj", params={"random_state": 22}, name="rp")
+    if (tmp_path / "DATA").exists():
+        with pytest.raises(ValueError, match="RP.*rp|rp.*RP"):
+            exp.run()
+        assert not (tmp_path / "experiments/compare").exists()
+    else:
+        exp.run()
+        saved = read_experiment("compare")
+        assert not np.array_equal(
+            saved.result("RP", "toy")["coords"], saved.result("rp", "toy")["coords"]
+        )
+
+
+def test_case_alias_cannot_clear_another_task_or_experiment(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    exp = _save_pca("saved", 1)
+    if not (tmp_path / "experiments/Saved").exists():
+        pytest.skip("Distinct filenames on this filesystem")
+    with pytest.raises(ValueError, match="pca"):
+        exp.clear_task("PCA", "toy")
+    with pytest.raises(ValueError, match="toy"):
+        exp.clear_task("pca", "Toy")
+    with pytest.raises(ValueError, match="saved"):
+        Experiment(name="Saved", warn_on_existing=False).clear_storage()
+    np.testing.assert_array_equal(_read_coords("saved"), [[1, 1]])
+
+
+def test_merge_checks_case_aliases_before_overwriting(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    first = _save_pca("first", 1)
+    second = Experiment(name="second", datasets=["toy"])
+    second.add_method("pca", name="PCA")
+    second.results = {"PCA": {"toy": {"coords": np.array([[2, 1.0]])}}}
+    second.save()
+    _save_pca("dest", 3)
+    if (tmp_path / "experiments/Dest").exists():
+        with pytest.raises(ValueError, match="PCA.*pca|pca.*PCA"):
+            merge_experiments(first, second, name="dest", overwrite=True)
+        np.testing.assert_array_equal(_read_coords("dest"), [[3, 1]])
+    else:
+        merge_experiments(first, second, name="dest", overwrite=True)
+        saved = read_experiment("dest")
+        np.testing.assert_array_equal(saved.result("pca", "toy")["coords"], [[1, 1]])
+        np.testing.assert_array_equal(saved.result("PCA", "toy")["coords"], [[2, 1]])
+
+
 @pytest.mark.parametrize("name", ["first", "second"])
 def test_merge_cannot_overwrite_either_input(monkeypatch, tmp_path, name):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))

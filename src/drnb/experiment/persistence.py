@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator, Mapping
+import os
+from collections.abc import Collection, Iterator, Mapping
 from dataclasses import asdict, is_dataclass
 from functools import cached_property
 from pathlib import Path
@@ -24,15 +25,53 @@ from drnb.io import get_path
 
 
 def experiment_dir(
-    name: str, drnb_home: Path | str | None, *, create: bool = True
+    name: str,
+    drnb_home: Path | str | None,
+    *,
+    create: bool = True,
+    methods: Collection[str] | None = None,
+    datasets: Collection[str] = (),
 ) -> Path:
     base = get_path(drnb_home, sub_dir="experiments", create_sub_dir=create)
     exp_dir = base / safe_component(name)
     if exp_dir.is_symlink():
         raise ValueError(f"Experiment directory cannot be a symlink: {exp_dir}")
+    # Validate once per operation. Individual shard accesses can then skip
+    # listing the same directories again.
+    if methods is not None:
+        _check_storage_names(exp_dir, methods, datasets)
     if create:
         exp_dir.mkdir(parents=True, exist_ok=True)
     return exp_dir
+
+
+def _check_storage_names(
+    exp_dir: Path, methods: Collection[str], datasets: Collection[str]
+) -> None:
+    """Check planned and existing names together before touching any shard."""
+    # Use the experiments directory on this volume, not the OS default. A
+    # case-sensitive store can legitimately contain both RP and rp.
+    base = exp_dir.parent
+    alternate = base.with_name(base.name.upper())
+    if not alternate.exists() or not alternate.samefile(base):
+        return
+
+    def check(parent: Path, names: Collection[str]) -> None:
+        stored = os.listdir(parent) if parent.is_dir() else []
+        spellings = {item.casefold(): item for item in stored}
+        for name in names:
+            previous = spellings.setdefault(name.casefold(), name)
+            if previous != name:
+                raise ValueError(
+                    f"{name!r} and {previous!r} would share storage in {parent}"
+                )
+
+    check(base, [exp_dir.name])
+    if methods:
+        results = exp_dir / "results"
+        check(results, methods)
+        for method in methods:
+            check(results / safe_component(method), datasets)
 
 
 def manifest_path(

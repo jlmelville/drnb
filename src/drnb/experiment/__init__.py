@@ -129,6 +129,16 @@ class Experiment:
         if len(method_names) != len(set(method_names)):
             raise ValueError("Duplicate method names configured in experiment")
 
+    def _storage_dir(self, name: str, *, create: bool = True) -> Path:
+        methods = [name for _, name in self.methods]
+        datasets = set(self.datasets)
+        for method in methods:
+            datasets.update(self.results.get(method, {}))
+            datasets.update(self.run_info.get(method, {}))
+        return experiment_dir(
+            name, self.drnb_home, create=create, methods=methods, datasets=datasets
+        )
+
     def _lazy_result(self, method_name: str, dataset: str) -> LazyResult:
         run_record = self.run_info.get(method_name, {}).get(dataset)
         shard_path = shard_dir(
@@ -164,7 +174,7 @@ class Experiment:
         exp_existing, manifest_existing = experiment_storage_state(
             self.name, self.drnb_home
         )
-        exp_dir = experiment_dir(self.name, self.drnb_home, create=True)
+        exp_dir = self._storage_dir(self.name)
         if (
             self.warn_on_existing
             and (exp_existing is not None or manifest_existing is not None)
@@ -339,6 +349,13 @@ class Experiment:
         shard_dir_path = shard_dir(
             self.name, self.drnb_home, method_name, dataset, run_record, create=False
         )
+        experiment_dir(
+            self.name,
+            self.drnb_home,
+            create=False,
+            methods=[method_name],
+            datasets=[dataset],
+        )
         if shard_dir_path.exists():
             shutil.rmtree(shard_dir_path)
         if method_name in self.run_info:
@@ -367,7 +384,9 @@ class Experiment:
         # An unnamed experiment has no directory of its own yet.
         if self.name:
             try:
-                exp_dir = experiment_dir(self.name, self.drnb_home, create=False)
+                exp_dir = experiment_dir(
+                    self.name, self.drnb_home, create=False, methods=()
+                )
             except FileNotFoundError:
                 exp_dir = None
             if exp_dir and exp_dir.exists():
@@ -383,7 +402,7 @@ class Experiment:
         expected_labels = expected_eval_labels(self.evaluations)
         if target != self.name and experiment_storage_state(target, self.drnb_home)[0]:
             raise ValueError(f"Destination experiment already exists: {target}")
-        experiment_dir(target, self.drnb_home, create=True)
+        self._storage_dir(target)
         run_info_updates: dict[str, dict[str, dict[str, Any]]] = {}
         copies: list[tuple[LazyResult, Path]] = []
         for method, method_name in self.methods:
@@ -629,6 +648,7 @@ class Experiment:
             method_config = method_from_manifest(method_entry.get("method", {}))
             exp.methods.append((method_config, method_name))
 
+        exp._storage_dir(exp.name, create=False)
         exp.results = {}
         for _, method_name in exp.methods:
             method_results = {}

@@ -18,7 +18,6 @@ from drnb.experiment.common import (
 )
 from drnb.experiment.persistence import (
     LazyResult,
-    experiment_dir,
     experiment_storage_state,
     load_result_shard,
     shard_dir,
@@ -200,7 +199,7 @@ def merge_experiments(
     collect_from(exp1, first_pass=True)
     collect_from(exp2, first_pass=False)
 
-    experiment_dir(merged_name, merged_home, create=True)
+    merged._storage_dir(merged_name)
     for method_name, dataset in writes:
         path = merged._write_result_shard(
             method_name, dataset, merged.results[method_name][dataset]

@@ -125,6 +125,11 @@ Run [Iris](notebooks/data-pipeline/iris.ipynb) and [s1k](notebooks/data-pipeline
 from their notebook directory to prepare the datasets for the first comparison below. The
 [data pipelines](notebooks/data-pipeline) save features, plot labels, neighbors and triplets.
 
+Use the stored spelling of dataset, experiment and method names. On a case-insensitive
+volume, names like `RP` and `rp` would write to the same directory. If an old experiment
+has conflicting names, keep the original folder intact and rerun the comparison under
+distinct names. Renaming a folder cannot recover overwritten results.
+
 You can add graph widths or metrics to the same input. If the features or row order change,
 use a new dataset name or refresh all saved graphs, triplets and labels together. The data
 pipeline stages replacements of prepared datasets, so allow space for a second copy during
