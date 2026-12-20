@@ -263,6 +263,10 @@ To run the host checks locally from the repository root, use
 `UV_LOCKED=1 uv run --locked pytest integration`. This can install HNSW, PaCMAP, TriMap and t-SNE in
 their own environments. The default root suite does not run these tests.
 
+To include a separate PyMDE check, run
+`UV_LOCKED=1 uv run --locked pytest integration/manual_pymde.py`. This can
+install Torch in the plugin environment, so it runs only by explicit request.
+
 Initial CI intentionally excludes:
 
 - `nn-plugins/faiss`, because FAISS installation is manual/local and not representative of hosted

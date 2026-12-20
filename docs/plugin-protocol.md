@@ -66,6 +66,13 @@ width is three times the perplexity, capped at the number of other points.
 Both affinity types support `symmetrize="mean"` and `"none"`. Only uniform
 affinities support `"max"`.
 
+For PyMDE, `n_neighbors` also counts peers. The runner takes that many from
+each row and gives reciprocal pairs weight two. Omitting the count uses
+PyMDE's default of 5 to 15 peers, capped at the number of other points.
+An unusable or undersized cache, an explicit `knn_method` or a
+`max_distance` limit sends the search to PyMDE with the original features.
+A supplied initialization still applies.
+
 ### t-SNE initialization and optimization
 
 Use `initialization="pca"`, `"random"` or `"spectral"`. A supplied initialization
