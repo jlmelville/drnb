@@ -180,6 +180,13 @@ Older workspaces have their own Ruff targets, and the SDK copies keep their
 existing typing imports. When changing a plugin's Python floor, check the
 per-file targets in the root `pyproject.toml`.
 
+The root `[tool.pytest]` settings also apply when running pytest inside an
+SDK or plugin workspace. Strict mode catches unknown options and markers,
+duplicate parameter IDs and unexpected passes of tests marked `xfail`.
+Keep exception checks specific enough to distinguish the intended failure.
+Ruff flags broad exception assertions, ambiguous warning checks and unused
+`noqa` comments.
+
 The root ty check covers the package, scripts and both test directories. Plugin runners
 and SDK copies use their own environments. Run the same check as CI from the root.
 

@@ -3,6 +3,7 @@ import logging
 import os
 import shutil
 from pathlib import Path
+from zipfile import BadZipFile
 
 import numpy as np
 import pytest
@@ -11,7 +12,7 @@ from drnb.embed.context import EmbedContext
 from drnb.eval.base import EvalResult
 from drnb.experiment import Experiment, merge_experiments, read_experiment
 from drnb.experiment.common import expected_eval_labels, param_signature
-from drnb.experiment.persistence import LazyResult, experiment_dir
+from drnb.experiment.persistence import LazyResult
 
 
 def _install_dummy_pipeline(monkeypatch, calls):
@@ -163,12 +164,12 @@ def test_resume_rejects_damaged_archives_without_replacing_them(
         meta = json.loads(index.read_text())
         meta["entries"]["coords"] = {"type": "npz", "file": coords.name}
         index.write_text(json.dumps(meta))
-    # The length alone would miss this replacement.
+    # Keep the ZIP signature and size but destroy the archive directory.
     stat = coords.stat()
-    damaged = b"x" * stat.st_size
+    damaged = coords.read_bytes()[:4] + bytes(stat.st_size - 4)
     coords.write_bytes(damaged)
     os.utime(coords, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**10))
-    with pytest.raises(ValueError):
+    with pytest.raises(BadZipFile):
         read_experiment("trial").run()
     assert coords.read_bytes() == damaged
 
@@ -530,26 +531,17 @@ def test_merge_allows_union_and_missing(monkeypatch, tmp_path):
 
 def test_merge_fails_when_dest_exists_without_overwrite(monkeypatch, tmp_path):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
-    exp1 = Experiment(name="exp1")
-    exp1.drnb_home = tmp_path
-    exp1.add_dataset("ds1")
-    exp1.add_method(("dummy", {"params": {}}), name="dummy")
-    exp1.evaluations = []
-    res1 = {"coords": np.array([[0.0, 0.0]]), "context": None}
-    shard_rel = exp1._write_result_shard("dummy", "ds1", res1)
-    sig1 = param_signature(exp1.methods[0][0], exp1.evaluations)
-    exp1.results = {"dummy": {"ds1": res1}}
-    exp1.run_info = {
-        "dummy": {
-            "ds1": {"status": "completed", "signature": sig1, "shard": str(shard_rel)}
-        }
-    }
+    existing = tmp_path / "experiments" / "merged" / "result.txt"
+    existing.parent.mkdir(parents=True)
+    existing.write_text("original")
 
-    # create target dir to trigger the safety check
-    experiment_dir("merged", tmp_path, create=True)
-
-    with pytest.raises(ValueError):
-        merge_experiments(exp1, Experiment(name="exp2"), name="merged")
+    with pytest.raises(
+        ValueError, match="Destination experiment directory already exists"
+    ):
+        merge_experiments(
+            Experiment(name="exp1"), Experiment(name="exp2"), name="merged"
+        )
+    assert existing.read_text() == "original"
 
 
 def test_merge_raises_on_method_config_conflict(monkeypatch, tmp_path):
@@ -562,7 +554,7 @@ def test_merge_raises_on_method_config_conflict(monkeypatch, tmp_path):
     exp2.add_dataset("ds2")
     exp2.add_method(("dummy", {"params": {"alpha": 1}}), name="dup")
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Method 'dup' has conflicting configurations"):
         merge_experiments(exp1, exp2, name="merged-conflict", overwrite=True)
 
 

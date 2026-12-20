@@ -373,7 +373,7 @@ def _build_graph(req: sdk_protocol.PluginRequest) -> Graph | None:
         idx = np.load(neighbors.idx_path, allow_pickle=False).astype(
             np.int64, copy=False
         )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log(f"Failed to load precomputed knn: {exc}")
         return None
     return nn_to_graph(idx)

@@ -54,7 +54,7 @@ def _metadata_version(name: str | None) -> str | None:
         return metadata.version(candidate)
     except metadata.PackageNotFoundError:
         return None
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         log.debug("Version lookup failed for %s: %s", candidate, exc)
     return None
 
@@ -64,7 +64,7 @@ def _module_version(name: str | None) -> str | None:
         return None
     try:
         module = importlib.import_module(name)
-    except Exception:  # noqa: BLE001
+    except Exception:
         return None
     version = getattr(module, "__version__", None)
     if version is None:

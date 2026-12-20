@@ -251,7 +251,7 @@ def _run_plugin_process(
     quiet_plugin_logs: bool = False,
 ) -> None:
     try:
-        proc = subprocess.Popen(  # noqa: S603
+        proc = subprocess.Popen(
             cmd,
             cwd=cwd,
             text=True,
@@ -305,7 +305,7 @@ def _load_response(response_path: Path) -> dict[str, Any]:
         raise NNPluginWorkspaceError(f"plugin response not written to {response_path}")
     try:
         return json.loads(response_path.read_text(encoding="utf-8"))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise NNPluginWorkspaceError(
             f"invalid plugin response at {response_path}: {exc}"
         ) from exc

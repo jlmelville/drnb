@@ -58,13 +58,10 @@ def test_locally_scaled_neighbors():
     # Test that output distances are sorted
     assert np.all(np.diff(scaled_dist, axis=1) >= 0), "Distances should be sorted"
 
-    # Test error cases
-    with pytest.raises(ValueError):
-        # l cannot be greater than m
+    with pytest.raises(ValueError, match="l=3, m=2"):
         locally_scaled_neighbors(idx, dist, l=3, m=2)
 
-    with pytest.raises(ValueError):
-        # m cannot be greater than k
+    with pytest.raises(ValueError, match="m=5, k=4"):
         locally_scaled_neighbors(idx, dist, l=2, m=5)
 
 

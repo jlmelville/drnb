@@ -28,13 +28,13 @@ def run_plugin(
 
     try:
         request = load_request(args.request)
-    except Exception:  # noqa: BLE001
+    except Exception:
         traceback.print_exc(file=sys.stderr)
         sys.exit(1)
 
     try:
         response = handler(request)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         traceback.print_exc(file=sys.stderr)
         response = {"ok": False, "message": str(exc)}
 

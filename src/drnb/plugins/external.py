@@ -290,7 +290,7 @@ def _run_plugin_process(
     workspace: PluginWorkspace,
     method: str,
 ) -> None:
-    proc = subprocess.Popen(  # noqa: S603
+    proc = subprocess.Popen(
         cmd,
         cwd=cwd,
         text=True,
@@ -351,7 +351,7 @@ def _load_response(response_path: Path | str) -> dict[str, Any]:
         raise DrnbPluginProtocolError(f"plugin response not written to {path}")
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise DrnbPluginProtocolError(
             f"invalid plugin response at {path}: {exc}"
         ) from exc

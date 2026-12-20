@@ -57,13 +57,15 @@ def test_square_features_and_distances_use_distinct_graphs(tmp_path):
 
     reference = graph(features, metric="euclidean")
     np.testing.assert_allclose(graph(square, metric="euclidean"), reference)
-    with pytest.warns(UserWarning, match="precomputed metric"):
-        inferred = graph(square, ctx)
-        supplied = graph(square, ctx, metric="precomputed")
-        direct = graph(square, metric="precomputed")
+
+    def precomputed_graph(context=None, **kwargs):
+        with pytest.warns(UserWarning, match="precomputed metric"):
+            return graph(square, context, **kwargs)
+
+    direct = precomputed_graph(metric="precomputed")
     assert not np.allclose(reference, direct)
-    np.testing.assert_allclose(inferred, direct)
-    np.testing.assert_allclose(supplied, direct)
+    np.testing.assert_allclose(precomputed_graph(ctx), direct)
+    np.testing.assert_allclose(precomputed_graph(ctx, metric="precomputed"), direct)
 
 
 @pytest.mark.parametrize("source", ["metric_kwds", "precomputed_knn"])

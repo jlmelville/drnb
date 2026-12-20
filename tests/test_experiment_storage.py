@@ -18,14 +18,14 @@ def test_unnamed_experiment_leaves_other_experiments_alone(tmp_path, operation):
 
 @pytest.mark.parametrize("name", ["", ".", "..", "../other", "group/run"])
 def test_experiment_names_are_single_directory_names(tmp_path, name):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="single directory name"):
         experiment_dir(name, tmp_path)
 
 
 def test_shard_must_belong_to_the_selected_task(tmp_path):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="single directory name"):
         shard_dir("exp", tmp_path, "pca", "", None)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Unexpected shard path"):
         shard_dir("exp", tmp_path, "pca", "toy", {"shard": "results/pca/other"})
 
 
