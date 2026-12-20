@@ -140,10 +140,7 @@ def get_nbrs(
             f"Couldn't get exact {n_neighbors} neighbors"
             f" with metric '{metric}' for '{name}'"
         )
-    nbrs.idx = nbrs.idx[:, 1:]
-    if nbrs.dist is not None:
-        nbrs.dist = nbrs.dist[:, 1:]
-    return nbrs
+    return nbrs.peers(n_neighbors)
 
 
 def calculate_nbr_stats(

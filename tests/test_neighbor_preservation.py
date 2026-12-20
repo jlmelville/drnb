@@ -8,6 +8,7 @@ from numpy.testing import assert_allclose
 
 from drnb.embed.context import EmbedContext
 from drnb.embed.pipeline import EmbedPipelineExporter
+from drnb.eval.labelpres import get_nbr_idxs
 from drnb.eval.nbrpres import NbrPreservationEval, nbr_pres, nbr_presv, nn_accv
 from drnb.eval.soccur import SOccurrenceEval
 from drnb.eval.unbrpres import (
@@ -53,6 +54,18 @@ def test_raw_overlaps_and_self_inclusion():
     assert_allclose(
         unbr_presv(*args, include_self=True), [[1] * 5, [2 / 3, 1, 1, 2 / 3, 1 / 3]]
     )
+
+
+def test_direct_graphs_exclude_self_by_id_without_reordering_peers():
+    # Self may be first, later or absent at the cutoff.
+    raw = np.array([[1, 0, 2], [0, 3, 1], [2, 4, 3], [2, 1, 0], [2, 4, 1]])
+    peers = np.array([[1, 2], [0, 3], [4, 3], [2, 1], [2, 1]])
+    supplied = NearestNeighbors(raw.copy())
+    assert_allclose(get_nbr_idxs(X, 2, nbrs=supplied), peers)
+    assert_allclose(
+        nbr_presv(X, X, [1, 2], NearestNeighbors(peers), supplied), np.ones((2, 5))
+    )
+    np.testing.assert_array_equal(supplied.idx, raw)
 
 
 def test_overlap_counts_distinct_ids_and_uses_the_reference_width():

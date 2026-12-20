@@ -68,6 +68,38 @@ class NearestNeighbors:
             raise ValueError("Neighbor distances are required")
         return self.dist
 
+    def peers(self, n_neighbors: int | None = None) -> NearestNeighbors:
+        """Take up to n_neighbors other rows in rank order, keeping distances paired.
+
+        Use the largest common width when no size is requested. A supplied graph
+        can omit self entirely, or rank it after a tied or more similar peer.
+        """
+        if n_neighbors is not None and n_neighbors < 1:
+            raise ValueError("Request a positive number of neighbors")
+        if self.dist is not None and self.dist.shape != self.idx.shape:
+            raise ValueError("Neighbor indices and distances must have the same shape")
+        stop = None if n_neighbors is None else n_neighbors + 1
+        idx = self.idx[:, :stop]
+        dist = self.dist[:, :stop] if self.dist is not None else None
+        rows = np.arange(len(idx))[:, None]
+        if np.array_equal(idx[:, :1], rows):
+            # The usual self-first layout only needs views.
+            return NearestNeighbors(
+                idx[:, 1:], self.info, dist[:, 1:] if dist is not None else None
+            )
+
+        keep = idx != rows
+        width = int(keep.sum(axis=1).min(initial=idx.shape[1]))
+        if n_neighbors is not None:
+            width = min(width, n_neighbors)
+        keep &= keep.cumsum(axis=1) <= width
+        shape = (len(idx), width)
+        return NearestNeighbors(
+            idx[keep].reshape(shape),
+            self.info,
+            dist[keep].reshape(shape) if dist is not None else None,
+        )
+
 
 def neighbor_index_extent(idx: np.ndarray, n_items: int | None = None) -> int:
     """Check neighbor rows and return the smallest range covering their IDs."""
@@ -212,6 +244,8 @@ def put_self_first(
         "l1",
         "taxicab",
         "cosine",
+        "hamming",
+        "jaccard",
     ):
         return
     for row in np.flatnonzero(idx[:, 0] != np.arange(len(idx))):

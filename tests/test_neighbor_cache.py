@@ -10,6 +10,7 @@ from drnb.eval.soccur import SOccurrenceEval
 from drnb.eval.unbrpres import UndirectedNbrPreservationEval
 from drnb.io.pipeline import DatasetPipeline
 from drnb.neighbors import compute, nbrinfo
+from drnb.neighbors.hubness import get_nbrs
 from drnb.neighbors.pcaoverlap import create_overlap_curve
 from drnb.nnplugins import registry
 
@@ -108,6 +109,23 @@ def test_legacy_ties_match_fresh_self_queries_without_rewriting_files(tmp_path):
     np.testing.assert_allclose(cached.dist, np.abs(X - X[cached.idx, 0]))
     np.testing.assert_array_equal(np.load(path)[1], [0, 1])
     np.testing.assert_array_equal(np.load(nbrinfo.idx_to_dist(path)), dist)
+
+
+def test_cached_dot_ranking_only_drops_self_when_peers_are_requested(tmp_path):
+    (tmp_path / "nn").mkdir()
+    path = tmp_path / "nn/toy.3.dot.exact.pynndescentbf.idx.npy"
+    values = np.array([0.1, 0.4, 0.8, 0.2])
+    # The largest dot product belongs to row 2 for every query.
+    idx = np.tile([2, 1, 3], (len(values), 1))
+    dist = 1 - values[:, None] * values[idx]
+    np.save(path, idx)
+    np.save(nbrinfo.idx_to_dist(path), dist)
+    raw = compute.get_exact_neighbors("toy", 3, metric="dot", drnb_home=tmp_path)
+    np.testing.assert_array_equal(raw.idx, idx)
+    np.testing.assert_array_equal(raw.dist, dist)
+    peers = get_nbrs("toy", 2, metric="dot", drnb_home=tmp_path)
+    np.testing.assert_array_equal(peers.idx, [[2, 1], [2, 3], [1, 3], [2, 1]])
+    np.testing.assert_array_equal(peers.dist, 1 - values[:, None] * values[peers.idx])
 
 
 def test_dataset_neighbors_stay_in_the_selected_home(tmp_path, monkeypatch):

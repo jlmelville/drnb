@@ -167,6 +167,23 @@ def test_label_evaluator_uses_selected_target_and_metric(
     )
 
 
+@pytest.mark.parametrize("metric", ["hamming", "jaccard"])
+def test_tied_binary_rows_only_vote_for_other_samples(tmp_path, metric):
+    data = np.array(
+        [[1, 0, 0], [1, 0, 0], [0, 1, 1], [0, 1, 1], [0, 1, 1], [0, 1, 0]],
+        dtype=np.float32,
+    )
+    (tmp_path / "data").mkdir()
+    target = tmp_path / "data/toy-target.npy"
+    ctx = EmbedContext("toy", "demo", drnb_home=tmp_path)
+    evaluator = LabelPreservationEval(metric=metric, n_neighbors=[1, 2])
+    np.save(target, np.arange(len(data)))
+    assert_array_equal(evaluator.evaluatev(data, data, ctx), np.zeros((2, 6)))
+    # Other rows at distance zero are genuine peers.
+    np.save(target, [0, 0, 1, 1, 1, 2])
+    assert_array_equal(evaluator.evaluatev(data, data, ctx)[0], [1, 1, 1, 1, 1, 0])
+
+
 def test_missing_target_does_not_score_row_ids(tmp_path):
     coords = np.eye(3)
     (tmp_path / "data").mkdir()

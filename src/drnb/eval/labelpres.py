@@ -131,25 +131,21 @@ def get_nbr_idxs(
     object to get the indices. Otherwise, it will calculate the nearest neighbors using
     the specified method and metric. The return value is an array where the ith row
     contains the indices of the nearest neighbors of the ith point in the data."""
-    n_calc_nbrs = n_nbrs + 1
-    calc_nbrs = True
     if nbrs is not None:
-        calc_nbrs = n_calc_nbrs > nbrs.idx.shape[1]
+        peers = nbrs.peers(n_nbrs)
+        if peers.idx.shape[1] == n_nbrs:
+            return peers.idx
 
-    if calc_nbrs:
-        nbrs = calculate_neighbors(
-            data=data,
-            n_neighbors=n_calc_nbrs,
-            metric=metric,
-            method=method,
-            return_distance=False,
-            method_kwds=method_kwds,
-            verbose=verbose,
-        )
-    if nbrs is None:
-        raise ValueError("nbrs is None")
-
-    return nbrs.idx[:, 1:n_calc_nbrs]
+    return calculate_neighbors(
+        data=data,
+        n_neighbors=n_nbrs,
+        include_self=False,
+        metric=metric,
+        method=method,
+        return_distance=False,
+        method_kwds=method_kwds,
+        verbose=verbose,
+    ).idx
 
 
 def get_counts(labels: np.ndarray | list[int]) -> np.ndarray:
