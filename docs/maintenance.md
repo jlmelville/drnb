@@ -187,11 +187,15 @@ Keep exception checks specific enough to distinguish the intended failure.
 Ruff flags broad exception assertions, ambiguous warning checks and unused
 `noqa` comments.
 
-The root ty check covers the package, scripts and both test directories. Plugin runners
-and SDK copies use their own environments. Run the same check as CI from the root.
+The root ty check covers the package, scripts and both test directories.
+The t-SNE job also checks the runner in its own environment. The root
+`uv run` supplies ty, so use `--python` to resolve the plugin's dependencies.
+Run these checks from the repository root.
 
 ```bash
 uv run --locked ty check --error-on-warning src scripts tests integration
+uv sync --locked --project plugins/tsne
+uv run --locked ty check --python plugins/tsne/.venv --error-on-warning plugins/tsne
 ```
 
 ## Checking notebooks
