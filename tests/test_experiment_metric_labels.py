@@ -11,7 +11,12 @@ from drnb.io.pipeline import create_data_pipeline
 
 def _pairs(home, name, *, evaluations=(), target=None):
     # Three well separated pairs. Every point votes for its partner at k=1.
-    rows = np.c_[np.repeat([1.0, 5.0, 13.0], 2), np.tile([0.0, 0.1], 3)]
+    rows = np.c_[
+        np.repeat([1.0, 5.0, 13.0], 2),
+        np.tile([0.0, 0.1], 3),
+        [0.01, 0, 0, 0.01, 0, 0],
+    ]
+    home.mkdir(exist_ok=True)
     if target is None:
         target = pd.DataFrame(
             {"first": np.repeat([0, 1, 2], 2), "second": np.tile([0, 1], 3)}
@@ -43,6 +48,68 @@ def test_edited_label_request_survives_checkpoint(monkeypatch, tmp_path, route):
     saved = read_experiment(exp.name)
     saved.run()
     assert read_experiment(exp.name).to_df().iloc[0, 0] == 0
+
+
+def test_merged_partial_fit_resumes_without_rescoring_offline_labels(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    lp = ("lp", {"n_neighbors": [1], "label_id": "first"})
+    source = _pairs(tmp_path, "source", evaluations=[lp, "gs"])
+    scores = source.result("pca", "pairs")["evaluations"]
+    expected = scores.pop().value
+    source.save()
+    (tmp_path / "data/pairs-target.feather").rename(tmp_path / "offline.feather")
+    merged = merge_experiments(read_experiment("source"), Experiment(name="empty"))
+    assert merged.status().loc["pairs", "pca"] == "evals_partial(1/2)"
+    merged.run()
+    label, global_score = read_experiment(merged.name).result("pca", "pairs")[
+        "evaluations"
+    ]
+    assert label.value == 1
+    assert global_score.value == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("change", ["order", "unrelated", "legacy", "selector"])
+def test_merge_checks_the_labels_used_to_score_the_fit(monkeypatch, tmp_path, change):
+    left, right = tmp_path / "left", tmp_path / "right"
+    monkeypatch.setenv("DRNB_HOME", str(left))
+    lp = ("lp", {"n_neighbors": [1], "label_id": "first"})
+    source = _pairs(left, "source", evaluations=[lp, "gs"])
+    scores = source.result("pca", "pairs")["evaluations"]
+    assert scores[0].value == 1
+    if change == "legacy":
+        scores[0].info.pop("label_digest", None)
+        source.save()
+    elif change == "selector":
+        scores[0].info["label_id"] = "second"
+        source.save()
+
+    # Identical class counts. Only the selected column and row order matter.
+    paired = [0, 0, 1, 1, 2, 2]
+    permuted = change in ("order", "selector")
+    target = pd.DataFrame(
+        {
+            "first": [0, 1, 0, 2, 1, 2] if permuted else paired,
+            "second": paired if change == "selector" else np.arange(6),
+        }
+    )
+    other = _pairs(right, "other", target=target)
+    merged = merge_experiments(read_experiment("source"), other, name="both")
+    merged.save()
+    saved = read_experiment("both")
+    assert saved.status().loc["pairs", "pca"] == (
+        "completed" if change == "unrelated" else "evals_partial(1/2)"
+    )
+    saved.run()
+    result = read_experiment("both").result("pca", "pairs")
+    assert result["context"].drnb_home == right
+    np.testing.assert_array_equal(
+        result["coords"], other.result("pca", "pairs")["coords"]
+    )
+    label, global_score = result["evaluations"]
+    assert label.value == (0 if permuted else 1)
+    assert global_score.value == scores[1].value
 
 
 def _nnp(metric):

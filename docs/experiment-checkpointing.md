@@ -88,9 +88,21 @@ within a task are an error.
   - For the same method and dataset, combines distinct scores only when the coordinates match exactly. Use distinct method names to compare different embeddings. The second experiment retains precedence for a repeated full label.
   - Only tasks that still match their source settings can contribute scores to
     another fit. Pending changes stay pending through a merge.
+  - A label preservation score records its selected column and a digest of the
+    class codes in row order. To transfer it, drnb checks the requested column
+    against the labels in the retained fit's data folder. Changing an unrelated
+    column has no effect. If the labels differ, the file is offline or an older
+    score lacks this information, the label score stays pending. Restore the
+    intended target file before running the merged experiment.
   - Recomputes status/eval counts against the merged evaluation set; partial evals stay partial until rerun.
   - Errors if the destination experiment directory already exists and `overwrite` is `False`.
   - Raises a `ValueError` when the same method name exists in both sources with different configurations; rename the method or align configs before merging.
+
+The label check applies to transfers even with `assume_same_input=True`.
+Reading historical scores and resuming a completed task with unchanged
+settings do not require the live target file. If you deliberately replace
+the labels and want fresh scores, start a fresh `Experiment` under a new name.
+Saving a copy preserves the existing scores.
 
 ## Helpers
 
