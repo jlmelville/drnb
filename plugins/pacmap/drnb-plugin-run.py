@@ -62,7 +62,7 @@ def _load_neighbors(
                 else None
             )
             return idx, dist
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.warning(
                 "Cannot read precomputed neighbors (%s). "
                 "Falling back to a new search. Use .npy files for cached neighbors.",

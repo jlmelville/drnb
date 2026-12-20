@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from glob import escape
 from pathlib import Path
 from typing import Self
 
@@ -112,9 +113,9 @@ class TripletInfo:
 
     def dist_path(self, metric: str = "l2") -> Path:
         """Return the path to the distance file."""
-        components = self.idx_path.name.split(".")
-        components[3] = metric
-        return self.idx_path.parent / ".".join(components)
+        parts = self.idx_path.name.rsplit(".", 2)
+        parts[-2] = metric
+        return self.idx_path.with_name(".".join(parts))
 
     def read_array(self, path: Path, verbose: bool = False) -> np.ndarray:
         """Read the chosen file without searching again across formats."""
@@ -149,8 +150,8 @@ class TripletInfo:
         cls, triplet_path: Path, ignore_bad_path: bool = False
     ) -> Self | None:
         """Create a TripletInfo object from a triplet file path."""
-        items = triplet_path.stem.split(".")
-        if len(items) != 4:
+        items = triplet_path.stem.rsplit(".", 3)
+        if len(items) != 4 or not items[1].isdecimal() or not items[2].isdecimal():
             msg = f"Unknown triplet file format: {triplet_path}"
             if ignore_bad_path:
                 log.warning(msg)
@@ -182,20 +183,18 @@ def find_triplet_files(
 
     if not triplet_dir_path.exists():
         return []
-    triplet_file_paths = sorted(triplet_dir_path.glob(name + ".*.idx.*"))
+    triplet_file_paths = sorted(triplet_dir_path.glob(f"{escape(name)}.*.idx.*"))
     triplet_infos = [
         TripletInfo.from_path(triplet_file_path, ignore_bad_path=True)
         for triplet_file_path in triplet_file_paths
         if triplet_file_path.suffix in {".npy", ".pkl", ".csv"}
     ]
-    triplet_infos = [info for info in triplet_infos if info is not None]
-    if not triplet_infos:
-        return triplet_infos
-
     triplet_infos = [
         info
         for info in triplet_infos
-        if info.n_triplets_per_point == n_triplets_per_point
+        if info is not None
+        and info.name == name
+        and info.n_triplets_per_point == n_triplets_per_point
     ]
     if not triplet_infos:
         return triplet_infos

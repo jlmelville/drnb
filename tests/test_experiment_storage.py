@@ -18,14 +18,14 @@ def test_unnamed_experiment_leaves_other_experiments_alone(tmp_path, operation):
 
 @pytest.mark.parametrize("name", ["", ".", "..", "../other", "group/run"])
 def test_experiment_names_are_single_directory_names(tmp_path, name):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="single directory name"):
         experiment_dir(name, tmp_path)
 
 
 def test_shard_must_belong_to_the_selected_task(tmp_path):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="single directory name"):
         shard_dir("exp", tmp_path, "pca", "", None)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Unexpected shard path"):
         shard_dir("exp", tmp_path, "pca", "toy", {"shard": "results/pca/other"})
 
 
@@ -47,6 +47,76 @@ def _save_pca(name, value, *, whiten=False):
 
 def _read_coords(name):
     return read_experiment(name).results["pca"]["toy"]["coords"]
+
+
+def test_method_names_must_have_separate_shards(monkeypatch, tmp_path):
+    from drnb.io.pipeline import create_data_pipeline
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    rows = np.random.default_rng(721).normal(size=(32, 8))
+    create_data_pipeline("npy").run("toy", rows)
+    exp = Experiment(name="compare", datasets=["toy"])
+    exp.add_method("randproj", params={"random_state": 11}, name="RP")
+    exp.add_method("randproj", params={"random_state": 22}, name="rp")
+    if (tmp_path / "DATA").exists():
+        with pytest.raises(ValueError, match="RP.*rp|rp.*RP"):
+            exp.run()
+        assert not (tmp_path / "experiments/compare").exists()
+    else:
+        exp.run()
+        saved = read_experiment("compare")
+        assert not np.array_equal(
+            saved.result("RP", "toy")["coords"], saved.result("rp", "toy")["coords"]
+        )
+
+
+def test_case_alias_cannot_clear_another_task_or_experiment(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    exp = _save_pca("saved", 1)
+    if not (tmp_path / "experiments/Saved").exists():
+        pytest.skip("Distinct filenames on this filesystem")
+    with pytest.raises(ValueError, match="pca"):
+        exp.clear_task("PCA", "toy")
+    with pytest.raises(ValueError, match="toy"):
+        exp.clear_task("pca", "Toy")
+    with pytest.raises(ValueError, match="saved"):
+        Experiment(name="Saved", warn_on_existing=False).clear_storage()
+    np.testing.assert_array_equal(_read_coords("saved"), [[1, 1]])
+
+
+def test_merge_replaces_saved_settings_alongside_results(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    first = _save_pca("first", 1)
+    second = Experiment(name="second", datasets=["toy"])
+    second.add_method("pca", name="other")
+    second.results = {"other": {"toy": {"coords": np.array([[2, 1.0]])}}}
+    _save_pca("dest", 3, whiten=True)
+
+    merge_experiments(first, second, name="dest", overwrite=True)
+    saved = read_experiment("dest")
+    assert saved.methods == first.methods + second.methods
+    np.testing.assert_array_equal(saved.result("pca", "toy")["coords"], [[1, 1]])
+    np.testing.assert_array_equal(saved.result("other", "toy")["coords"], [[2, 1]])
+    saved.run()  # Both fits are complete. No source data is available to refit.
+
+
+def test_merge_checks_case_aliases_before_overwriting(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    first = _save_pca("first", 1)
+    second = Experiment(name="second", datasets=["toy"])
+    second.add_method("pca", name="PCA")
+    second.results = {"PCA": {"toy": {"coords": np.array([[2, 1.0]])}}}
+    second.save()
+    _save_pca("dest", 3)
+    if (tmp_path / "experiments/Dest").exists():
+        with pytest.raises(ValueError, match="PCA.*pca|pca.*PCA"):
+            merge_experiments(first, second, name="dest", overwrite=True)
+        np.testing.assert_array_equal(_read_coords("dest"), [[3, 1]])
+    else:
+        merge_experiments(first, second, name="dest", overwrite=True)
+        saved = read_experiment("dest")
+        np.testing.assert_array_equal(saved.result("pca", "toy")["coords"], [[1, 1]])
+        np.testing.assert_array_equal(saved.result("PCA", "toy")["coords"], [[2, 1]])
 
 
 @pytest.mark.parametrize("name", ["first", "second"])

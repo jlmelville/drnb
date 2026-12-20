@@ -117,10 +117,12 @@ def normalize_l2(data: np.ndarray, eps: float = 1e-8) -> np.ndarray:
     return data / (np.linalg.norm(data, axis=1, keepdims=True) + eps)
 
 
-def pca(data: np.ndarray, n_components: int) -> np.ndarray:
+def pca(
+    data: np.ndarray, n_components: int, *, random_state: int | None = None
+) -> np.ndarray:
     """Run PCA on the data and reduce to n_components."""
     log.info("Reducing initial dimensionality to %d", n_components)
-    reducer = PCA(n_components=n_components).fit(data)
+    reducer = PCA(n_components=n_components, random_state=random_state).fit(data)
     varex = float(np.sum(reducer.explained_variance_ratio_) * 100.0)
     log.info(
         "PCA: %d components explain %.2f%% of variance",

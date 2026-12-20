@@ -4,12 +4,12 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-import scipy.sparse
 from numba import njit
 from scipy.sparse.csgraph import connected_components
 
 from drnb._numba import prange
 from drnb.dimension import mle_global
+from drnb.graph import nn_to_sparse
 from drnb.io import data_relative_path
 from drnb.io.dataset import get_dataset_info, list_available_datasets
 from drnb.log import log
@@ -79,81 +79,6 @@ def n_components(
     return connected_components(csgraph=wadj_graph, directed=True, return_labels=False)
 
 
-def nn_to_sparse(
-    nbrs: np.ndarray | tuple | NearestNeighbors,
-    symmetrize: Literal["or", "and", "mean"] | None = None,
-) -> scipy.sparse.coo_matrix:
-    """Convert nearest neighbors to a sparse matrix. Optionally symmetrize the matrix.
-    Symmetrization can be "or" (undirected), "and" (mutual), or "mean" (average).
-    """
-    if isinstance(nbrs, np.ndarray):
-        idx = nbrs
-        dist = None
-    elif isinstance(nbrs, (list, tuple)):
-        idx = nbrs[0]
-        dist = nbrs[1]
-    else:
-        idx = nbrs.idx
-        dist = nbrs.dist
-    validate_neighbor_indices(idx)
-    if dist is not None and dist.shape != idx.shape:
-        raise ValueError("Neighbor indices and distances must have the same shape")
-
-    # COO keeps repeated edges and explicit zeros. Copy the data so edits to
-    # the sparse graph cannot mutate the original neighbor lists.
-    n_items, width = idx.shape
-    rows = np.repeat(np.arange(n_items, dtype=np.int32), width)
-    cols = idx.astype(np.int32, order="C").ravel()
-    vals = (
-        np.ones(idx.size, dtype=np.float32)
-        if dist is None
-        else dist.astype(np.float32, order="C").ravel()
-    )
-    dmat = scipy.sparse.coo_matrix((vals, (rows, cols)), shape=(n_items, n_items))
-
-    if symmetrize is not None:
-        # convert the asymmetric adjacency matrix to symmetric
-        if symmetrize == "or":
-            # not sure there is a common word for this relationship: undirected?
-            # (i needs to be a neighbor of j OR vice versa)
-            dmat = dmat.maximum(dmat.transpose()).tocoo()
-        elif symmetrize == "and":
-            # use mutual neighbors (i needs to be a neighbor of j AND vice versa)
-            dmat = dmat.minimum(dmat.transpose()).tocoo()
-        elif symmetrize == "mean":
-            rows, cols = dmat.row, dmat.col
-            values = dmat.data
-
-            # Concatenating the (row, col, value) with (col, row, value)
-            all_rows = np.concatenate([rows, cols])
-            all_cols = np.concatenate([cols, rows])
-            all_values = np.concatenate([values, values])
-
-            # Create a coordinate matrix for all these values
-            new_coo = scipy.sparse.coo_matrix(
-                (all_values, (all_rows, all_cols)), shape=dmat.shape
-            )
-
-            # Find duplicates and average the values
-            rows, cols = np.unique(
-                np.vstack([new_coo.row, new_coo.col]), axis=1, return_inverse=True
-            )
-            split_cols = np.split(cols, 2)
-            rows = split_cols[0]
-            cols = split_cols[1]
-            sum_values = np.bincount(rows * dmat.shape[1] + cols, weights=new_coo.data)
-            count_values = np.bincount(rows * dmat.shape[1] + cols)
-            mean_values = sum_values / count_values
-
-            # Create the new symmetrized COO matrix
-            dmat = scipy.sparse.coo_matrix(
-                (mean_values, (rows, cols)), shape=dmat.shape
-            )
-        else:
-            raise ValueError(f"Unknown symmetrization '{symmetrize}'")
-    return dmat
-
-
 # https://stackoverflow.com/a/38547818/4096483
 def describe(df: pd.Series | np.ndarray, count_zeros=True) -> pd.Series:
     """Describe a pandas Series or numpy array, including skewness and count of zeros."""
@@ -215,10 +140,7 @@ def get_nbrs(
             f"Couldn't get exact {n_neighbors} neighbors"
             f" with metric '{metric}' for '{name}'"
         )
-    nbrs.idx = nbrs.idx[:, 1:]
-    if nbrs.dist is not None:
-        nbrs.dist = nbrs.dist[:, 1:]
-    return nbrs
+    return nbrs.peers(n_neighbors)
 
 
 def calculate_nbr_stats(

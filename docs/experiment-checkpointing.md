@@ -2,6 +2,22 @@
 
 This document describes how experiments are persisted (pickle-free), what files get written, and how checkpointing behaves during runs, merges, and partial evaluation reruns.
 
+## Restarting a comparison
+
+Use a fresh name for a new comparison. Calling `Experiment(name=...)` creates
+an empty experiment even if that directory exists. Running it can replace the
+saved task list and results.
+
+To resume after the first checkpoint, set `DRNB_HOME` to the original home
+and reopen the saved experiment with its printed name.
+
+```python
+from drnb.experiment import read_experiment
+
+experiment = read_experiment("my-comparison")
+experiment.run()
+```
+
 ## Storage Layout
 
 All files live under `DRNB_HOME/experiments/<name>/`:
@@ -28,7 +44,10 @@ experiment's checkpoints and cleanup in the same location.
   - `signature`: stable hash of method config + evaluations (drives skip/rerun)
   - `shard`: relative path to the shard directory
   - `evals_completed` / `evals_expected`: counts for partial-eval tracking
-  - `version_info`: embedder version payload (`package`, `version`)
+  - `version_info`: package and version for one embedder, or a list in execution
+    order for a chain. Plugin versions come from the runner. Use
+    `exp.versions(as_df=True)` for one row per component. Earlier checkpoints
+    can lack version information for intermediate steps.
 
 ## Shards
 
@@ -36,6 +55,13 @@ Each shard directory holds:
 - `result.json` describing each entry (`coords`, `evaluations`, `context`, etc.) and how to load it (`npz`, `json`, `eval_results`, `context`, etc.).
 - One `.npz` per array field (e.g., `coords.npz`).
 - JSON entries such as `version_info` are stored alongside evaluations/context so version metadata travels with the shard.
+
+New array entries include the file size and modification time under `stat`.
+On resume, drnb can skip a completed fit without opening unchanged arrays.
+It reads changed files and older arrays without these hints to check that
+they still load. An unreadable archive stops the run. This check cannot
+detect damage that preserves both the size and modification time until
+you load the array, for example with `exp.result(method, dataset)`.
 
 ## Runtime Behavior
 
@@ -48,8 +74,23 @@ Each shard directory holds:
   - `missing`: no coords stored.
   - `evals_partial`: coords present, some evals missing (counts recorded).
   - `completed`: coords present and all expected evals found (0/0 evals also counts as complete).
-- `status()` reports a DataFrame; partial evals render as `evals_partial(x/y)`.
-- `run_info` is rewritten to `manifest.json` after each dataset; shards are written immediately when produced.
+- `status()` reports partial evaluations as `evals_partial(x/y)`. A saved fit
+  appears as `stale` when its recorded settings no longer match the request or
+  its signature is missing. The saved coordinates and scores remain readable.
+- Each new or repaired task updates its shard and `manifest.json` immediately.
+  A resume with no work leaves an unchanged manifest alone. Changes to the
+  dataset or method order are saved even when every task is complete.
+
+If a saved array is missing, drnb refits the task. When the remaining
+`result.json` identifies the original input, drnb checks the prepared rows
+before replacing the fit. Restore the original data or use a new experiment
+name if they differ. Without that index the input check is unavailable.
+
+Editing a method or an evaluation changes what the next `run()` will compute.
+Saving those settings, including under a new name, preserves the signature of
+the work already done. For example, changing a label column can leave the
+score heading unchanged. Run the experiment before interpreting that score
+as a result for the new column.
 
 ## Comparing metrics
 
@@ -76,11 +117,27 @@ within a task are an error.
 ## Merge Behavior
 
 - `merge_experiments(exp1, exp2, name, overwrite=False)`:
-  - Copies shards into the destination experiment directory (overwriting shard paths when `overwrite=True`).
+  - Saves the merged results and manifest before returning. You can immediately
+    reopen the destination with `read_experiment(name)`. With `overwrite=True`,
+    the merged settings and results replace the previous experiment there.
   - For the same method and dataset, combines distinct scores only when the coordinates match exactly. Use distinct method names to compare different embeddings. The second experiment retains precedence for a repeated full label.
+  - Only tasks that still match their source settings can contribute scores to
+    another fit. Pending changes stay pending through a merge.
+  - A label preservation score records its selected column and a digest of the
+    class codes in row order. To transfer it, drnb checks the requested column
+    against the labels in the retained fit's data folder. Changing an unrelated
+    column has no effect. If the labels differ, the file is offline or an older
+    score lacks this information, the label score stays pending. Restore the
+    intended target file before running the merged experiment.
   - Recomputes status/eval counts against the merged evaluation set; partial evals stay partial until rerun.
   - Errors if the destination experiment directory already exists and `overwrite` is `False`.
   - Raises a `ValueError` when the same method name exists in both sources with different configurations; rename the method or align configs before merging.
+
+The label check applies to transfers even with `assume_same_input=True`.
+Reading historical scores and resuming a completed task with unchanged
+settings do not require the live target file. If you deliberately replace
+the labels and want fresh scores, start a fresh `Experiment` under a new name.
+Saving a copy preserves the existing scores.
 
 ## Helpers
 

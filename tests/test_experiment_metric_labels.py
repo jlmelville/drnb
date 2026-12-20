@@ -2,9 +2,114 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from drnb.embed.context import EmbedContext
 from drnb.eval.base import EvalResult
 from drnb.experiment import Experiment, merge_experiments, read_experiment
 from drnb.experiment.report import results_to_df
+from drnb.io.pipeline import create_data_pipeline
+
+
+def _pairs(home, name, *, evaluations=(), target=None):
+    # Three well separated pairs. Every point votes for its partner at k=1.
+    rows = np.c_[
+        np.repeat([1.0, 5.0, 13.0], 2),
+        np.tile([0.0, 0.1], 3),
+        [0.01, 0, 0, 0.01, 0, 0],
+    ]
+    home.mkdir(exist_ok=True)
+    if target is None:
+        target = pd.DataFrame(
+            {"first": np.repeat([0, 1, 2], 2), "second": np.tile([0, 1], 3)}
+        )
+    create_data_pipeline("npy", drnb_home=home, target_export="feather").run(
+        "pairs", rows, target=target
+    )
+    exp = Experiment(name=name, datasets=["pairs"], drnb_home=home)
+    exp.add_evaluations(list(evaluations))
+    exp.add_method("pca")
+    exp.run()
+    return exp
+
+
+@pytest.mark.parametrize("route", ["save", "merge", "donor", "recipient"])
+def test_edited_label_request_survives_checkpoint(monkeypatch, tmp_path, route):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    lp = ("lp", {"n_neighbors": [1], "label_id": "first"})
+    exp = _pairs(tmp_path, "source", evaluations=[lp])
+    assert exp.to_df().iloc[0, 0] == 1
+    exp.evaluations[0][1]["label_id"] = "second"
+    if route == "merge":
+        exp = merge_experiments(exp, Experiment(name="empty"))
+    elif route == "donor":
+        exp = merge_experiments(exp, _pairs(tmp_path, "other"))
+    elif route == "recipient":
+        exp = merge_experiments(_pairs(tmp_path, "other"), exp)
+    exp.save()
+    saved = read_experiment(exp.name)
+    saved.run()
+    assert read_experiment(exp.name).to_df().iloc[0, 0] == 0
+
+
+def test_merged_partial_fit_resumes_without_rescoring_offline_labels(
+    monkeypatch, tmp_path
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    lp = ("lp", {"n_neighbors": [1], "label_id": "first"})
+    source = _pairs(tmp_path, "source", evaluations=[lp, "gs"])
+    scores = source.result("pca", "pairs")["evaluations"]
+    expected = scores.pop().value
+    source.save()
+    (tmp_path / "data/pairs-target.feather").rename(tmp_path / "offline.feather")
+    merged = merge_experiments(read_experiment("source"), Experiment(name="empty"))
+    assert merged.status().loc["pairs", "pca"] == "evals_partial(1/2)"
+    merged.run()
+    label, global_score = read_experiment(merged.name).result("pca", "pairs")[
+        "evaluations"
+    ]
+    assert label.value == 1
+    assert global_score.value == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("change", ["order", "unrelated", "legacy", "selector"])
+def test_merge_checks_the_labels_used_to_score_the_fit(monkeypatch, tmp_path, change):
+    left, right = tmp_path / "left", tmp_path / "right"
+    monkeypatch.setenv("DRNB_HOME", str(left))
+    lp = ("lp", {"n_neighbors": [1], "label_id": "first"})
+    source = _pairs(left, "source", evaluations=[lp, "gs"])
+    scores = source.result("pca", "pairs")["evaluations"]
+    assert scores[0].value == 1
+    if change == "legacy":
+        scores[0].info.pop("label_digest", None)
+        source.save()
+    elif change == "selector":
+        scores[0].info["label_id"] = "second"
+        source.save()
+
+    # Identical class counts. Only the selected column and row order matter.
+    paired = [0, 0, 1, 1, 2, 2]
+    permuted = change in ("order", "selector")
+    target = pd.DataFrame(
+        {
+            "first": [0, 1, 0, 2, 1, 2] if permuted else paired,
+            "second": paired if change == "selector" else np.arange(6),
+        }
+    )
+    other = _pairs(right, "other", target=target)
+    merged = merge_experiments(read_experiment("source"), other, name="both")
+    merged.save()
+    saved = read_experiment("both")
+    assert saved.status().loc["pairs", "pca"] == (
+        "completed" if change == "unrelated" else "evals_partial(1/2)"
+    )
+    saved.run()
+    result = read_experiment("both").result("pca", "pairs")
+    assert result["context"].drnb_home == right
+    np.testing.assert_array_equal(
+        result["coords"], other.result("pca", "pairs")["coords"]
+    )
+    label, global_score = result["evaluations"]
+    assert label.value == (0 if permuted else 1)
+    assert global_score.value == scores[1].value
 
 
 def _nnp(metric):
@@ -15,7 +120,7 @@ EUCLIDEAN = "nnp-15-noself-euclidean"
 COSINE = "nnp-15-noself-cosine"
 
 
-def _save(name, metric, value, dataset="toy", offset=0):
+def _save(name, metric, value, dataset="toy", offset=0, *, input_digest=None):
     exp = Experiment(name=name, datasets=[dataset], evaluations=[_nnp(metric)])
     exp.add_method("pca")
     result = EvalResult("NNP", f"nnp-15-noself-{metric}", value)
@@ -27,14 +132,18 @@ def _save(name, metric, value, dataset="toy", offset=0):
             }
         }
     }
+    if input_digest is not None:
+        exp.results["pca"][dataset]["context"] = EmbedContext(
+            dataset, "pca", input_digest=input_digest
+        )
     exp.save()
     return read_experiment(name)
 
 
 def test_merge_preserves_distinct_scores_for_the_same_embedding(tmp_path, monkeypatch):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
-    first = _save("one", "euclidean", 0.25)
-    second = _save("two", "cosine", 0.5)
+    first = _save("one", "euclidean", 0.25, input_digest="a")
+    second = _save("two", "cosine", 0.5, input_digest="a")
     assert first.to_df().loc["toy", ("pca", "nnp-15")] == 0.25
     comparison = merge_experiments(first, second, name="both")
     comparison.save()
@@ -67,7 +176,39 @@ def test_merge_cannot_mix_scores_from_different_coordinates(tmp_path, monkeypatc
     first = _save("one", "euclidean", 0.25)
     second = _save("two", "cosine", 0.5, offset=1)
     with pytest.raises(ValueError, match="coordinates"):
-        merge_experiments(first, second)
+        merge_experiments(first, second, assume_same_input=True)
+
+
+@pytest.mark.parametrize("inputs", [(None, "a"), ("a", None), (None, None)])
+def test_pooling_scores_requires_verified_inputs_or_confirmation(
+    tmp_path, monkeypatch, inputs
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    first = _save("one", "euclidean", 0.25, input_digest=inputs[0])
+    second = _save("two", "cosine", 0.5, input_digest=inputs[1])
+    with pytest.raises(ValueError, match="assume_same_input"):
+        merge_experiments(first, second, name="both")
+    merge_experiments(first, second, name="both", assume_same_input=True).save()
+    scores = read_experiment("both").to_df()["pca"]
+    assert scores.loc["toy"].to_dict() == {EUCLIDEAN: 0.25, COSINE: 0.5}
+
+
+def test_merge_checks_features_even_when_coordinates_match(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    first = _save("one", "euclidean", 0.25, input_digest="a")
+    second = _save("two", "cosine", 0.5, input_digest="b")
+    # The first dataset can be copied. The conflict is in the second dataset.
+    early = _save("early", "euclidean", 0.125, dataset="other")
+    left = merge_experiments(early, first)
+    _save("dest", "euclidean", 0.75, dataset="other")
+    with pytest.raises(ValueError, match="different inputs"):
+        merge_experiments(left, second, name="dest", overwrite=True)
+    assert read_experiment("dest").to_df().iloc[0, 0] == 0.75
+
+    with pytest.raises(ValueError, match="different inputs"):
+        merge_experiments(first, second, name="retry", assume_same_input=True)
+    same = _save("another", "cosine", 0.5, input_digest="a")
+    assert merge_experiments(first, same, name="retry").to_df().shape == (1, 2)
 
 
 def test_run_rejects_duplicate_full_labels_before_embedding(tmp_path):

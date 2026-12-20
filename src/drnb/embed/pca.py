@@ -21,6 +21,10 @@ class Pca(drnb.embed.base.Embedder):
         if self.random_state is not None:
             params["random_state"] = self.random_state
 
+        # In-place centering must not change inputs used by later steps and scores.
+        if not params.get("copy", True):
+            x = x.copy()
+
         return drnb.embed.fit_transform_embed(
             x, params, sklearn.decomposition.PCA, "PCA", n_components=2
         )

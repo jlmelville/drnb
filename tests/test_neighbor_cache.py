@@ -8,12 +8,35 @@ from drnb.embed.pipeline import EmbedPipelineExporter
 from drnb.eval.nbrpres import NbrPreservationEval
 from drnb.eval.soccur import SOccurrenceEval
 from drnb.eval.unbrpres import UndirectedNbrPreservationEval
-from drnb.io.pipeline import DatasetPipeline
+from drnb.io.pipeline import DatasetPipeline, create_data_pipeline
 from drnb.neighbors import compute, nbrinfo
+from drnb.neighbors.hubness import get_nbrs
 from drnb.neighbors.pcaoverlap import create_overlap_curve
 from drnb.nnplugins import registry
 
 X = np.array([[0.0], [0.0], [2.0], [5.0]])
+
+
+@pytest.mark.parametrize("fmt", ["npy", "csv", "legacy"])
+def test_reordered_rows_neither_read_nor_replace_a_named_graph(tmp_path, fmt):
+    x = np.array([[0.0], [2.0], [5.0], [12.0]])
+    if fmt == "legacy":
+        (tmp_path / "data").mkdir()
+        np.save(tmp_path / "data/toy-data.npy", x)
+    else:
+        create_data_pipeline(fmt, convert=False, drnb_home=tmp_path).run("toy", x)
+
+    def graph(data=None):
+        return compute.get_neighbors(
+            "toy", 2, data=data, method="sklearn", drnb_home=tmp_path
+        ).idx[:, 1]
+
+    np.testing.assert_array_equal(graph(x[::-1]), [1, 2, 3, 2])
+    with pytest.raises(ValueError, match="please provide data"):
+        graph()
+    np.testing.assert_array_equal(graph(x), [1, 0, 1, 2])
+    np.testing.assert_array_equal(graph(x[::-1]), [1, 2, 3, 2])
+    np.testing.assert_array_equal(graph(), [1, 0, 1, 2])
 
 
 def test_exact_preference_applies_only_to_usable_files(tmp_path):
@@ -48,6 +71,11 @@ def test_request_does_not_publish_an_impossible_width(tmp_path, monkeypatch):
     }
     assert len(list((tmp_path / "nn").iterdir())) == 2
 
+    request.file_types = ["csv", "unknown"]
+    with pytest.raises(ValueError, match="unknown"):
+        request.create_neighbors(X, "toy")
+    assert not list((tmp_path / "nn").glob("*.csv"))
+
 
 def test_equal_width_prefers_a_complete_numpy_pair(tmp_path):
     request = compute.NeighborsRequest(
@@ -64,6 +92,50 @@ def test_equal_width_prefers_a_complete_numpy_pair(tmp_path):
     assert idx.suffix == dist.suffix == ".npy"
     dist.unlink()
     assert read() == (idx.with_suffix(".pkl"), dist.with_suffix(".pkl"))
+
+
+@pytest.mark.parametrize("fmt", ["csv", "npz"])
+def test_cached_graph_keeps_integer_ids_and_paired_distances(tmp_path, fmt):
+    request = compute.NeighborsRequest(
+        method="sklearn", n_neighbors=[1, 3], file_types=[fmt]
+    )
+    request.create_neighbors(X, "toy", drnb_home=tmp_path)
+    for width in (1, 3):
+        graph = compute.get_exact_neighbors("toy", width, drnb_home=tmp_path)
+        assert graph.idx.shape == (len(X), width)
+        assert np.issubdtype(graph.idx.dtype, np.integer)
+        np.testing.assert_array_equal(graph.idx[:, 0], np.arange(len(X)))
+        np.testing.assert_allclose(
+            graph.require_distances(), np.abs(X - X[graph.idx, 0])
+        )
+
+
+def test_csv_neighbor_ids_accept_legacy_exponents_without_truncation(tmp_path):
+    path = tmp_path / "toy.2.euclidean.exact.sklearn.idx.csv"
+
+    def read(value):
+        np.savetxt(path, [[0, value], [1, 0]], delimiter=",")
+        return nbrinfo.read_neighbors(
+            tmp_path, "toy", n_neighbors=2, metric="euclidean", require_distance=False
+        )
+
+    graph = read(1)
+    assert graph is not None
+    np.testing.assert_array_equal(graph.idx, [[0, 1], [1, 0]])
+    for bad in (0.5, -1, 2):
+        with pytest.raises(ValueError, match="indices"):
+            read(bad)
+
+
+def test_active_embedding_graph_prefers_numpy_regardless_of_export_order(tmp_path):
+    request = compute.NeighborsRequest(
+        method="sklearn", n_neighbors=[3], file_types=["csv", "npy"]
+    )
+    request.create_neighbors(X, "toy", drnb_home=tmp_path, embedding=True)
+    info = nbrinfo.find_candidate_neighbors_info(
+        tmp_path / "nn", "toy", metric="euclidean", embedding_coords=X, prefer_npy=True
+    )
+    assert info and info.idx_path and info.idx_path.suffix == ".npy"
 
 
 def test_short_legacy_file_is_a_cache_miss(tmp_path):
@@ -108,6 +180,23 @@ def test_legacy_ties_match_fresh_self_queries_without_rewriting_files(tmp_path):
     np.testing.assert_allclose(cached.dist, np.abs(X - X[cached.idx, 0]))
     np.testing.assert_array_equal(np.load(path)[1], [0, 1])
     np.testing.assert_array_equal(np.load(nbrinfo.idx_to_dist(path)), dist)
+
+
+def test_cached_dot_ranking_only_drops_self_when_peers_are_requested(tmp_path):
+    (tmp_path / "nn").mkdir()
+    path = tmp_path / "nn/toy.3.dot.exact.pynndescentbf.idx.npy"
+    values = np.array([0.1, 0.4, 0.8, 0.2])
+    # The largest dot product belongs to row 2 for every query.
+    idx = np.tile([2, 1, 3], (len(values), 1))
+    dist = 1 - values[:, None] * values[idx]
+    np.save(path, idx)
+    np.save(nbrinfo.idx_to_dist(path), dist)
+    raw = compute.get_exact_neighbors("toy", 3, metric="dot", drnb_home=tmp_path)
+    np.testing.assert_array_equal(raw.idx, idx)
+    np.testing.assert_array_equal(raw.dist, dist)
+    peers = get_nbrs("toy", 2, metric="dot", drnb_home=tmp_path)
+    np.testing.assert_array_equal(peers.idx, [[2, 1], [2, 3], [1, 3], [2, 1]])
+    np.testing.assert_array_equal(peers.dist, 1 - values[:, None] * values[peers.idx])
 
 
 def test_dataset_neighbors_stay_in_the_selected_home(tmp_path, monkeypatch):

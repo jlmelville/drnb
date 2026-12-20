@@ -5,7 +5,6 @@ from typing import Any
 
 import numpy as np
 import pymde
-import scipy.sparse as sp
 import torch
 from drnb_plugin_sdk import protocol as sdk_protocol
 from drnb_plugin_sdk.helpers.logging import log, summarize_params
@@ -23,65 +22,6 @@ from pymde.preprocess.graph import Graph
 from pymde.recipes import _remove_anchor_anchor_edges
 
 VERSION_INFO = build_version_payload(package="pymde")
-
-
-def embed_pymde_nbrs(
-    x: np.ndarray, seed: int, params: dict, graph: Graph | None = None
-) -> np.ndarray:
-    """Embed using PyMDE with nearest neighbors."""
-    x = torch.from_numpy(x)
-
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    if seed is not None:
-        pymde.seed(seed)
-
-    if graph is not None:
-        log("Running preserve neighbors with knn")
-        embedder = _preserve_neighbors_knn(
-            graph, device=device, embedding_dim=2, **params
-        )
-    else:
-        log("Running PyMDE preserve neighbors")
-        embedder = pymde.preserve_neighbors(x, device=device, embedding_dim=2, **params)
-    embedded = embedder.embed().cpu().data.numpy()
-    log("Embedding completed")
-
-    return embedded
-
-
-# this code has been stitched together from various parts of pymde.preprocess
-def _idx_to_edgelist(idx: np.ndarray, canonicalize_edges: bool = True) -> np.ndarray:
-    n = idx.shape[0]
-    n_neighbors = idx.shape[1]
-    items = np.arange(n)
-    items = np.repeat(items, n_neighbors)
-    edges = np.stack([items, idx.flatten()], axis=1)
-
-    if canonicalize_edges:
-        flip_idx = edges[:, 0] > edges[:, 1]
-        edges[flip_idx] = np.stack(
-            [edges[flip_idx][:, 1], edges[flip_idx][:, 0]], axis=1
-        )
-    return edges
-
-
-def _edgelist_to_sparse(edgelist: np.ndarray) -> sp.csr_matrix:
-    n_items = edgelist.max() + 1
-    rows = edgelist[:, 0]
-    cols = edgelist[:, 1]
-    distances = np.ones(edgelist.shape[0], dtype=np.float32)
-    graph = sp.coo_matrix((distances, (rows, cols)), shape=(n_items, n_items))
-    graph = graph + graph.T
-    return graph.tocsr()
-
-
-def nn_to_graph(idx: np.ndarray) -> Graph:
-    """Convert neighbor index array to Graph."""
-    # ignore self neighbor
-    idx = idx[:, 1:]
-    edgelist = _idx_to_edgelist(idx)
-    csr = _edgelist_to_sparse(edgelist)
-    return Graph(csr)
 
 
 # Penalties that pymde explicitly recommends for repulsive (negative) weights.
@@ -360,23 +300,79 @@ def _load_init(req: sdk_protocol.PluginRequest, params: dict[str, Any]) -> None:
         params["init"] = np.load(init_path, allow_pickle=False)
 
 
-def _build_graph(req: sdk_protocol.PluginRequest) -> Graph | None:
+def _cached_graph(req: sdk_protocol.PluginRequest, n: int, k: int) -> Graph | None:
+    """Use the requested prefix of a drnb graph, whose first column is self."""
     if not req.options.use_precomputed_knn:
         return None
-
-    neighbors = resolve_neighbors(req)
-    if neighbors is None or not neighbors.idx_path:
-        log("No precomputed knn available; PyMDE will use its internal graph")
-        return None
-
     try:
-        idx = np.load(neighbors.idx_path, allow_pickle=False).astype(
-            np.int64, copy=False
-        )
-    except Exception as exc:  # noqa: BLE001
+        path = resolve_neighbors(req).idx_path
+        if not path:
+            return None
+        idx = np.load(path, allow_pickle=False, mmap_mode="r")
+    except (OSError, ValueError, EOFError) as exc:
         log(f"Failed to load precomputed knn: {exc}")
         return None
-    return nn_to_graph(idx)
+
+    if idx.ndim != 2 or idx.shape[0] != n or idx.shape[1] < k + 1:
+        log(f"PyMDE needs {n} rows with self and {k} peers")
+        return None
+
+    rows = np.arange(n)
+    peers = idx[:, 1 : k + 1]
+    if (
+        idx.dtype.kind not in "iu"
+        or not np.array_equal(idx[:, 0], rows)
+        or np.any(peers < 0)
+        or np.any(peers >= n)
+        or np.any(peers == rows[:, None])
+        or np.any(np.diff(np.sort(peers, axis=1)) == 0)
+    ):
+        log("Invalid cached neighbor indices for PyMDE")
+        return None
+
+    # PyMDE combines reciprocal votes into a single edge of weight two.
+    edges = np.column_stack((rows.repeat(k), peers.ravel()))
+    graph = Graph.from_edges(torch.from_numpy(edges), n_items=n)
+    log(f"PyMDE using {k} cached neighbors per point ({graph.n_edges} edges)")
+    return graph
+
+
+def _neighbor_problem(
+    req: sdk_protocol.PluginRequest,
+    x: torch.Tensor,
+    *,
+    n_neighbors: int | None = None,
+    max_distance: float | None = None,
+    knn_method: str | None = None,
+    verbose: bool = False,
+    **params: Any,
+) -> problem.MDE:
+    n = len(x)
+    if n < 2:
+        raise ValueError("PyMDE needs at least two points")
+    if n_neighbors is None:
+        # Match pymde.preserve_neighbors: target 1% of unordered pairs.
+        n_neighbors = max(5, min(15, (n - 1) // 200))
+    if (
+        isinstance(n_neighbors, bool)
+        or not isinstance(n_neighbors, int)
+        or n_neighbors < 1
+    ):
+        raise ValueError("n_neighbors must be a positive integer")
+    k = min(n_neighbors, n - 1)
+
+    graph = None
+    if max_distance is None and knn_method is None:
+        graph = _cached_graph(req, n, k)
+    if graph is None:
+        log(f"PyMDE computing {k} neighbors per point from features")
+        search = dict(max_distance=max_distance, knn_method=knn_method, verbose=verbose)
+        if not isinstance(params.get("init"), np.ndarray):
+            return pymde.preserve_neighbors(x, n_neighbors=k, **search, **params)
+        # The upstream recipe only accepts named starts. Keep supplied coordinates
+        # on this path even when a cache is missing or too narrow.
+        graph = preprocess.k_nearest_neighbors(x, k=k, **search)
+    return _preserve_neighbors_knn(graph, **params)
 
 
 def run_pymde(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
@@ -386,14 +382,16 @@ def run_pymde(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
     _load_init(req, params)
     _normalize_penalty_params(params)
     _normalize_constraint_param(params)
-    graph = _build_graph(req)
 
     seed = params.pop("seed", None)
-
+    if seed is not None:
+        pymde.seed(seed)
     log(f"Running PyMDE with params={summarize_params(params)}")
-    coords = embed_pymde_nbrs(x, seed=seed, params=params, graph=graph).astype(
-        np.float32, copy=False
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    embedder = _neighbor_problem(
+        req, torch.from_numpy(x), device=device, embedding_dim=2, **params
     )
+    coords = embedder.embed().detach().cpu().numpy().astype(np.float32, copy=False)
 
     return save_result_npz(req.output.result_path, coords, version=VERSION_INFO)
 

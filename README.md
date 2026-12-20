@@ -112,6 +112,27 @@ To format and lint tracked notebooks changed since `HEAD`, run
 `uv run --locked python scripts/check_notebooks.py --format`. See the
 [maintenance guide](docs/maintenance.md#checking-notebooks) for the pull request checks.
 
+### Notebook dependencies
+
+Ruff handles formatting outside the kernel. Older saved output can include cell timings
+from `autotime`. You can run the examples without `autotime` or `lab_black`.
+
+Check the imports and data sources before running an older notebook. The cells that
+import these packages need them in the kernel, even when a plugin has its own copy.
+
+| Notebook | Additional imports |
+| --- | --- |
+| `cytometry`, `galaxy10sdss`, `tomoradar` | `h5py` |
+| `isofaces`, `shuttle` | `ncompress` |
+| `cifar10act` | `torch`, `torchvision` |
+| `do-hubs-hurt` | `openTSNE` |
+
+Use a fresh `DRNB_HOME` when preparing data. The MNIST-1D, CIFAR-10 and
+Galaxy10 SDSS notebooks check download hashes. Other sources can change.
+The CIFAR-10 activation notebook requires trusted local weights. The Kazer
+and Stuart sections of `scrna-dr2020` need local string labels in feature
+row order. See the notes in those notebooks before running them.
+
 ### Rendered notebooks
 
 The [published articles](https://jlmelville.github.io/drnb/) show saved results. Some older
@@ -120,17 +141,71 @@ for preview and publishing instructions.
 
 ### Importing data
 
-Select the repository's `.venv` as your notebook kernel and make sure it inherits `DRNB_HOME`.
+For the walkthrough, point `DRNB_HOME` at a fresh directory before starting Jupyter.
+Select the repository's `.venv` as your kernel and use the same home for all three notebooks.
 Run [Iris](notebooks/data-pipeline/iris.ipynb) and [s1k](notebooks/data-pipeline/s1k.ipynb)
-from their notebook directory to prepare the datasets for the first comparison below. The
-[data pipelines](notebooks/data-pipeline) save features, plot labels, neighbors and triplets.
+from the repository root or their notebook directory. Both save features, plot labels,
+neighbors and triplets. If a dataset is already listed, these examples keep it as is.
+
+`create_default_pipeline()` writes NumPy arrays for features, neighbors and triplets, and
+Feather tables for labels. Use `create_default_pipeline(csv=True)` to also write CSV copies
+of all four. Existing CSV files remain readable. Preparing a dataset without CSV leaves any
+older CSV copies untouched.
+
+Keep a prepared CSV dataset with its `-pipeline.json` file. It records whether
+the CSV includes a header and the numeric feature type. For older or standalone
+files with ambiguous first rows, use `drnb.io.read_pandas_csv` with `header=0`
+for column names or `header=None` for raw rows. Check the row count against
+the original data before reusing a fit.
+
+Neighbor graphs can be saved as NPY, NPZ, pickle or CSV. Include `"npy"` in
+`file_types` for embedding plugins that read the graph directly.
+
+Use the stored spelling of dataset, experiment and method names. On a case-insensitive
+volume, names like `RP` and `rp` would write to the same directory. If an old experiment
+has conflicting names, keep the original folder intact and rerun the comparison under
+distinct names. Renaming a folder cannot recover overwritten results.
+
+You can add graph widths or metrics to the same input. If the features or row order change,
+use a new dataset name or refresh all saved graphs, triplets and labels together. The data
+pipeline stages replacements of prepared datasets, so allow space for a second copy during
+the write. Start a new experiment after changing the rows.
+
+For numeric features prepared and embedded with this version, drnb checks the ordered
+features recorded by the data pipeline before adding scores to a saved fit or plotting
+diagnostics from live data. If they differ, you can still read the original scores with
+`exp.to_df()` and plot the saved coordinates with `plot_embedding(result["coords"])`.
+Restore the original input to resume. Older checkpoints, custom feature files and edits
+outside the data pipeline lack this protection.
+
+Keep older experiments for reference. Before computing new scores or diagnostics
+on saved coordinates, check that the original features and row order still match.
+If you cannot establish that, prepare the data again and fit the methods you need
+under a new experiment name. Changing the evaluation list and calling `exp.run()`
+can refit a method and replace its saved result.
+
+When merging experiments, keep each fit's source folder available for missing scores
+and diagnostics. Different inputs can produce identical projected coordinates.
+`merge_experiments` therefore checks the original inputs before pooling scores for
+the same method and dataset. If either fit lacks that record, pass
+`assume_same_input=True` only after checking that the features and row order match.
+This option cannot override different coordinates or a known input mismatch.
+You can still compare separate methods side by side. `exp.to_df()` and `exp.plot()`
+warn when methods shown for the same dataset have different recorded inputs.
+Missing records alone are silent. Use `exp.plot(align=False)` if the rows do
+not correspond across methods.
 
 ### Embedding
 
-The first part of [Experiments](notebooks/basics/experiments.ipynb) compares PCA and random
-projection on Iris and s1k, then demonstrates how to resume a run. Use a fresh `DRNB_HOME` for
-this tutorial because it clears named experiments. The later t-SNE example also needs the
-[Penguins data](notebooks/data-pipeline/penguins.ipynb) and the t-SNE plugin.
+Use `create_pipeline(..., export="csv")` to export coordinates and other
+arrays as tables. The accompanying JSON report contains version information
+and any evaluation scores. Use `Experiment` to save a fit you can resume.
+
+Use **Run All** in [Experiments](notebooks/basics/experiments.ipynb) to compare PCA and
+random projection on Iris and s1k. Each run starts a new experiment, clears just its Iris
+PCA result and resumes it. Keep the printed name to reopen the comparison in a new kernel.
+To try the optional merge, prepare [Penguins](notebooks/data-pipeline/penguins.ipynb),
+install the t-SNE plugin and set `run_penguins = True` in the final section.
 See [plot options](notebooks/basics/plot-options.ipynb) and the
 [embedding examples](notebooks/embed-pipeline) for more.
 

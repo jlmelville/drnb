@@ -63,7 +63,7 @@ def test_create_neighbor_pairs_invalid_input():
     """Test create_neighbor_pairs with invalid inputs."""
     # Test with n_neighbors larger than input width
     nbr_idx = np.array([[0, 1], [1, 0]])
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="neighbor count must fit"):
         create_neighbor_pairs(nbr_idx, n_neighbors=3)
 
 

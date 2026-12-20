@@ -20,7 +20,7 @@ def create_evaluators(
     - "unnp": Undirected neighbourhood preservation evaluation
     - "soccur": Second-order occurrence evaluation
     - "lp": Label preservation evaluation
-    - "astress": Approximate stress evaluation
+    - "astress": Sampled stress. Compare scores at the same sample budget.
     - "exact-stress": Exact stress evaluation
     """
 

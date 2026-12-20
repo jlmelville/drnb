@@ -8,7 +8,14 @@ from numpy.testing import assert_allclose
 
 from drnb.embed.context import EmbedContext
 from drnb.embed.pipeline import EmbedPipelineExporter
-from drnb.eval.nbrpres import NbrPreservationEval, nbr_pres, nbr_presv, nn_accv
+from drnb.eval.labelpres import get_nbr_idxs
+from drnb.eval.nbrpres import (
+    NbrPreservationEval,
+    nbr_pres,
+    nbr_presv,
+    nn_accv,
+    require_nnp_graphs,
+)
 from drnb.eval.soccur import SOccurrenceEval
 from drnb.eval.unbrpres import (
     UndirectedNbrPreservationEval,
@@ -55,6 +62,18 @@ def test_raw_overlaps_and_self_inclusion():
     )
 
 
+def test_direct_graphs_exclude_self_by_id_without_reordering_peers():
+    # Self may be first, later or absent at the cutoff.
+    raw = np.array([[1, 0, 2], [0, 3, 1], [2, 4, 3], [2, 1, 0], [2, 4, 1]])
+    peers = np.array([[1, 2], [0, 3], [4, 3], [2, 1], [2, 1]])
+    supplied = NearestNeighbors(raw.copy())
+    assert_allclose(get_nbr_idxs(X, 2, nbrs=supplied), peers)
+    assert_allclose(
+        nbr_presv(X, X, [1, 2], NearestNeighbors(peers), supplied), np.ones((2, 5))
+    )
+    np.testing.assert_array_equal(supplied.idx, raw)
+
+
 def test_overlap_counts_distinct_ids_and_uses_the_reference_width():
     candidates = np.array([[1, 1, 2], [2, 0, 0], [1, 1, 0]], dtype=np.int32)
     reference = np.array([[1, 2], [2, 2], [1, 0]])
@@ -92,6 +111,17 @@ def context(tmp_path, monkeypatch):
     monkeypatch.setenv("DRNB_NN_PLUGINS_ROOT", str(tmp_path / "absent"))
     monkeypatch.setattr(registry, "_registry", None)
     return EmbedContext("toy", "demo", drnb_home=tmp_path, experiment_name="run")
+
+
+def test_nnp_preflight_checks_only_feasible_widths(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    get_exact_neighbors("toy", 2, data=X)
+    require_nnp_graphs(["toy"], [1, 2])  # Legacy input without a row count.
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data/toy-pipeline.json").write_text('{"data_shape": [5, 1]}')
+    require_nnp_graphs(["toy"], [1, 5])
+    with pytest.raises(FileNotFoundError, match=r"toy \(2 neighbors\).*other"):
+        require_nnp_graphs(["toy", "other"], [1, 2, 5])
 
 
 @pytest.mark.parametrize(

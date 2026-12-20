@@ -9,7 +9,6 @@ from drnb.plugins.external import (
     PluginSpec,
     PluginWorkspace,
     PluginWorkspaceError,
-    _prepare_init_path,
 )
 
 
@@ -37,19 +36,28 @@ def test_embed_impl_missing_init_path_retains_workspace(tmp_path, monkeypatch) -
     assert ws_dir.exists()
 
 
-def test_prepare_init_path_copies_file(tmp_path) -> None:
-    src = tmp_path / "init.npy"
-    data = np.array([[1.0, 2.0]], dtype=np.float32)
-    np.save(src, data)
-
-    workspace = tmp_path / "workspace"
-    workspace.mkdir()
-
-    target = _prepare_init_path(workspace, src)
-    assert target is not None
-    assert target.exists()
-    loaded = np.load(target)
-    np.testing.assert_array_equal(loaded, data)
+def test_sandbox_keeps_features_separate_from_an_init_named_x(tmp_path):
+    x = np.arange(12.0).reshape(4, 3) + 0.1
+    init = np.ones((4, 2))
+    np.save(tmp_path / "x.npy", init)
+    embedder = ExternalEmbedder(method="demo", drnb_init=tmp_path / "x.npy")
+    workspace = PluginWorkspace(tmp_path / "work", True, "demo")
+    workspace.path.mkdir()
+    with workspace:
+        request, _ = embedder.build_plugin_workspace(
+            workspace=workspace,
+            x=x,
+            params={},
+            ctx=None,
+            use_knn=False,
+            use_sandbox=True,
+            keep_tmp=False,
+        )
+        np.testing.assert_array_equal(np.load(request.input.x_path), x, strict=True)
+        assert request.input.init_path is not None
+        assert Path(request.input.init_path).parent == workspace.path
+        np.testing.assert_array_equal(np.load(request.input.init_path), init)
+    assert not workspace.path.exists()
 
 
 def test_precomputed_init_written_to_workspace(tmp_path) -> None:

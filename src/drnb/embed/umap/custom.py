@@ -18,13 +18,14 @@ from umap.layouts import (
     rdist,
     tau_rand_int,
 )
-from umap.spectral import spectral_layout
-from umap.umap_ import INT32_MAX, INT32_MIN, make_epochs_per_sample
+from umap.spectral import spectral_layout, tswspectral_layout
+from umap.umap_ import make_epochs_per_sample
 
 import drnb.embed.umap
 from drnb._numba import prange
 from drnb.embed import fit_transform_embed
 from drnb.embed.context import EmbedContext
+from drnb.rng import setup_rngn
 from drnb.types import EmbedResult
 
 
@@ -32,12 +33,12 @@ def initialize_coords(
     data: np.ndarray | scipy.sparse.coo_matrix | scipy.sparse.csr_matrix,
     graph: scipy.sparse.coo_matrix,
     n_components: int,
-    init: Literal["random", "pca", "spectral"] | np.ndarray,
+    init: Literal["random", "pca", "spectral", "tswspectral"] | np.ndarray,
     random_state: RandomState,
     metric: str,
     metric_kwds: dict | None,
 ) -> np.ndarray:
-    """Initialize the embedding: random, PCA, spectral or use a given array."""
+    """Scale a random, PCA, spectral, warm spectral or caller-supplied start."""
     if isinstance(init, str) and init == "random":
         embedding = random_state.uniform(
             low=-10.0, high=10.0, size=(graph.shape[0], n_components)
@@ -51,8 +52,9 @@ def initialize_coords(
         embedding = noisy_scale_coords(
             embedding, random_state, max_coord=10, noise=0.0001
         )
-    elif isinstance(init, str) and init == "spectral":
-        embedding = spectral_layout(
+    elif isinstance(init, str) and init in ("spectral", "tswspectral"):
+        layout = spectral_layout if init == "spectral" else tswspectral_layout
+        embedding = layout(
             data,
             graph,
             n_components,
@@ -65,24 +67,28 @@ def initialize_coords(
             embedding, random_state, max_coord=10, noise=0.0001
         )
     else:
-        init_data = np.array(init)
-        if len(init_data.shape) == 2:
-            # 2D only: calculate nearest neighbors to find a good jitter scale
-            if np.unique(init_data, axis=0).shape[0] < init_data.shape[0]:
-                tree = KDTree(init_data)
-                dist, _ = tree.query(init_data, k=2)
-                nndist = np.mean(dist[:, 1])
-                embedding = init_data + random_state.normal(
-                    scale=0.001 * nndist, size=init_data.shape
-                ).astype(np.float32)
-            else:
-                embedding = init_data
-    embedding = (
-        10.0
-        * (embedding - np.min(embedding, 0))
-        / (np.max(embedding, 0) - np.min(embedding, 0))
-    ).astype(np.float32, order="C")
-    return embedding
+        if isinstance(init, str):
+            raise ValueError(f"Unsupported custom UMAP initialization {init!r}")
+        embedding = np.asarray(init)
+        expected = (graph.shape[0], n_components)
+        if embedding.shape != expected:
+            raise ValueError(
+                f"Expected initial coordinates of shape {expected}, got {embedding.shape}"
+            )
+        if np.unique(embedding, axis=0).shape[0] < embedding.shape[0]:
+            # Jitter duplicate starts using the typical nearest-neighbor distance.
+            dist, _ = KDTree(embedding).query(embedding, k=2)
+            embedding = embedding + random_state.normal(
+                scale=0.001 * np.mean(dist[:, 1]), size=embedding.shape
+            ).astype(np.float32)
+
+    lower = np.min(embedding, axis=0)
+    span = np.max(embedding, axis=0) - lower
+    if not np.all(np.isfinite(span) & (span > 0)):
+        raise ValueError(
+            "Initial coordinates need a finite, nonzero range in each dimension"
+        )
+    return (10.0 * (embedding - lower) / span).astype(np.float32, order="C")
 
 
 def noisy_scale_coords(
@@ -152,7 +158,8 @@ def simplicial_set_embedding(
     head = graph.row
     tail = graph.col
 
-    rng_state = random_state.randint(INT32_MIN, INT32_MAX, 3).astype(np.int64)
+    workers = numba.get_num_threads() if parallel else 1
+    rng_state = setup_rngn(workers, random_state).ravel()
 
     aux_data = {}
 
@@ -218,7 +225,7 @@ def optimize_layout_euclidean(
 
     epoch_fn = numba.njit(custom_epoch_func, fastmath=True, parallel=parallel)
     grad_attr_fn = numba.njit(custom_grad_coeff_attr, fastmath=True)
-    grap_rep_fn = numba.njit(custom_grad_coeff_rep, fastmath=True)
+    grad_rep_fn = numba.njit(custom_grad_coeff_rep, fastmath=True)
 
     if tqdm_kwds is None:
         tqdm_kwds = {}
@@ -232,6 +239,7 @@ def optimize_layout_euclidean(
     if "disable" not in tqdm_kwds:
         tqdm_kwds["disable"] = not verbose
 
+    report_every = max(1, n_epochs // 10)
     for n in tqdm(range(n_epochs), **tqdm_kwds):
         epoch_fn(
             head_embedding,
@@ -249,14 +257,14 @@ def optimize_layout_euclidean(
             n,
             alpha,
             grad_attr_fn,
-            grap_rep_fn,
+            grad_rep_fn,
             grad_args,
         )
 
         if anneal_lr:
             alpha = initial_alpha * (1.0 - (float(n) / float(n_epochs)))
 
-        if verbose and n % int(n_epochs / 10) == 0:
+        if verbose and n % report_every == 0:
             print("\tcompleted ", n, " / ", n_epochs, "epochs")
 
         if epochs_list is not None and n in epochs_list:
@@ -267,6 +275,15 @@ def optimize_layout_euclidean(
         embedding_list.append(head_embedding.copy())
 
     return head_embedding if epochs_list is None else embedding_list
+
+
+@numba.njit(inline="always")
+def worker_rng(rng_state):
+    """Each worker advances its own three-word state. Seeded fits use one."""
+    if rng_state.size == 3:
+        return rng_state
+    start = 3 * numba.get_thread_id()
+    return rng_state[start : start + 3]
 
 
 def epoch_func(
@@ -326,37 +343,31 @@ def epoch_func(
                 other_coords[d] += -grad_d * alpha
 
         # negative sampling
+        state = worker_rng(rng_state)
         for _ in range(n_neg_samples):
             # other is now a negative sample
-            other_idx = tau_rand_int(rng_state) % n_vertices
+            other_idx = tau_rand_int(state) % n_vertices
             if pos_idx == other_idx:
                 continue
             other_coords = tail_embedding[other_idx]
 
             dist_squared = rdist(pos_coords, other_coords)
 
-            if dist_squared > 0.0:
-                grad_coeff = grad_coeff_rep(dist_squared, grad_args)
-            else:
-                grad_coeff = 0.0
-
+            if dist_squared == 0.0:
+                continue
+            grad_coeff = grad_coeff_rep(dist_squared, grad_args)
             for d in range(dim):
-                if grad_coeff > 0.0:
-                    grad_d = clip(grad_coeff * (pos_coords[d] - other_coords[d]))
-                else:
-                    grad_d = 4.0
+                grad_d = clip(grad_coeff * (pos_coords[d] - other_coords[d]))
                 pos_coords[d] += grad_d * alpha
 
 
 class CustomGradientUMAP(umap.UMAP, abc.ABC):
-    """Custom UMAP class that allows for custom gradient functions.
+    """Customize the forces in the classic Euclidean UMAP layout.
 
-    Because this class extends `umap.UMAP`, implementing classes have access to all the
-    attributes of `umap.UMAP`. Implementing classes must implement the
-    `get_gradient_args` method, which should return a custom class (usually a NamedTuple)
-    that contains the parameters needed for the custom gradient functions. Implementing
-    classes must also implement the `custom_epoch_func`, `custom_attr_func`, and
-    `custom_rep_func` methods, which should contain the custom gradient functions.
+    Supply attraction and repulsion coefficients and implement `get_gradient_args`.
+    A custom epoch can compute additional parameters per edge. In parallel loops
+    keep those parameters local and draw negatives from `worker_rng(rng_state)`
+    inside the loop. Set `random_state` to reproduce a serial fit.
     """
 
     def __init__(
@@ -377,6 +388,18 @@ class CustomGradientUMAP(umap.UMAP, abc.ABC):
     def get_gradient_args(self) -> Any:
         """Return a custom class (usually a NamedTuple) that contains the parameters
         needed for the custom gradient functions."""
+
+    def _validate_parameters(self):
+        super()._validate_parameters()
+        if self.transform_mode == "graph":
+            return
+        if self.densmap or self.output_dens:
+            raise ValueError("Custom UMAP does not support densMAP or density output")
+        if self.output_metric not in ("euclidean", "l2"):
+            raise ValueError("Custom UMAP requires Euclidean output")
+        # UMAP 0.6 resolves the optimizer and its defaults during validation.
+        if not getattr(self, "_compatibility_layout", True):
+            raise ValueError("Custom UMAP implements only the classic SGD layout")
 
     def _fit_embed_data(self, X, n_epochs, init, random_state, **_):
         grad_args = self.get_gradient_args()
@@ -402,10 +425,8 @@ class CustomGradientUMAP(umap.UMAP, abc.ABC):
         )
 
 
-# Test implementation of UMAP
 class UmapGradientArgs(NamedTuple):
-    """Parameters for the custom UMAP gradient functions. This is a test implementation
-    that replicates the default UMAP behavior."""
+    """Parameters for the standard UMAP attraction and repulsion formulas."""
 
     a: float
     b: float
@@ -432,7 +453,7 @@ def umap_grad_coeff_rep(dist_squared: float, grad_args: UmapGradientArgs) -> flo
 
 
 class UMAP(CustomGradientUMAP):
-    """Custom UMAP class that replicate the default UMAP behavior."""
+    """Use standard UMAP forces with drnb's negative sampling stream."""
 
     def get_gradient_args(self):
         return UmapGradientArgs(a=self._a, b=self._b, gamma=self.repulsion_strength)
@@ -441,21 +462,19 @@ class UMAP(CustomGradientUMAP):
         super().__init__(
             custom_attr_func=umap_grad_coeff_attr,
             custom_rep_func=umap_grad_coeff_rep,
+            anneal_lr=anneal_lr,
             **kwargs,
         )
 
 
 @dataclass
 class Umap(drnb.embed.umap.Umap):
-    """Embedder that implements default UMAP behavior via the CustomUmap class
+    """Run the standard UMAP forces through the custom layout.
 
     Attributes:
-        use_precomputed_knn: bool - whether to use precomputed nearest neighbors
+        use_precomputed_knn: Use drnb neighbors, optionally with lookup options.
         drnb_init: str - method for initializing UMAP
     """
-
-    use_precomputed_knn: bool = True
-    drnb_init: str | None = None
 
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
@@ -471,14 +490,12 @@ class CustomUmap(drnb.embed.umap.Umap):
     Attributes:
         ctor: CustomGradientUMAP - custom UMAP class
         embedder_name: str - name of the custom UMAP class
-        use_precomputed_knn: bool - whether to use precomputed nearest neighbors
+        use_precomputed_knn: Use drnb neighbors, optionally with lookup options.
         drnb_init: str - method for initializing UMAP
     """
 
     ctor: drnb.embed.umap.Umap | None = None
     embedder_name: str = "CustomUmap"
-    use_precomputed_knn: bool = True
-    drnb_init: str | None = None
 
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None

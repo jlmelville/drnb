@@ -11,8 +11,8 @@ import drnb.optim
 from drnb._numba import prange
 from drnb.embed.context import EmbedContext, get_neighbors_with_ctx
 from drnb.embed.umap.utils import euclidean
+from drnb.graph import Symmetrize, neighbor_graph
 from drnb.log import is_progress_report_iter, log
-from drnb.neighbors.hubness import nn_to_sparse
 from drnb.optim import create_opt
 from drnb.rng import setup_rngn
 from drnb.sampling import create_sample_plan
@@ -42,7 +42,7 @@ def ivhd(
     opt: str = "adam",
     optargs: dict | None = None,
     sample_strategy: Literal["unif", "inc", "dec"] = "unif",
-    symmetrize: Literal["or", "and", "mean"] | None = "or",
+    symmetrize: Symmetrize = "or",
     eps: float = 1e-5,
     random_state: int = 42,
     X: np.ndarray | None = None,
@@ -50,14 +50,8 @@ def ivhd(
     clip_grad: float = 4.0,
 ) -> np.ndarray:
     """Embed data using IVHD."""
-    if optargs is None:
-        optargs = {}
-    # specifying learning_rate takes precedence over any value of alpha set in opt args
-    if learning_rate is not None:
-        optargs["alpha"] = learning_rate
-
     nobs = knn_idx.shape[0]
-    optim = create_opt(nobs, opt, optargs)
+    optim = create_opt(nobs, opt, optargs, learning_rate=learning_rate)
     rng_state = setup_rngn(nobs, random_state)
 
     Y = standard_neighbor_init(
@@ -69,11 +63,7 @@ def ivhd(
         init_scale=init_scale,
     )
 
-    dmat = nn_to_sparse(knn_idx, symmetrize=symmetrize)
-    dmat.eliminate_zeros()
-
-    knn_j = dmat.col
-    ptr = dmat.tocsr().indptr
+    graph = neighbor_graph(knn_idx, symmetrize=symmetrize)
 
     samples = create_sample_plan(
         n_samples=n_random, n_epochs=n_epochs, strategy=sample_strategy
@@ -85,8 +75,8 @@ def ivhd(
         optim,
         samples,
         rng_state,
-        knn_j,
-        ptr,
+        graph.indices,
+        graph.indptr,
         near_dist,
         far_dist,
         far_weight,
@@ -251,7 +241,7 @@ def xvhd(
     opt: str = "adam",
     optargs: dict | None = None,
     sample_strategy: Literal["unif", "inc", "dec"] = "unif",
-    symmetrize: Literal["or", "and", "mean"] | None = "or",
+    symmetrize: Symmetrize = "or",
     eps: float = 1e-5,
     random_state: int = 42,
     X: np.ndarray | None = None,
@@ -259,14 +249,8 @@ def xvhd(
     clip_grad: float = 4.0,
 ) -> np.ndarray:
     """Embed data using XVHD."""
-    if optargs is None:
-        optargs = {}
-    # specifying learning_rate takes precedence over any value of alpha set in opt args
-    if learning_rate is not None:
-        optargs["alpha"] = learning_rate
-
     nobs = knn_idx.shape[0]
-    optim = create_opt(nobs, opt, optargs)
+    optim = create_opt(nobs, opt, optargs, learning_rate=learning_rate)
     rng_state = setup_rngn(nobs, random_state)
 
     Y = standard_neighbor_init(
@@ -278,11 +262,7 @@ def xvhd(
         init_scale=init_scale,
     )
 
-    dmat = nn_to_sparse(knn_idx, symmetrize=symmetrize)
-    dmat.eliminate_zeros()
-
-    knn_j = dmat.col
-    ptr = dmat.tocsr().indptr
+    graph = neighbor_graph(knn_idx, symmetrize=symmetrize)
 
     samples = create_sample_plan(
         n_samples=n_random, n_epochs=n_epochs, strategy=sample_strategy
@@ -294,8 +274,8 @@ def xvhd(
         optim,
         samples,
         rng_state,
-        knn_j,
-        ptr,
+        graph.indices,
+        graph.indptr,
         near_dist,
         far_weight,
         eps,

@@ -12,8 +12,8 @@ import drnb.embed.base
 from drnb._numba import prange
 from drnb.embed.context import EmbedContext, get_neighbors_with_ctx
 from drnb.embed.umap.utils import clip, rdist
+from drnb.graph import Symmetrize, neighbor_graph
 from drnb.log import log
-from drnb.neighbors.hubness import nn_to_sparse
 from drnb.optim import OptimizerProtocol, create_opt
 from drnb.rng import setup_rngn
 from drnb.sampling import create_sample_plan
@@ -33,7 +33,7 @@ def leopold(
     learning_rate: float | None = 1.0,
     opt: str = "adam",
     optargs: dict | None = None,
-    symmetrize: Literal["or", "and", "mean"] | None = "or",
+    symmetrize: Symmetrize = "or",
     init_scale: float = 10.0,
     dens_scale: float = 0.0,
     dof: float = 1.0,
@@ -87,12 +87,8 @@ def leopold(
 
     if optargs is None:
         optargs = {"decay_alpha": True}
-    # specifying learning_rate takes precedence over any value of alpha set in opt args
-    if learning_rate is not None:
-        optargs["alpha"] = learning_rate
-
     nobs = X.shape[0]
-    optim = create_opt(nobs, opt, optargs)
+    optim = create_opt(nobs, opt, optargs, learning_rate=learning_rate)
     rng_state = setup_rngn(nobs, random_state)
 
     Y = standard_neighbor_init(
@@ -115,11 +111,7 @@ def leopold(
         feature_range=(min_scale_d, max_scale_d),
     )
 
-    dmat = nn_to_sparse(knn_idx, symmetrize=symmetrize)
-    dmat.eliminate_zeros()
-
-    knn_j = dmat.col
-    ptr = dmat.tocsr().indptr
+    graph = neighbor_graph(knn_idx, symmetrize=symmetrize)
 
     samples = create_sample_plan(n_samples, n_epochs, strategy=sample_strategy)
 
@@ -129,8 +121,8 @@ def leopold(
         optim,
         samples,
         rng_state,
-        knn_j,
-        ptr,
+        graph.indices,
+        graph.indptr,
         beta_scaled,
         dens_scale,
         dof,

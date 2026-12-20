@@ -1,19 +1,55 @@
-from dataclasses import dataclass, field
+import re
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+from glob import escape
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
 
 import numpy as np
 import pandas as pd
 import sklearn.decomposition
 
-from drnb.io import FileExporter, find_data_file, stringify_paths, write_json
-from drnb.io.dataset import DATA_SUFFIX, TARGET_SUFFIX, create_dataset_exporters
+from drnb.io import (
+    FileExporter,
+    dataset_csv_format,
+    find_data_file,
+    get_path,
+    read_data,
+    stringify_paths,
+    write_json,
+)
+from drnb.io.dataset import (
+    DATA_SUFFIX,
+    TARGET_SUFFIX,
+    create_dataset_exporters,
+    dataset_cache_dir,
+)
 from drnb.log import log, log_verbosity
 from drnb.neighbors.compute import NeighborsRequest, create_neighbors_request
 from drnb.preprocess import filter_columns, numpyfy, scale_data
 from drnb.triplets import TripletsRequest, create_triplets_request
 from drnb.types import ActionConfig
-from drnb.util import dts_to_str
+from drnb.util import array_digest, dts_to_str
+
+
+def _dataset_files(folder: Path, name: str, suffix: str) -> Iterator[Path]:
+    """Find dependencies and reject an alias before replacing any files."""
+    for path in folder.glob(escape(name) + "*", case_sensitive=False):
+        tail = path.name[len(name) :]
+        # Match the whole suffix so v cannot claim v.2's caches.
+        if not re.fullmatch(suffix, tail):
+            continue
+        if path.name.startswith(name):
+            yield path
+        else:
+            requested = path.with_name(name + tail)
+            if requested.exists() and requested.samefile(path):
+                raise FileExistsError(
+                    f"Dataset {name!r} would overwrite {path.name!r}. "
+                    "Use the stored spelling or choose a different name."
+                )
 
 
 @dataclass
@@ -50,8 +86,11 @@ class DatasetPipeline:
     ):
         """Run the data pipeline on the given data. Return the pipeline result.
 
+        Use the exact stored spelling when updating an existing dataset.
         When changing formats, include any existing format that read_data would
         prefer to the new files, or choose a new dataset name.
+        When replacing rows, refresh all saved graphs, triplets and labels.
+        Unchanged features can still acquire additional caches independently.
         """
         with log_verbosity(verbose):
             return self._run(
@@ -77,6 +116,8 @@ class DatasetPipeline:
         tags,
     ):
         """Run the data pipeline on the given data. Return the pipeline result."""
+        if not name or name in (".", "..") or Path(name).name != name:
+            raise ValueError(f"Expected a single dataset name, got {name!r}")
         if tags is None:
             tags = []
 
@@ -112,51 +153,169 @@ class DatasetPipeline:
                 name, TARGET_SUFFIX, self.target_exporters, dataframe=True
             )
 
-        data_output_paths = self.export_data(data, name)
+        with self._output_writer(name, data, target is not None) as writer:
+            data_output_paths = writer.export_data(data, name)
+            target_shape, target_output_paths = writer.process_target(
+                target, name, dropna_index, target_cols, target_palette
+            )
+            neighbors_output_paths = writer.calculate_neighbors(data, name)
+            triplets_output_paths = writer.calculate_triplets(data, name)
 
-        target_shape, target_output_paths = self.process_target(
-            target,
-            name,
-            dropna_index,
-            target_cols=target_cols,
-            target_palette=target_palette,
-        )
+            def published(paths: list[str]) -> list[str]:
+                if writer is self:
+                    return paths
+                return stringify_paths(self._destination(Path(p)) for p in paths)
 
-        neighbors_output_paths = self.calculate_neighbors(data, name)
+            created_on = dts_to_str()
 
-        triplets_output_paths = self.calculate_triplets(data, name)
-
-        created_on = dts_to_str()
-
-        result = DatasetPipelineResult(
-            self,
-            data_shape=data.shape,
-            data_output_paths=data_output_paths,
-            target_shape=target_shape,
-            target_output_paths=target_output_paths,
-            started_on=started_on,
-            created_on=created_on,
-            updated_on=created_on,
-            neighbors_output_paths=neighbors_output_paths,
-            triplets_output_paths=triplets_output_paths,
-            tags=tags,
-            url=url,
-            n_na_rows=n_na_rows,
-            n_duplicates=n_duplicates,
-            reduce_result=reduce_result,
-            data_cols=data_cols,
-            target_cols=target_cols,
-        )
-        log.info("Writing pipeline result for %s", name)
-        write_json(
-            result,
-            name=name,
-            drnb_home=self.drnb_home,
-            sub_dir=self.data_sub_dir,
-            suffix="pipeline",
-        )
+            values = numpyfy(data)
+            result = DatasetPipelineResult(
+                self,
+                data_shape=data.shape,
+                input_digest=None if values.dtype.hasobject else array_digest(values),
+                csv_format=self._csv_format(
+                    name, data, values.dtype, data_output_paths, target_output_paths
+                ),
+                data_output_paths=published(data_output_paths),
+                target_shape=target_shape,
+                target_output_paths=published(target_output_paths),
+                started_on=started_on,
+                created_on=created_on,
+                updated_on=created_on,
+                neighbors_output_paths=published(neighbors_output_paths),
+                triplets_output_paths=published(triplets_output_paths),
+                tags=tags,
+                url=url,
+                n_na_rows=n_na_rows,
+                n_duplicates=n_duplicates,
+                reduce_result=reduce_result,
+                data_cols=data_cols,
+                target_cols=target_cols,
+            )
+            log.info("Writing pipeline result for %s", name)
+            write_json(
+                result,
+                name=name,
+                drnb_home=writer.drnb_home,
+                sub_dir=writer.data_sub_dir,
+                suffix="pipeline",
+            )
 
         return result
+
+    def _csv_format(
+        self,
+        name: str,
+        data: np.ndarray | pd.DataFrame,
+        dtype: np.dtype,
+        data_paths: list[str],
+        target_paths: list[str],
+    ) -> dict[str, dict]:
+        """Keep headers and numeric precision explicit for prepared tables."""
+        layouts: dict[str, dict] = {}
+        for kind, paths in ((DATA_SUFFIX, data_paths), (TARGET_SUFFIX, target_paths)):
+            if any(path.endswith(".csv") for path in paths):
+                # process_target always exports a DataFrame, including its index.
+                if kind == TARGET_SUFFIX:
+                    layouts[kind] = {"header": True}
+                else:
+                    layouts[kind] = {"header": isinstance(data, pd.DataFrame)}
+                    if dtype.kind in "biuf":
+                        layouts[kind]["dtype"] = dtype.name
+            elif not paths:
+                # An unchanged table can acquire new labels or caches separately.
+                path = (
+                    get_path(self.drnb_home) / self.data_sub_dir / f"{name}-{kind}.csv"
+                )
+                if previous := dataset_csv_format(path):
+                    layouts[kind] = previous
+        return layouts
+
+    def _destination(self, staged: Path) -> Path:
+        """Map a standard layout in staging back to this pipeline's folders."""
+        folder = staged.parent.name
+        sub_dir = (
+            self.data_sub_dir
+            if folder == "data"
+            else dataset_cache_dir(self.data_sub_dir, folder)
+        )
+        return get_path(self.drnb_home) / sub_dir / staged.name
+
+    @contextmanager
+    def _output_writer(
+        self, name: str, data: np.ndarray | pd.DataFrame, has_target: bool
+    ) -> Generator["DatasetPipeline"]:
+        """Check actual replacement files before publishing a different set of rows."""
+        dependencies = self._replacement_dependencies(name, data, has_target)
+        if not dependencies:
+            yield self
+            return
+
+        # The backend can change at runtime and short datasets skip impossible
+        # widths. Requests alone cannot tell us which files will be refreshed.
+        with TemporaryDirectory(dir=get_path(self.drnb_home)) as tmp:
+            yield replace(self, drnb_home=tmp, data_sub_dir="data")
+            outputs = {
+                self._destination(p): p for p in Path(tmp).glob("*/*") if p.is_file()
+            }
+            missing = dependencies.difference(outputs)
+            if missing:
+                raise FileExistsError(
+                    f"Replacing {name} would leave stale data in {min(missing)}. "
+                    "Refresh all saved caches or choose a new dataset name."
+                )
+            for dest, path in outputs.items():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                path.replace(dest)
+
+    def _replacement_dependencies(
+        self, name: str, data: np.ndarray | pd.DataFrame, has_target: bool
+    ) -> set[Path]:
+        """Identify files that could silently refer to a different set of rows."""
+        home = get_path(self.drnb_home)
+        graphs = home / dataset_cache_dir(self.data_sub_dir, "nn")
+        samples = home / dataset_cache_dir(self.data_sub_dir, "triplets")
+        # Check spelling even in older stores without a pipeline record.
+        # A failed metadata write must not leave old input identity on new rows.
+        data_files = _dataset_files(
+            home / self.data_sub_dir,
+            name,
+            r"-pipeline\.json|-(data|target)\.[^.]+(\.gz|\.bz2)?",
+        )
+        dependencies = {p for p in data_files if p.name.endswith("-pipeline.json")}
+        # Width, metric, accuracy, method and component follow the dataset name.
+        dependencies.update(
+            _dataset_files(graphs, name, r"\.\d+(\.[^.]+){3}\.idx\.[^.]+")
+        )
+        # Several metrics share name.count.seed.idx, so check distances too.
+        dependencies.update(
+            _dataset_files(samples, name, r"\.\d+\.\d+\.[^.]+\.(csv|pkl|npy)")
+        )
+        labels = None
+        if not has_target or not self.target_exporters:
+            labels = find_data_file(name, TARGET_SUFFIX, home, self.data_sub_dir)
+        if not dependencies and labels is None and self.data_exporters:
+            return set()
+
+        path = find_data_file(name, DATA_SUFFIX, home, self.data_sub_dir)
+        if path is not None:
+            previous = (
+                np.load(path, mmap_mode="r")
+                if path.suffix == ".npy"
+                else read_data(name, DATA_SUFFIX, home, self.data_sub_dir)
+            )
+            if np.array_equal(previous, data):
+                return set()
+            if not self.data_exporters:
+                raise FileExistsError(
+                    f"Cannot write caches for different rows than {path}"
+                )
+        if labels is not None:
+            raise FileExistsError(
+                f"Replacing {name} would leave stale labels in {labels}. "
+                "Refresh the labels or choose a new dataset name."
+            )
+        return dependencies
 
     def dropna(
         self, data: np.ndarray | pd.DataFrame
@@ -373,7 +532,11 @@ class DatasetPipeline:
         log.info("Calculating nearest neighbors")
 
         neighbors_output_paths = self.neighbors_request.create_neighbors(
-            numpyfy(data), dataset_name=name, nbr_dir="nn", drnb_home=self.drnb_home
+            numpyfy(data),
+            dataset_name=name,
+            nbr_dir=dataset_cache_dir(self.data_sub_dir, "nn"),
+            drnb_home=self.drnb_home,
+            data_sub_dir=self.data_sub_dir,
         )
 
         return stringify_paths(neighbors_output_paths)
@@ -389,7 +552,7 @@ class DatasetPipeline:
         triplet_output_paths = self.triplets_request.create_triplets(
             numpyfy(data),
             dataset_name=name,
-            triplet_dir="triplets",
+            triplet_dir=dataset_cache_dir(self.data_sub_dir, "triplets"),
             drnb_home=self.drnb_home,
         )
 
@@ -418,6 +581,8 @@ class DatasetPipelineResult:
     tags: list = field(default_factory=list)
     data_cols: list[int] | list[str] | None = field(default_factory=list)
     target_cols: list[str] | None = field(default_factory=list)
+    input_digest: str | None = None
+    csv_format: dict[str, dict] = field(default_factory=dict)
 
 
 def create_data_pipeline(
@@ -432,7 +597,11 @@ def create_data_pipeline(
     drnb_home: Path | str | None = None,
     verbose: bool = False,
 ) -> DatasetPipeline:
-    """Create a data pipeline with the given parameters."""
+    """Create a data pipeline with the given parameters.
+
+    Neighbor plugin failures are quiet by default. Set quiet_plugin_failures
+    to False in neighbors to retain a failed plugin's workspace for inspection.
+    """
     if isinstance(convert, bool):
         if convert:
             convert_args = {"dtype": "float32", "layout": "c"}
@@ -457,7 +626,7 @@ def create_data_pipeline(
             data_exporters=data_exporters,
             target_exporters=target_exporters,
             neighbors_request=create_neighbors_request(
-                neighbors | {"quiet_plugin_failures": True}
+                {"quiet_plugin_failures": True} | neighbors
                 if neighbors is not None
                 else None
             ),
@@ -471,12 +640,14 @@ def create_default_pipeline(
     check_for_duplicates: bool = False,
     scale: ActionConfig | None | Literal[False] = None,
     reduce: int | None = None,
-    csv: bool = True,
+    csv: bool = False,
     metric: str | list[str] | None = None,
     verbose: bool = True,
 ) -> DatasetPipeline:
-    """Create a default data pipeline. Some limited overriding of defaults is available
-    via the given parameters."""
+    """Save features, neighbors and triplets as NumPy arrays and targets as Feather.
+
+    Pass csv=True to also export each of these as CSV.
+    """
     if metric is None:
         metric = ["euclidean"]
 

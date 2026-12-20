@@ -81,6 +81,7 @@ def plot_inputs(
         and ctx is not None
         and (color_by is None or hover or data is not None)
     ):
+        ctx.check_input()
         y = read_target(
             ctx.dataset_name,
             drnb_home=ctx.drnb_home,
@@ -127,6 +128,7 @@ def row_plot_options(
         (
             ctx.drnb_home,
             ctx.dataset_name,
+            ctx.input_digest,
             ctx.data_sub_dir,
             ctx.data_suffix,
             ctx.target_suffix,

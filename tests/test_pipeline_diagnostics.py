@@ -193,3 +193,32 @@ def test_grid_compares_the_same_triplets_across_methods_and_respects_feature_fil
         assert not np.array_equal(colors(first), colors(reversed_points))
     finally:
         plt.close(fig)
+
+
+def test_failed_evaluation_cannot_export_another_datasets_triplets(tmp_path):
+    from drnb.io import read_json
+    from drnb.io.pipeline import create_data_pipeline
+
+    data = np.random.default_rng(672).normal(size=(30, 6))
+    # Only the first dataset has saved triplets. Only the second can complete NNP.
+    create_data_pipeline("npy", triplets={"seed": 17}, drnb_home=tmp_path).run(
+        "first", data
+    )
+    create_data_pipeline(
+        "npy", neighbors={"method": "sklearn", "n_neighbors": 5}, drnb_home=tmp_path
+    ).run("second", data[::-1])
+    pipeline = create_pipeline(
+        "pca",
+        data_config={"drnb_home": tmp_path},
+        eval_metrics=[("rte", {"random_state": 17}), ("nnp", {"n_neighbors": 5})],
+        plot=False,
+        export=True,
+    )
+    with pytest.raises(ValueError, match="Recalculation of X neighbors"):
+        pipeline.run("first")
+    ctx = pipeline.run("second")["context"]
+    report = read_json(
+        "second", suffix="pca", sub_dir=ctx.experiment_name, drnb_home=tmp_path
+    )
+    assert "triplets" not in report
+    assert len(report["evaluations"]) == 2

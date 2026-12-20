@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -42,7 +42,9 @@ class EmbedPipelineExporter:
         embedding_result: dict,
         ctx: EmbedContext,
     ):
-        """Cache derived data (neighbors, triplets) if needed."""
+        """Collect derived data for this embedding's export."""
+        # A failed evaluation can leave paths from a previous run awaiting export.
+        self.export_dict.clear()
         embed_coords = embedding_result["coords"]
         triplet_requests = []
 
@@ -192,6 +194,9 @@ class EmbedPipelineExporter:
 
     def export(self, embedding_result: dict, ctx: EmbedContext):
         """Export the embedded data."""
+        metadata = {}
+        if "evaluations" in embedding_result:
+            metadata["evaluations"] = embedding_result["evaluations"]
         if self.out_types is not None:
             exporters = create_embed_exporter(
                 embed_method_label=ctx.embed_method_label,
@@ -203,10 +208,18 @@ class EmbedPipelineExporter:
                 verbose=True,
             )
             for exporter in exporters:
-                exporter.export(name=ctx.dataset_name, embedded=embedding_result)
+                # CSV holds tables. Keep the existing binary extras for readers
+                # that use them, including in mixed-format exports.
+                payload = embedding_result
+                if exporter.file_exporter.file_type == "csv":
+                    if "version_info" in embedding_result:
+                        metadata["version_info"] = embedding_result["version_info"]
+                    payload = {
+                        k: v for k, v in embedding_result.items() if k not in metadata
+                    }
+                exporter.export(name=ctx.dataset_name, embedded=payload)
 
-        if "evaluations" in embedding_result:
-            self.export_dict["evaluations"] = embedding_result["evaluations"]
+        self.export_dict.update(metadata)
 
         if self.export_dict:
             nbio.write_json(
@@ -262,6 +275,30 @@ class EmbedderPipeline:
         with log_verbosity(verbose):
             return self._run(dataset_name)
 
+    def _embed(self, x: np.ndarray, ctx: EmbedContext) -> dict[str, Any]:
+        """Keep the final fit and the version reported by each step."""
+        reported_versions = {}
+        if isinstance(self.embedder, list):
+            result = None
+            for index, step in enumerate(self.embedder):
+                # Reset the initializer for each dataset, including the first step.
+                init = get_coords(result) if result is not None else None
+                step.precomputed_init = init  # ty: ignore[invalid-assignment]
+                result = step.embed(x, ctx=ctx)
+                if isinstance(result, dict) and "version_info" in result:
+                    reported_versions[index] = result["version_info"]
+        else:
+            result = self.embedder.embed(x, ctx=ctx)
+            if isinstance(result, dict) and "version_info" in result:
+                return result
+
+        versions = get_embedder_version_info(
+            self.embedder, self.embed_method_name, reported_versions=reported_versions
+        )
+        if isinstance(result, dict):
+            return result | {"version_info": versions}
+        return {"coords": result, "version_info": versions}
+
     def _run(self, dataset_name) -> dict:
         if self.pipeline_name is None:
             self.pipeline_name = f"pipeline-{dts_to_str()}"
@@ -270,7 +307,7 @@ class EmbedderPipeline:
             embed_method_name=self.embed_method_name,
             embed_method_variant=self.embed_method_variant,
             dataset_name=dataset_name,
-            drnb_home=self.reader.drnb_home,
+            drnb_home=nbio.get_path(self.reader.drnb_home).absolute(),
             data_sub_dir=self.reader.sub_dir,
             data_suffix=self.reader.data_suffix,
             target_suffix=self.reader.target_suffix,
@@ -278,29 +315,16 @@ class EmbedderPipeline:
         )
         log.info("Getting dataset %s", ctx.dataset_name)
         x, y = self.reader.read_data(ctx.dataset_name)
+        input_digest = (
+            dataio.prepared_input_digest(
+                ctx.dataset_name, ctx.drnb_home, ctx.data_sub_dir
+            )
+            if ctx.input_cache_name is not None
+            else None
+        )
 
         log.info("Embedding")
-        if isinstance(self.embedder, list):
-            embedding_result = None
-            for _embedder in self.embedder:
-                # A chain sets this attribute dynamically even on steps like PCA
-                # that don't declare an initializer. Reset it for each dataset.
-                init = (
-                    get_coords(embedding_result)
-                    if embedding_result is not None
-                    else None
-                )
-                _embedder.precomputed_init = init  # ty: ignore[invalid-assignment]
-                embedding_result = _embedder.embed(x, ctx=ctx)
-        else:
-            embedding_result = self.embedder.embed(x, ctx=ctx)
-        if not isinstance(embedding_result, dict):
-            embedding_result = {"coords": embedding_result}
-        embedding_result = cast(dict[str, Any], embedding_result)
-        if "version_info" not in embedding_result:
-            embedding_result["version_info"] = get_embedder_version_info(
-                self.embedder, self.embed_method_name
-            )
+        embedding_result = self._embed(x, ctx)
 
         if self.exporter is not None:
             log.info("Caching data")
@@ -325,6 +349,7 @@ class EmbedderPipeline:
             for plotter in self.plotters:
                 plotter.plot(embedding_result, data=x, y=y, ctx=run_ctx)
 
+        ctx.input_digest = input_digest
         embedding_result["context"] = ctx
         return embedding_result
 

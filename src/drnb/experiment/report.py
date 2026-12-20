@@ -5,12 +5,16 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from drnb.experiment.common import (
+    RUN_STATUS_MISSING,
     RUN_STATUS_PARTIAL_EVALS,
     expected_eval_labels,
+    param_signature,
+    recorded_signature,
     results_by_label,
     short_col,
 )
 from drnb.experiment.persistence import has_coordinates
+from drnb.log import log
 
 if TYPE_CHECKING:
     from drnb.experiment import Experiment
@@ -26,12 +30,19 @@ def status(experiment: Experiment):
     methods = [name for _, name in experiment.methods]
     expected_labels = expected_eval_labels(experiment.evaluations)
     df = pd.DataFrame(index=experiment.datasets, columns=methods)
-    for method in methods:
+    for config, method in experiment.methods:
+        requested = param_signature(config, experiment.evaluations)
         for dataset in experiment.datasets:
             res = experiment.results.get(method, {}).get(dataset)
             # A saved count can match even when the definition of a score changed.
             status_value, completed, expected, _ = result_progress(res, expected_labels)
-            if status_value == RUN_STATUS_PARTIAL_EVALS:
+            record = experiment.run_info.get(method, {}).get(dataset)
+            if (
+                status_value != RUN_STATUS_MISSING
+                and recorded_signature(record, requested) != requested
+            ):
+                df.loc[dataset, method] = "stale"
+            elif status_value == RUN_STATUS_PARTIAL_EVALS:
                 df.loc[dataset, method] = (
                     f"{RUN_STATUS_PARTIAL_EVALS}({completed}/{expected})"
                 )
@@ -55,6 +66,24 @@ def _select(
     return selected
 
 
+def _warn_if_inputs_differ(dataset: str, results: dict[str, Any]) -> None:
+    """Compare only known inputs for methods visible in this report row."""
+    if len(results) < 2:
+        return
+    groups: dict[str, list[str]] = {}
+    for method, result in results.items():
+        digest = getattr(result.get("context"), "input_digest", None)
+        if digest:
+            groups.setdefault(digest, []).append(method)
+    if len(groups) > 1:
+        log.warning(
+            "Methods compared on %r used different inputs (%s). "
+            "Check preprocessing and row order.",
+            dataset,
+            " vs ".join(", ".join(group) for group in groups.values()),
+        )
+
+
 def to_df(
     experiment: Experiment,
     datasets: list[str] | str | None = None,
@@ -71,6 +100,14 @@ def to_df(
     rows, columns = _selected_scores(experiment, datasets, methods, metrics)
     if not columns and metrics is None:
         return pd.DataFrame()
+    labels = set(columns.values())
+    for i, dataset in enumerate(datasets):
+        visible = {
+            method: experiment.results[method][dataset]
+            for method in methods
+            if not labels.isdisjoint(rows[method][i])
+        }
+        _warn_if_inputs_differ(dataset, visible)
     frames = [
         pd.DataFrame(
             rows[method], index=datasets, columns=list(columns.values())
@@ -149,11 +186,16 @@ def plot(
     fig, axes = grid_axes(len(datasets), len(methods), axes, figsize)
     try:
         for i, dataset in enumerate(datasets):
-            results = [experiment.results.get(m, {}).get(dataset) for m in methods]
+            visible = {}
+            for method in methods:
+                result = experiment.results.get(method, {}).get(dataset)
+                if result is not None and has_coordinates(result):
+                    visible[method] = result
+            _warn_if_inputs_differ(dataset, visible)
             plot_row(
                 axes[i],
                 dataset,
-                [r if r is not None and has_coordinates(r) else None for r in results],
+                [visible.get(method) for method in methods],
                 headings=methods if i == 0 else None,
                 scores=[
                     {label: scores[m][i].get(label) for label in columns.values()}

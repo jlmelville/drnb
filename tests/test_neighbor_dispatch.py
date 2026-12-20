@@ -1,5 +1,6 @@
 """Exercise search selection without depending on installed optional plugins."""
 
+import json
 import os
 import sys
 
@@ -40,6 +41,36 @@ def test_request_saves_exact_neighbors_for_reuse(options):
     np.testing.assert_array_equal(cached.idx, [[0, 1], [1, 0], [2, 1], [3, 2]])
     np.testing.assert_allclose(cached.dist[:, 1], [1, 1, 3, 6])
     assert config == {"metric": "manhattan", "n_neighbors": 1, **options}
+
+
+@pytest.mark.parametrize(
+    "options, retained", [({}, 0), ({"quiet_plugin_failures": False}, 1)]
+)
+def test_data_pipeline_can_keep_a_failed_plugin_request(
+    tmp_path, monkeypatch, options, retained
+):
+    import tempfile
+
+    from drnb.io.pipeline import create_data_pipeline
+
+    spec = registry.NNPluginSpec(
+        "hnsw", tmp_path, [sys.executable, "-c", "raise SystemExit(3)"]
+    )
+    monkeypatch.setattr(compute, "_lookup_nn_plugin", lambda method: spec)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.delenv("DRNB_NN_PLUGIN_KEEP_TMP", raising=False)
+    monkeypatch.delenv("DRNB_NN_PLUGIN_SANDBOX_INPUTS", raising=False)
+    pipeline = create_data_pipeline(
+        "npy", neighbors={"method": "hnsw", "n_neighbors": 2} | options
+    )
+    pipeline.data_sub_dir = "alternate"
+    with pytest.raises(ValueError, match="plugin exit 3"):
+        pipeline.run("toy", X)
+    requests = list(tmp_path.glob("drnb-nn-hnsw-*/request.json"))
+    assert len(requests) == retained
+    if retained:
+        inputs = json.loads(requests[0].read_text())["input"]
+        assert inputs["x_path"] == str(tmp_path / "alternate/toy-data.npy")
 
 
 def test_automatic_search_without_registry_keeps_the_requested_mode(monkeypatch):

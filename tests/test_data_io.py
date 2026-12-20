@@ -13,10 +13,32 @@ from drnb.io import (
     write_npy,
     write_parquet,
 )
-from drnb.io.dataset import get_available_dataset_info, read_dataset, read_target
+from drnb.io.dataset import (
+    get_available_dataset_info,
+    read_dataset,
+    read_target,
+    require_labeled_datasets,
+)
 from drnb.io.embed import FileEmbedExporter
-from drnb.io.pipeline import create_data_pipeline
-from drnb.util import codes_to_categories
+from drnb.io.pipeline import create_data_pipeline, create_default_pipeline
+from drnb.util import array_digest, codes_to_categories
+
+
+def test_comparison_requires_features_and_labels_in_supported_formats(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    data = tmp_path / "data"
+    data.mkdir()
+    np.save(data / "first-data.npy", [[1], [2]])
+    (data / "first-target.txt").write_text("unrecognized format")
+    (data / "second-target.csv").write_text("label\na\nb\n")
+    with pytest.raises(FileNotFoundError, match="first-target.*second-data"):
+        require_labeled_datasets("first", "second")
+
+    (data / "first-target.csv").write_text("label\nc\nd\n")
+    np.save(data / "second-data.npy", [[3], [4]])
+    require_labeled_datasets("first", "second")
 
 
 def test_exporter_inherits_the_directory_suffix_unless_explicitly_empty(tmp_path):
@@ -69,6 +91,23 @@ def test_embedding_name_conflict_leaves_extra_scores_with_their_coordinates(tmp_
     np.testing.assert_array_equal(np.load(folder / "toy-scores.npy"), rows[::-1, 0])
 
 
+@pytest.mark.parametrize("options", [{}, {"csv": False}, {"csv": True}])
+def test_default_pipeline_adds_csv_only_on_request(tmp_path, options):
+    pipeline = create_default_pipeline(drnb_home=tmp_path, verbose=False, **options)
+    assert pipeline.neighbors_request is not None
+    pipeline.neighbors_request.method = "sklearn"
+    rows = np.random.default_rng(8).normal(size=(160, 3))
+    pipeline.run("toy", rows, target=np.arange(len(rows)))
+
+    binary = set(tmp_path.rglob("*.npy")) | set(tmp_path.rglob("*.feather"))
+    assert tmp_path / "data/toy-data.npy" in binary
+    assert tmp_path / "data/toy-target.feather" in binary
+    for folder in ("nn", "triplets"):
+        assert list((tmp_path / folder).glob("*.idx.npy"))
+    expected = {p.with_suffix(".csv") for p in binary} if options.get("csv") else set()
+    assert set(tmp_path.rglob("*.csv")) == expected
+
+
 def test_csv_distinguishes_named_columns_from_raw_rows(tmp_path):
     frame = pd.DataFrame({"x": [1, 2], "y": [3, 4]})
     for name, values in (("named", frame), ("raw", frame.to_numpy())):
@@ -85,6 +124,43 @@ def test_csv_distinguishes_named_columns_from_raw_rows(tmp_path):
     write_csv(named, "named_labels", drnb_home=tmp_path)
     pd.testing.assert_frame_equal(
         read_pandas_csv("named_labels", drnb_home=tmp_path, header=0), named
+    )
+
+
+@pytest.mark.parametrize("columns", [None, ["a", "b"]])
+def test_csv_preparation_preserves_rows_and_labels_on_refresh(tmp_path, columns):
+    data = pd.DataFrame(
+        np.random.default_rng(8).normal(size=(8, 2)).astype(np.float32), columns=columns
+    )
+    labels = pd.Series(list("abcdefgh"), index=list("ABCDEFGH"), name="class")
+    writer = create_data_pipeline(
+        "csv", target_export="csv", convert=False, drnb_home=tmp_path
+    )
+    record = writer.run("toy", data, target=labels)
+    loaded, target = read_dataset("toy", drnb_home=tmp_path)
+    np.testing.assert_array_equal(loaded, data, strict=True)
+    assert array_digest(np.asarray(loaded)) == record.input_digest
+    assert isinstance(target, pd.DataFrame)
+    pd.testing.assert_frame_equal(target, labels.reset_index())
+
+    # A feature-only refresh must keep the existing all-text target readable.
+    writer.run("toy", data)
+    refreshed = read_target("toy", drnb_home=tmp_path)
+    assert isinstance(refreshed, pd.DataFrame)
+    pd.testing.assert_frame_equal(refreshed, target)
+    with pytest.raises(FileExistsError, match="stale labels"):
+        writer.run("toy", data.iloc[::-1])
+
+
+def test_csv_numeric_first_row_is_data_for_arrays_and_legacy_files(tmp_path):
+    rows = np.array([[0, 1], [2**53 + 1, 3]], dtype=np.int64)
+    create_data_pipeline("csv", convert=False, drnb_home=tmp_path).run("toy", rows)
+    np.testing.assert_array_equal(
+        read_data("toy", drnb_home=tmp_path), rows, strict=True
+    )
+    (tmp_path / "data/legacy-data.csv").write_text("0,1\n2,3\n")
+    np.testing.assert_array_equal(
+        read_data("legacy", drnb_home=tmp_path), [[0, 1], [2, 3]]
     )
 
 
@@ -114,6 +190,51 @@ def test_pipeline_can_refresh_the_preferred_format_after_another_export(tmp_path
     create_data_pipeline(["csv", "npy"], drnb_home=tmp_path).run("toy", rows[::-1])
     data, _ = read_dataset("toy", drnb_home=tmp_path)
     np.testing.assert_array_equal(data, rows[::-1])
+
+
+def test_failed_metadata_export_cannot_change_saved_rows(tmp_path):
+    rows = np.array([[2, 1], [3, 5]])
+    writer = create_data_pipeline("npy", drnb_home=tmp_path)
+    writer.run("toy", rows)
+    with pytest.raises(TypeError, match="JSON"):
+        writer.run("toy", rows[::-1], tags=[np.int64(42)])
+    np.testing.assert_array_equal(read_data("toy", drnb_home=tmp_path), rows)
+
+
+def test_new_features_cannot_inherit_old_labels(tmp_path):
+    rows = np.array([[2, 1], [3, 5]])
+    writer = create_data_pipeline("npy", target_export="feather", drnb_home=tmp_path)
+    writer.run("toy", rows, target=np.array(["a", "b"]))
+    with pytest.raises(FileExistsError, match="toy-target.feather"):
+        writer.run("toy", rows[::-1])
+    np.testing.assert_array_equal(read_data("toy", drnb_home=tmp_path), rows)
+
+
+def test_replacing_triplet_indices_does_not_refresh_every_metric(tmp_path):
+    data = np.random.default_rng(11).normal(size=(12, 2))
+
+    def prepare(rows, metric):
+        writer = create_data_pipeline(
+            "npy",
+            triplets={"metric": metric, "seed": 42, "file_types": ["npy"]},
+            drnb_home=tmp_path,
+        )
+        writer.data_sub_dir = "examples"
+        return writer.run("toy", rows)
+
+    prepare(data, "euclidean")
+    with pytest.raises(FileExistsError, match="toy.5.42.euclidean"):
+        prepare(data[::-1], "manhattan")
+    result = prepare(data[::-1], ["euclidean", "manhattan"])
+    folder = tmp_path / "examples" / "triplets"
+    assert set(result.triplets_output_paths) == {str(p) for p in folder.iterdir()}
+    idx = np.load(folder / "toy.5.42.idx.npy")
+    x = data[::-1].astype(np.float32)
+    np.testing.assert_allclose(
+        np.load(folder / "toy.5.42.euclidean.npy"),
+        np.linalg.norm(x[:, None, None] - x[idx], axis=-1),
+        rtol=1e-6,
+    )
 
 
 @pytest.mark.parametrize(

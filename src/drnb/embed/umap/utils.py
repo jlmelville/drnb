@@ -2,25 +2,17 @@ import numba
 import numpy as np
 
 
-@numba.njit(
-    "f4(f4[::1],f4[::1])",
-    fastmath=True,
-    cache=True,
-    locals={
-        "result": numba.types.float32,
-        "diff": numba.types.float32,
-        "dim": numba.types.intp,
-    },
-)
+@numba.njit(fastmath=True, cache=True)
 def rdist(x: np.ndarray, y: np.ndarray) -> float:
     """Compute the squared Euclidean distance between two vectors."""
-    result = 0.0
+    # Keep float32 accumulation for embeddings and allow wider input rows.
+    result = np.float32(0.0)
     dim = x.shape[0]
     for i in range(dim):
         diff = x[i] - y[i]
         result += diff * diff
 
-    return result
+    return float(result)
 
 
 @numba.njit(fastmath=True, cache=True)

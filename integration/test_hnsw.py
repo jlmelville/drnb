@@ -9,11 +9,15 @@ from drnb.neighbors.compute import calculate_neighbors
 @pytest.mark.parametrize(
     "metric, width, include_self", [("euclidean", 2, False), ("l2", 4, True)]
 )
-def test_hnsw_neighbors(metric, width, include_self):
+def test_hnsw_neighbors(tmp_path, metric, width, include_self):
     x = np.array([[0], [2], [5], [12]], dtype=np.float32)
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", x[::-1])
     neighbors = calculate_neighbors(
         x,
         width,
+        name="toy",
+        drnb_home=tmp_path,
         metric=metric,
         method="hnsw",
         include_self=include_self,

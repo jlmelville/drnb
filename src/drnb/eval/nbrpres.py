@@ -8,6 +8,7 @@ from numba import njit
 
 from drnb.embed.context import EmbedContext
 from drnb.eval.base import EmbeddingEval, EvalResult
+from drnb.io.dataset import read_data_pipeline
 from drnb.log import log
 from drnb.neighbors.compute import calculate_neighbors, get_neighbors
 from drnb.neighbors.nbrinfo import (
@@ -75,6 +76,37 @@ def neighbor_search_width(sizes: list[int], n_items: int, include_self: bool) ->
     return max((k + offset for k in sizes if k + offset <= n_items), default=0)
 
 
+def require_nnp_graphs(datasets: list[str], sizes: list[int]) -> None:
+    """Check for Euclidean input graphs before a batch of NNP comparisons.
+
+    Check filenames without loading arrays. For older data without a recorded
+    row count, check only the smallest requested neighborhood.
+    """
+    missing = []
+    for name in datasets:
+        try:
+            shape = read_data_pipeline(name).get("data_shape")
+        except FileNotFoundError:
+            shape = None
+        width = (
+            neighbor_search_width(sizes, shape[0], include_self=False)
+            if shape
+            else min(sizes) + 1
+        )
+        if (
+            width
+            and find_candidate_neighbors_info(
+                name, n_neighbors=width, return_distance=False
+            )
+            is None
+        ):
+            missing.append(f"{name} ({width - 1} neighbors)")
+    if missing:
+        raise FileNotFoundError(
+            f"Prepare Euclidean input graphs for NNP: {', '.join(missing)}"
+        )
+
+
 def get_xy_nbr_idxs(
     X: np.ndarray | None,
     Y: np.ndarray,
@@ -96,9 +128,9 @@ def get_xy_nbr_idxs(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return neighbor indices through the largest feasible requested size.
 
-    Graphs store self first. Excluding self requires one extra column. Missing
-    Y neighbors are calculated on demand. Recomputing X can be expensive and
-    requires opting in with fail_on_recalc=False.
+    Searches reserve one extra column when excluding self. Supplied graphs
+    may already exclude self. Missing Y neighbors are calculated on demand.
+    Recomputing X can be expensive and requires opting in with fail_on_recalc=False.
     """
     if isinstance(n_nbrs, int):
         n_nbrs = [n_nbrs]
@@ -114,9 +146,17 @@ def get_xy_nbr_idxs(
     if not max_n_nbrs:
         return np.empty((n_items, 0), dtype=int), np.empty((n_items, 0), dtype=int)
 
+    width = max_n_nbrs - int(not include_self)
+
+    def select(graph: NearestNeighbors) -> np.ndarray:
+        if include_self:
+            return graph.idx[:, :width]
+        return graph.peers(width).idx
+
     if verbose:
         log.info("Getting X neighbors")
-    if x_nbrs is None or max_n_nbrs > x_nbrs.idx.shape[1]:
+    x_idx = select(x_nbrs) if x_nbrs is not None else None
+    if x_idx is None or x_idx.shape[1] < width:
         if fail_on_recalc:
             raise ValueError("Recalculation of X neighbors required")
         cache = name is not None
@@ -133,10 +173,12 @@ def get_xy_nbr_idxs(
             name=name,
             cache=cache,
         )
+        x_idx = select(x_nbrs)
 
     if verbose:
         log.info("Getting Y neighbors")
-    if y_nbrs is None or max_n_nbrs > y_nbrs.idx.shape[1]:
+    y_idx = select(y_nbrs) if y_nbrs is not None else None
+    if y_idx is None or y_idx.shape[1] < width:
         y_nbrs = calculate_neighbors(
             data=Y,
             n_neighbors=max_n_nbrs,
@@ -147,10 +189,8 @@ def get_xy_nbr_idxs(
             verbose=verbose,
             quiet_plugin_failures=True,
         )
+        y_idx = select(y_nbrs)
 
-    start_idx = int(not include_self)
-    x_idx = x_nbrs.idx[:, start_idx:max_n_nbrs]
-    y_idx = y_nbrs.idx[:, start_idx:max_n_nbrs]
     validate_neighbor_indices(x_idx, n_items)
     validate_neighbor_indices(y_idx, n_items)
     return x_idx, y_idx

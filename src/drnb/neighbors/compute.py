@@ -11,6 +11,8 @@ import scipy.sparse.csgraph
 import sklearn.metrics
 from drnb_nn_plugin_sdk import env_flag
 
+from drnb.io import get_drnb_home_maybe
+from drnb.io.dataset import matches_dataset
 from drnb.log import log
 from drnb.neighbors.nbrinfo import NbrInfo, NearestNeighbors, put_self_first
 from drnb.neighbors.store import has_embedding_graph, read_neighbors, write_neighbors
@@ -122,7 +124,7 @@ def _compute_neighbors_plugin(
         )
     ctx = NNPluginContextInfo(
         dataset_name=name or None,
-        drnb_home=Path(drnb_home) if drnb_home else None,
+        drnb_home=Path(drnb_home) if drnb_home else get_drnb_home_maybe(),
         data_sub_dir=data_sub_dir or "data",
         nn_sub_dir=nn_sub_dir or "nn",
         experiment_name=experiment_name,
@@ -349,8 +351,14 @@ def get_neighbors(
     method_kwds: dict | None = None,
     quiet_plugin_failures: bool = False,
     quiet_plugin_logs: bool = False,
+    *,
+    data_sub_dir: str = "data",
 ) -> NearestNeighbors:
-    """Read cached neighbors or calculate them on demand."""
+    """Read graphs from sub_dir or compute them using features from data_sub_dir.
+
+    When supplied features differ from the named dataset, compute fresh neighbors
+    without reading or replacing the dataset's graph.
+    """
     if method is not None:
         if method == "exact":
             read_exact = True
@@ -375,6 +383,13 @@ def get_neighbors(
         embedding_coords = data
         # An index-only lookup must not replace half of a saved graph.
         cache = cache and return_distance
+    elif (
+        name
+        and data is not None
+        and matches_dataset(data, name, drnb_home, data_sub_dir) is False
+    ):
+        # Keep both cache reads and writes scoped to the original rows.
+        name = None
 
     neighbor_data = read_neighbors(
         name,
@@ -405,7 +420,7 @@ def get_neighbors(
         method_kwds=method_kwds,
         name=name or "",
         drnb_home=drnb_home,
-        data_sub_dir="data",
+        data_sub_dir=data_sub_dir,
         nn_sub_dir=sub_dir,
         quiet_plugin_failures=quiet_plugin_failures,
         quiet_plugin_logs=quiet_plugin_logs,
@@ -547,11 +562,11 @@ def _preferred_exact_methods():
 
 def _slice_neighbors(
     neighbors_data: NearestNeighbors, n_neighbors: int
-) -> NearestNeighbors:
+) -> NearestNeighbors | None:
     if neighbors_data.info is None:
         raise ValueError("Cannot slice neighbors without metadata")
-    if neighbors_data.info.n_nbrs < n_neighbors:
-        raise ValueError("Not enough neighbors")
+    if neighbors_data.idx.shape[1] < n_neighbors:
+        return None
     idx = neighbors_data.idx[:, :n_neighbors]
     dist = None
     if neighbors_data.dist is not None:
@@ -562,7 +577,10 @@ def _slice_neighbors(
 
 @dataclass
 class NeighborsRequest(FromDict):
-    """Request for creating neighbors."""
+    """Create neighbor graphs in npy, pkl, npz or csv format.
+
+    Include npy when embedding plugins need to load the graph directly.
+    """
 
     n_neighbors: list[int] = field(default_factory=lambda: [15])
     method: str = "exact"
@@ -582,6 +600,7 @@ class NeighborsRequest(FromDict):
         drnb_home: Path | str | None = None,
         *,
         embedding: bool = False,
+        data_sub_dir: str = "data",
     ) -> list[Path]:
         """Create neighbors for a given dataset."""
         if not self.n_neighbors:
@@ -597,6 +616,8 @@ class NeighborsRequest(FromDict):
         # Existing callers can override the default via params["method"].
         params = self.params.copy()
         params.setdefault("method", self.method)
+        params.setdefault("drnb_home", drnb_home)
+        params.setdefault("data_sub_dir", data_sub_dir)
 
         neighbors_output_paths: list[Path] = []
         for metric in metrics:
@@ -613,23 +634,24 @@ class NeighborsRequest(FromDict):
             )
 
             for n_neighbors in self.n_neighbors:
-                try:
-                    sliced_neighbors = _slice_neighbors(neighbors_data, n_neighbors)
-                    idx_paths, dist_paths = write_neighbors(
-                        neighbor_data=sliced_neighbors,
-                        drnb_home=Path(drnb_home) if drnb_home is not None else None,
-                        sub_dir=nbr_dir,
-                        create_sub_dir=True,
-                        file_type=self.file_types,
-                        verbose=self.verbose,
-                        embedding_coords=data if embedding else None,
-                    )
-                    neighbors_output_paths += idx_paths + dist_paths
-                except ValueError:
+                sliced_neighbors = _slice_neighbors(neighbors_data, n_neighbors)
+                if sliced_neighbors is None:
                     log.warning(
-                        "Unable to save %d neighbors (probably not enough neighbors)",
+                        "Skipping %d neighbors because only %d are available",
                         n_neighbors,
+                        neighbors_data.idx.shape[1],
                     )
+                    continue
+                idx_paths, dist_paths = write_neighbors(
+                    neighbor_data=sliced_neighbors,
+                    drnb_home=Path(drnb_home) if drnb_home is not None else None,
+                    sub_dir=nbr_dir,
+                    create_sub_dir=True,
+                    file_type=self.file_types,
+                    verbose=self.verbose,
+                    embedding_coords=data if embedding else None,
+                )
+                neighbors_output_paths += idx_paths + dist_paths
         return neighbors_output_paths
 
 

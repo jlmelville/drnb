@@ -12,7 +12,7 @@ from drnb_nn_plugin_sdk.protocol import NNPluginRequest
 def _load_faiss():
     try:
         import faiss  # type: ignore
-    except ImportError as exc:  # noqa: BLE001
+    except ImportError as exc:
         raise RuntimeError(
             "faiss not installed in plugin env; install faiss-cpu or faiss-gpu"
         ) from exc
@@ -49,7 +49,7 @@ def _handler(req: NNPluginRequest) -> dict:
             index = faiss.index_cpu_to_gpu(res, 0, index_flat)
         else:
             index = index_flat
-    except Exception:  # noqa: BLE001
+    except Exception:
         log("[faiss] falling back to CPU index")
         index = index_flat
 

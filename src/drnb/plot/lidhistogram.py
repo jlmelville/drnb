@@ -44,9 +44,10 @@ class LidHistogram:
         ax: Axes | None = None,
     ) -> Axes:
         """Plot a histogram of local intrinsic dimensionality values."""
-        vec = self.lid()(data, None, get_coords(embedding_result), ctx)
+        lid = self.lid()
+        vec = lid(data, None, get_coords(embedding_result), ctx)
         plot = sns.histplot(x=vec, ax=plot_axes(ax), bins="auto")
-        plot.set(title=str(self))
+        plot.set(title=str(lid))
         plot.set_xlabel("local intrinsic dimensionality")
         if self.show and ax is None:
             plt.show()

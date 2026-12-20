@@ -3,6 +3,7 @@ import logging
 import os
 import shutil
 from pathlib import Path
+from zipfile import BadZipFile
 
 import numpy as np
 import pytest
@@ -10,8 +11,8 @@ import pytest
 from drnb.embed.context import EmbedContext
 from drnb.eval.base import EvalResult
 from drnb.experiment import Experiment, merge_experiments, read_experiment
-from drnb.experiment.common import expected_eval_labels, param_signature, short_col
-from drnb.experiment.persistence import LazyResult, experiment_dir
+from drnb.experiment.common import expected_eval_labels, param_signature
+from drnb.experiment.persistence import LazyResult
 
 
 def _install_dummy_pipeline(monkeypatch, calls):
@@ -69,6 +70,108 @@ def test_manifest_and_lazy_load(monkeypatch, tmp_path):
     df = loaded.to_df()
     assert ("dummy", "score") in df.columns
     assert df.loc["ds1", ("dummy", "score")] == pytest.approx(1.0)
+
+
+def test_resume_loads_only_the_incomplete_fit(tmp_path, monkeypatch):
+    from drnb.io.pipeline import create_data_pipeline
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    create_data_pipeline("npy").run(
+        "toy", np.random.default_rng(5).normal(size=(24, 3))
+    )
+    exp = Experiment(name="trial", datasets=["toy"], evaluations=["rte"])
+    exp.add_method("pca")
+    exp.add_method("randproj", params={"random_state": 11})
+    exp.run()
+    coords = exp.result("randproj", "toy")["coords"].copy()
+    exp.result("randproj", "toy")["evaluations"] = []
+    exp.save()
+
+    reads = []
+    load = np.load
+
+    def observe(path, *args, **kwargs):
+        if Path(path).name == "coords.npz":
+            reads.append(Path(path).parents[1].name)
+        return load(path, *args, **kwargs)
+
+    monkeypatch.setattr(np, "load", observe)
+    read_experiment("trial").run()
+    assert reads == ["randproj"]
+    reopened = read_experiment("trial")
+    reopened.run()
+    assert reopened.status().eq("completed").all().all()
+    assert reads == ["randproj"]
+    np.testing.assert_array_equal(reopened.result("randproj", "toy")["coords"], coords)
+    assert reads == ["randproj", "randproj"]
+
+
+def test_resume_writes_the_manifest_only_when_needed(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    exp = Experiment(name="trial", datasets=["one", "two"])
+    exp.add_method("pca")
+    exp.results = {"pca": {name: {"coords": np.zeros((3, 2))} for name in exp.datasets}}
+    exp.save()
+    manifest = tmp_path / "experiments" / "trial" / "manifest.json"
+    os.utime(manifest, (1000000000, 1000000000))
+    before = manifest.stat().st_mtime_ns
+
+    reopened = read_experiment("trial")
+    reopened.run()
+    assert manifest.stat().st_mtime_ns == before
+    reopened.datasets.reverse()
+    reopened.run()
+    assert read_experiment("trial").datasets == ["two", "one"]
+
+
+def test_missing_array_preserves_the_input_check(tmp_path, monkeypatch):
+    from drnb.io.pipeline import create_data_pipeline
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    data = np.random.default_rng(7).normal(size=(24, 3))
+    writer = create_data_pipeline("npy")
+    writer.run("toy", data)
+    exp = Experiment(name="trial", datasets=["toy"])
+    exp.add_method("pca")
+    exp.run()
+    (coords,) = (tmp_path / "experiments").rglob("coords.npz")
+    coords.unlink()
+
+    writer.run("toy", data[::-1])
+    with pytest.raises(ValueError, match="toy"):
+        read_experiment("trial").run()
+    assert not coords.exists()
+    writer.run("toy", data)
+    read_experiment("trial").run()
+    np.testing.assert_allclose(
+        read_experiment("trial").result("pca", "toy")["coords"],
+        exp.result("pca", "toy")["coords"],
+    )
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_resume_rejects_damaged_archives_without_replacing_them(
+    tmp_path, monkeypatch, legacy
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    exp = Experiment(name="trial", datasets=["toy"])
+    exp.add_method("pca")
+    exp.results = {"pca": {"toy": {"coords": np.zeros((3, 2))}}}
+    exp.save()
+    (coords,) = (tmp_path / "experiments").rglob("coords.npz")
+    if legacy:
+        index = coords.with_name("result.json")
+        meta = json.loads(index.read_text())
+        meta["entries"]["coords"] = {"type": "npz", "file": coords.name}
+        index.write_text(json.dumps(meta))
+    # Keep the ZIP signature and size but destroy the archive directory.
+    stat = coords.stat()
+    damaged = coords.read_bytes()[:4] + bytes(stat.st_size - 4)
+    coords.write_bytes(damaged)
+    os.utime(coords, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**10))
+    with pytest.raises(BadZipFile):
+        read_experiment("trial").run()
+    assert coords.read_bytes() == damaged
 
 
 def test_copied_experiment_reads_and_clears_only_the_copy(monkeypatch, tmp_path):
@@ -272,23 +375,13 @@ def test_plot_aligns_to_first_available_result(monkeypatch, tmp_path):
         plt.close(fig)
 
 
-def test_warn_on_existing_in_post_init(monkeypatch, tmp_path, caplog):
-    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+def test_existing_name_warns_how_to_resume(tmp_path, caplog):
     caplog.set_level(logging.WARNING, logger="drnb")
-    calls: list[str] = []
-    _install_dummy_pipeline(monkeypatch, calls)
+    Experiment(name="exp-warn", drnb_home=tmp_path).run()
 
-    exp1 = Experiment(name="exp-warn")
-    exp1.add_method(("dummy", {"params": {}}), name="dummy")
-    exp1.add_dataset("ds1")
-    exp1.run()
-    assert calls == ["ds1"]
-
-    caplog.clear()
-    Experiment(name="exp-warn")
-    assert any(
-        "Experiment directory already exists" in rec.message for rec in caplog.records
-    )
+    Experiment(name="exp-warn", drnb_home=tmp_path)
+    assert "overwrite" in caplog.text
+    assert "read_experiment" in caplog.text
 
 
 def test_clear_storage_logs(monkeypatch, tmp_path, caplog):
@@ -426,72 +519,19 @@ def test_merge_allows_union_and_missing(monkeypatch, tmp_path):
     assert merged.run_info["dummy"]["ds2"]["signature"] == sig
 
 
-def test_merge_overwrites_existing_shards(monkeypatch, tmp_path):
-    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
-
-    # Source experiment with real shard
-    exp1 = Experiment(name="exp1")
-    exp1.drnb_home = tmp_path
-    exp1.add_dataset("ds1")
-    exp1.add_method(("dummy", {"params": {}}), name="dummy")
-    exp1.evaluations = ["rte"]
-    res1 = {
-        "coords": np.array([[1.0, 0.0]]),
-        "evaluations": [
-            EvalResult(eval_type="RTE", label="rte-5-euclidean", value=1.0)
-        ],
-        "context": None,
-    }
-    sig1 = param_signature(exp1.methods[0][0], exp1.evaluations)
-    shard_rel = exp1._write_result_shard("dummy", "ds1", res1)
-    exp1.results = {"dummy": {"ds1": res1}}
-    exp1.run_info = {
-        "dummy": {
-            "ds1": {"status": "completed", "signature": sig1, "shard": str(shard_rel)}
-        }
-    }
-
-    # Pre-existing merged directory with stale shard
-    stale_res = {
-        "coords": np.array([[9.0, 0.0]]),
-        "evaluations": [EvalResult(eval_type="stale", label="stale", value=9.0)],
-        "context": None,
-    }
-    stale_exp = Experiment(name="merged", drnb_home=tmp_path)
-    stale_exp._write_result_shard("dummy", "ds1", stale_res)
-
-    merged = merge_experiments(
-        exp1, Experiment(name="exp2"), name="merged", overwrite=True
-    )
-    result = merged.results["dummy"]["ds1"]
-    if isinstance(result, LazyResult):
-        result = result.materialize()
-    # The stale shard should have been replaced by the source shard
-    assert np.allclose(result["coords"], res1["coords"])
-
-
 def test_merge_fails_when_dest_exists_without_overwrite(monkeypatch, tmp_path):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
-    exp1 = Experiment(name="exp1")
-    exp1.drnb_home = tmp_path
-    exp1.add_dataset("ds1")
-    exp1.add_method(("dummy", {"params": {}}), name="dummy")
-    exp1.evaluations = []
-    res1 = {"coords": np.array([[0.0, 0.0]]), "context": None}
-    shard_rel = exp1._write_result_shard("dummy", "ds1", res1)
-    sig1 = param_signature(exp1.methods[0][0], exp1.evaluations)
-    exp1.results = {"dummy": {"ds1": res1}}
-    exp1.run_info = {
-        "dummy": {
-            "ds1": {"status": "completed", "signature": sig1, "shard": str(shard_rel)}
-        }
-    }
+    existing = tmp_path / "experiments" / "merged" / "result.txt"
+    existing.parent.mkdir(parents=True)
+    existing.write_text("original")
 
-    # create target dir to trigger the safety check
-    experiment_dir("merged", tmp_path, create=True)
-
-    with pytest.raises(ValueError):
-        merge_experiments(exp1, Experiment(name="exp2"), name="merged")
+    with pytest.raises(
+        ValueError, match="Destination experiment directory already exists"
+    ):
+        merge_experiments(
+            Experiment(name="exp1"), Experiment(name="exp2"), name="merged"
+        )
+    assert existing.read_text() == "original"
 
 
 def test_merge_raises_on_method_config_conflict(monkeypatch, tmp_path):
@@ -504,8 +544,61 @@ def test_merge_raises_on_method_config_conflict(monkeypatch, tmp_path):
     exp2.add_dataset("ds2")
     exp2.add_method(("dummy", {"params": {"alpha": 1}}), name="dup")
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Method 'dup' has conflicting configurations"):
         merge_experiments(exp1, exp2, name="merged-conflict", overwrite=True)
+
+
+def test_resume_and_replot_keep_scores_with_their_input_rows(monkeypatch, tmp_path):
+    from drnb.io.pipeline import create_data_pipeline
+    from drnb.plot import plot_embedding
+
+    home = tmp_path / "original"
+    home.mkdir()
+    monkeypatch.setenv("DRNB_HOME", str(home))
+    data = np.random.default_rng(84).normal(size=(32, 2))
+    writer = create_data_pipeline("npy", triplets={"seed": 42})
+    writer.run("toy", data)
+    metric = ("rte", {"random_state": 42})
+    exp = Experiment(name="original", datasets=["toy"], evaluations=[metric])
+    exp.add_method("pca")
+    exp.run()
+    result = exp.result("pca", "toy")
+    coords = result["coords"].copy()
+    result["evaluations"] = []
+    exp.save("partial")
+
+    # The rows and cached triplets agree with each other but no longer with PCA.
+    writer.run("toy", data[::-1])
+    saved = read_experiment("original")
+    assert saved.to_df().iloc[0, 0] == 1
+    old = saved.result("pca", "toy")
+    np.testing.assert_array_equal(old["coords"], coords)
+    with pytest.raises(ValueError, match="toy"):
+        read_experiment("partial").run()
+    with pytest.raises(ValueError, match="toy"):
+        saved.plot(show=False, color_by=metric)
+    with pytest.raises(ValueError, match="toy"):
+        plot_embedding(old, backend="plotly", color_by=metric)
+
+    # Adding a metric changes the run signature and would overwrite the old fit.
+    saved.add_evaluations([("rpc", {"random_state": 42})])
+    with pytest.raises(ValueError, match="toy"):
+        saved.run()
+    np.testing.assert_array_equal(
+        read_experiment("original").result("pca", "toy")["coords"], coords
+    )
+
+    # The same rows work again, even after moving the entire dataset and store.
+    writer.run("toy", np.asfortranarray(data))
+    moved = home.rename(tmp_path / "moved")
+    monkeypatch.setenv("DRNB_HOME", str(moved))
+    partial = read_experiment("partial")
+    assert not partial.result("pca", "toy")["evaluations"]
+    partial.run()
+    assert read_experiment("partial").to_df().iloc[0, 0] == 1
+    restored = read_experiment("original").result("pca", "toy")
+    fig = plot_embedding(restored, backend="plotly", color_by=metric)
+    np.testing.assert_array_equal(fig.data[0].marker.color, np.ones(len(data)))
 
 
 def test_partial_eval_rerun_only_missing(monkeypatch, tmp_path):
@@ -550,12 +643,6 @@ def test_partial_eval_rerun_only_missing(monkeypatch, tmp_path):
     monkeypatch.setattr(
         "drnb.experiment.expected_eval_labels", lambda _: ["ev1", "ev2"]
     )
-    monkeypatch.setattr(
-        "drnb.experiment.common.expected_eval_labels", lambda _: ["ev1", "ev2"]
-    )
-    monkeypatch.setattr(
-        "drnb.experiment.merge.expected_eval_labels", lambda _: ["ev1", "ev2"]
-    )
 
     exp = Experiment(name="exp-partial-evals")
     exp.add_method(("dummy", {"params": {}}), name="dummy")
@@ -571,89 +658,6 @@ def test_partial_eval_rerun_only_missing(monkeypatch, tmp_path):
 
     status_df = exp.status()
     assert status_df.loc["ds1", "dummy"] == "completed"
-
-
-def test_partial_eval_with_lazy_result(monkeypatch, tmp_path):
-    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
-    calls: list[str] = []
-
-    class DummyEvaluator:
-        def __init__(self, label):
-            self.label = label
-
-        def evaluate(self, X, coords, ctx=None):
-            calls.append(self.label)
-            return EvalResult(eval_type="dummy", label=self.label, value=1.0)
-
-        def __str__(self):
-            return self.label
-
-    def _create_pipeline(**kwargs):
-        class DummyPipeline:
-            def __init__(self):
-                self.evaluators = [DummyEvaluator("ev1"), DummyEvaluator("ev2")]
-
-                class Reader:
-                    def read_data(self, dataset):
-                        return np.zeros((1, 1)), None
-
-                self.reader = Reader()
-
-            def run(self, dataset):
-                return {
-                    "coords": np.array([[0.0, 0.0]]),
-                    "evaluations": [
-                        EvalResult(eval_type="dummy", label="ev1", value=1.0)
-                    ],
-                    "context": None,
-                }
-
-        return DummyPipeline()
-
-    monkeypatch.setattr("drnb.embed.pipeline.create_pipeline", _create_pipeline)
-    monkeypatch.setattr(
-        "drnb.experiment.expected_eval_labels", lambda _: ["ev1", "ev2"]
-    )
-    monkeypatch.setattr(
-        "drnb.experiment.common.expected_eval_labels", lambda _: ["ev1", "ev2"]
-    )
-    monkeypatch.setattr(
-        "drnb.experiment.merge.expected_eval_labels", lambda _: ["ev1", "ev2"]
-    )
-
-    exp1 = Experiment(name="exp1", drnb_home=tmp_path)
-    exp1.add_method(("dummy", {"params": {}}), name="dummy")
-    exp1.add_dataset("ds1")
-    exp1.evaluations = ["ev1", "ev2"]
-    res1 = {
-        "coords": np.array([[0.0, 0.0]]),
-        "evaluations": [EvalResult(eval_type="dummy", label="ev1", value=1.0)],
-        "context": None,
-    }
-    sig1 = param_signature(exp1.methods[0][0], exp1.evaluations)
-    shard_rel = exp1._write_result_shard("dummy", "ds1", res1)
-    exp1.results = {"dummy": {"ds1": res1}}
-    exp1.run_info = {
-        "dummy": {
-            "ds1": {
-                "status": "evals_partial",
-                "signature": sig1,
-                "shard": str(shard_rel),
-            }
-        }
-    }
-
-    merged = merge_experiments(
-        exp1, Experiment(name="exp2"), name="merged", overwrite=True
-    )
-    calls.clear()
-    merged.run()
-    assert calls == ["ev2"]  # only missing eval was computed
-    result = merged.results["dummy"]["ds1"]
-    if isinstance(result, LazyResult):
-        result = result.materialize()
-    labels = sorted(short_col(ev.label) for ev in result.get("evaluations", []))
-    assert labels == ["ev1", "ev2"]
 
 
 def test_add_evaluations_accepts_single_and_list():

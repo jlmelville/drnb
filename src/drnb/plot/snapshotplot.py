@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import matplotlib.pyplot as plt
@@ -9,7 +10,7 @@ from drnb.embed.context import EmbedContext
 from drnb.log import log
 from drnb.plot import plot_embedding
 from drnb.plot.color_helpers import get_ctx_from_embed_result, get_palette, plot_inputs
-from drnb.types import EmbedResult
+from drnb.types import EmbeddingInput
 
 
 @dataclass
@@ -35,7 +36,7 @@ class EmbeddingSnapshotPlot:
 
     def plot(
         self,
-        embedding_result: EmbedResult,
+        embedding_result: EmbeddingInput,
         data: np.ndarray | None = None,
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,
@@ -45,7 +46,7 @@ class EmbeddingSnapshotPlot:
 
         If snapshots are not present in the embedding_result, returns None.
         """
-        if not isinstance(embedding_result, dict) or not embedding_result.get(
+        if not isinstance(embedding_result, Mapping) or not embedding_result.get(
             "snapshots"
         ):
             log.warning("No snapshots found in embedding result")
@@ -55,8 +56,10 @@ class EmbeddingSnapshotPlot:
             ctx = get_ctx_from_embed_result(embedding_result)
 
         snapshots = embedding_result["snapshots"]
+        # Nested arrays in a saved experiment come back as JSON lists.
         iterations = sorted(
-            (int(key.removeprefix("it_")), coords) for key, coords in snapshots.items()
+            (int(key.removeprefix("it_")), np.asarray(coords))
+            for key, coords in snapshots.items()
         )
         count = len(iterations)
         if ax is None:
@@ -106,7 +109,7 @@ class EmbeddingSnapshotPlot:
 
 
 def plot_embedding_snapshots(
-    embedding_result: EmbedResult,
+    embedding_result: EmbeddingInput,
     *,
     figsize: tuple[float, float] = (8, 6),
     n_cols: int = 1,
@@ -120,7 +123,9 @@ def plot_embedding_snapshots(
     """Plot snapshots showing the evolution of an embedding.
 
     Args:
-        embedding_result: The embedding result containing snapshots to plot.
+        embedding_result: A live or saved result containing snapshots. Pass
+            `exp.results[method][dataset]` with `align=False` to plot saved
+            snapshots without loading the final coordinates.
         figsize: Size of the figure as (width, height) in inches.
         n_cols: Number of columns in the grid layout.
         align: Whether to align snapshots to the final embedding.

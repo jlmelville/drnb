@@ -3,6 +3,7 @@ import pytest
 from scipy.spatial.distance import pdist
 
 from drnb.embed import check_embed_method, embedder, get_coords, get_embedder_name
+from drnb.embed.pca import Pca
 from drnb.embed.pipeline import (
     create_pipeline,
     standard_eval,
@@ -93,6 +94,24 @@ def test_standard_pipeline_applies_override(method, tmp_path, monkeypatch):
     np.testing.assert_allclose(np.cov(coords, rowvar=False), np.eye(2), atol=1e-12)
 
 
+def test_in_place_pca_preserves_the_features_used_for_scoring(tmp_path):
+    data = np.random.default_rng(123).normal(size=(30, 7)).astype(np.float32) + 3
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", data)
+    original = data.copy()
+    coords = get_coords(Pca(params={"copy": False}).embed(data))
+    np.testing.assert_array_equal(data, original)
+    pipeline = create_pipeline(
+        ("pca", {"params": {"copy": False}}),
+        data_config={"drnb_home": tmp_path},
+        plot=False,
+        eval_metrics=[("rpc", {"metric": "cosine", "random_state": 42})],
+    )
+    (score,) = pipeline.run("toy")["evaluations"]
+    expected = RandomPairCorrelEval(metric="cosine", random_state=42)
+    assert score.value == pytest.approx(expected.evaluate(original, coords).value)
+
+
 def test_chain_rescales_pca_coordinates_for_each_dataset(tmp_path):
     # Both inputs lie in a plane, so PCA preserves all pairwise distances.
     x = np.array([[0, 0, 1], [4, 0, 1], [0, 1, 1], [4, 1, 1], [2, 3, 1]], dtype=float)
@@ -119,7 +138,135 @@ def test_chain_rescales_pca_coordinates_for_each_dataset(tmp_path):
         )
 
 
-def test_replot_uses_selected_features_even_with_same_size_default_caches(tmp_path):
+def test_same_named_datasets_keep_their_own_graph_and_triplets(tmp_path):
+    from drnb.io.pipeline import create_data_pipeline
+
+    rng = np.random.default_rng(84)
+    writer = create_data_pipeline(
+        "npy",
+        neighbors={"method": "sklearn", "n_neighbors": 5},
+        triplets={"seed": 42},
+        drnb_home=tmp_path,
+    )
+    for folder in ("data", "alternate"):
+        writer.data_sub_dir = folder
+        writer.run("toy", rng.normal(size=(32, 2)))
+
+    # Both lossless fits must match their own input after the second write.
+    for folder in ("data", "alternate"):
+        result = create_pipeline(
+            "pca",
+            data_config={"drnb_home": tmp_path, "sub_dir": folder},
+            eval_metrics=[("nnp", {"n_neighbors": 5}), ("rte", {"random_state": 42})],
+            plot=False,
+        ).run("toy")
+        assert [score.value for score in result["evaluations"]] == [1, 1]
+
+
+@pytest.mark.parametrize(("name", "other"), [("v[1]", "v1"), ("v.2", "v")])
+def test_saved_graphs_and_triplets_belong_to_the_literal_name(tmp_path, name, other):
+    from drnb.io.pipeline import create_data_pipeline
+    from drnb.neighbors.store import read_neighbors
+    from drnb.triplets import find_precomputed_triplets
+
+    rows = np.random.default_rng(84).normal(size=(32, 2)).astype(np.float32)
+    writer = create_data_pipeline(
+        "npy",
+        neighbors={"method": "sklearn", "n_neighbors": 5},
+        triplets={"seed": 42},
+        drnb_home=tmp_path,
+    )
+    writer.run(name, rows)
+    # A shorter or glob-matching name must have an independent cache.
+    writer.run(other, rows)
+    writer.run(other, rows[::-1])
+    graph = read_neighbors(name, 6, exact=True, drnb_home=tmp_path)
+    assert graph is not None and graph.info is not None
+    assert graph.info.name == name
+    idx, dist = find_precomputed_triplets(name, "triplets", 5, drnb_home=tmp_path)
+    assert idx is not None and dist is not None
+    np.testing.assert_allclose(
+        dist, np.linalg.norm(rows[:, None, None] - rows[idx], axis=-1), rtol=1e-6
+    )
+    result = create_pipeline(
+        "pca",
+        data_config={"drnb_home": tmp_path},
+        eval_metrics=[("nnp", {"n_neighbors": 5}), ("rte", {"random_state": 42})],
+        plot=False,
+    ).run(name)
+    assert [score.value for score in result["evaluations"]] == [1, 1]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_dataset_replacement_respects_filesystem_case(tmp_path, legacy):
+    from drnb.io.pipeline import create_data_pipeline
+
+    rows = np.random.default_rng(314).normal(size=(50, 8))
+    original = tmp_path / "data/demo-data.npy"
+    alternate = tmp_path / "data/Demo-data.npy"
+    if legacy:
+        original.parent.mkdir()
+        np.save(original, rows)
+    else:
+        create_data_pipeline(
+            "npy",
+            neighbors={"method": "sklearn", "n_neighbors": 5},
+            triplets={"seed": 1337},
+            drnb_home=tmp_path,
+        ).run("demo", rows)
+    update = create_data_pipeline("npy", drnb_home=tmp_path)
+    if alternate.exists():
+        before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+        with pytest.raises(FileExistsError, match="demo"):
+            update.run("Demo", rows[::-1])
+        assert before == {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    else:
+        update.run("Demo", rows[::-1])
+        np.testing.assert_allclose(np.load(alternate), rows[::-1])
+    np.testing.assert_allclose(np.load(original), rows)
+
+
+def test_replacing_rows_requires_refreshing_all_graph_widths(tmp_path):
+    from drnb.io.pipeline import create_data_pipeline
+
+    def prepare(rows, widths):
+        return create_data_pipeline(
+            "npy",
+            neighbors={"method": "sklearn", "n_neighbors": widths},
+            drnb_home=tmp_path,
+        ).run("toy", rows)
+
+    data = np.random.default_rng(84).normal(size=(32, 2))
+    prepare(data, 5)
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    # The old width would win a five-neighbor lookup even with a fresh wider graph.
+    with pytest.raises(FileExistsError, match="toy.6.euclidean"):
+        prepare(data[::-1], 15)
+    # Requesting the old width does not mean a shorter dataset can supply it.
+    with pytest.raises(FileExistsError, match="toy.6.euclidean"):
+        prepare(data[:3], 5)
+    assert before == {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+
+    # Rewriting the same converted rows can add another width.
+    prepare(data.astype(np.float32), 15)
+    with pytest.raises(FileExistsError, match="toy.16.euclidean"):
+        prepare(data[::-1], 5)
+    prepare(data[::-1], [5, 15])
+    result = create_pipeline(
+        "pca",
+        data_config={"drnb_home": tmp_path},
+        eval_metrics=[("nnp", {"n_neighbors": k}) for k in (5, 15)],
+        plot=False,
+    ).run("toy")
+    assert [score.value for score in result["evaluations"]] == [1, 1]
+
+
+@pytest.mark.parametrize(
+    ("folder", "suffix"), [("data", "other"), ("alternate", "data")]
+)
+def test_replot_uses_selected_features_even_with_same_size_default_caches(
+    tmp_path, folder, suffix
+):
     from drnb.embed.context import read_neighbors_with_ctx
     from drnb.experiment.common import context_from_dict, context_to_dict
     from drnb.neighbors.compute import get_exact_neighbors
@@ -131,7 +278,8 @@ def test_replot_uses_selected_features_even_with_same_size_default_caches(tmp_pa
     selected = rng.normal(size=(32, 2))
     (tmp_path / "data").mkdir()
     np.save(tmp_path / "data/toy-data.npy", default)
-    np.save(tmp_path / "data/toy-other.npy", selected)
+    (tmp_path / folder).mkdir(exist_ok=True)
+    np.save(tmp_path / folder / f"toy-{suffix}.npy", selected)
     get_exact_neighbors("toy", 16, data=default, drnb_home=tmp_path)
     TripletsRequest(seed=42).create_triplets(
         default, "toy", "triplets", drnb_home=tmp_path
@@ -141,7 +289,7 @@ def test_replot_uses_selected_features_even_with_same_size_default_caches(tmp_pa
     spec = ("rte", {"random_state": 42})
     run = create_pipeline(
         "pca",
-        data_config={"drnb_home": tmp_path, "data_suffix": "other"},
+        data_config={"drnb_home": tmp_path, "sub_dir": folder, "data_suffix": suffix},
         eval_metrics=spec,
         plot=False,
     ).run("toy")

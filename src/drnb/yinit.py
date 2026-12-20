@@ -43,9 +43,7 @@ def noisy_scale_coords(
 ) -> NDArray[np.float32]:
     """Scale the coordinates so that the maximum absolute value is `max_coord`
     and add noise."""
-    return scale_coords(coords, max_coord=max_coord) + add_noise(
-        coords, noise=noise, seed=seed
-    )
+    return add_noise(scale_coords(coords, max_coord=max_coord), noise=noise, seed=seed)
 
 
 def add_noise(
@@ -72,25 +70,38 @@ def add_scaled_noise(
     return coords + rng.normal(scale=target_std, size=coords.shape).astype(np.float32)
 
 
-def spca(data: NDArray[np.float32], stdev: float | None = None) -> NDArray[np.float32]:
+def spca(
+    data: NDArray[np.float32],
+    stdev: float | None = None,
+    *,
+    random_state: int | np.random.RandomState | None = None,
+) -> NDArray[np.float32]:
     """Initialize the embedding using PCA, scaling the coordinates by `stdev` divided by
     1e-4. If `stdev` is None, the coordinates are not scaled after PCA."""
     log.info("Initializing via openTSNE-style (scaled) PCA")
-    coords = sklearn.decomposition.PCA(n_components=2).fit_transform(data)
+    coords = pca(data, random_state=random_state)
 
     # rescale
     if stdev is not None:
         coords *= stdev / 1e-4
 
-    # jitter
-    coords = add_scaled_noise(coords)
-    return coords
+    # UMAP also accepts a stateful sklearn RNG. Draw the jitter seed from it.
+    if isinstance(random_state, np.random.RandomState):
+        random_state = random_state.randint(np.iinfo(np.uint32).max)
+    return add_scaled_noise(coords, seed=random_state)
 
 
-def pca(data: np.ndarray, whiten: bool = False) -> np.ndarray:
+def pca(
+    data: np.ndarray,
+    whiten: bool = False,
+    *,
+    random_state: int | np.random.RandomState | None = None,
+) -> np.ndarray:
     """Initialize the embedding using PCA. If `whiten` is True, the data is whitened."""
-    log.info("Initializing via (unscaled) PCA")
-    return sklearn.decomposition.PCA(n_components=2, whiten=whiten).fit_transform(data)
+    log.info("Computing two PCA components")
+    return sklearn.decomposition.PCA(
+        n_components=2, whiten=whiten, random_state=random_state
+    ).fit_transform(data)
 
 
 def umap_random_init(n: int, random_state: int = 42, max_coord: float = 10.0):
@@ -395,17 +406,18 @@ def standard_neighbor_init(
     elif init == "pca":
         if X is None:
             raise ValueError("Must provide X if init='pca'")
-        Y = pca(X)
+        Y = pca(X, random_state=random_state)
     elif init == "rand":
         Y = umap_random_init(nobs, random_state)
-    elif init == "spectral":
+    elif init in ("spectral", "gspectral"):
         if knn_idx is None:
-            raise ValueError("Must provide knn_idx if init='spectral'")
-        Y = binary_graph_spectral_init(knn=knn_idx)
-    elif init == "gspectral":
-        if knn_idx is None:
-            raise ValueError("Must provide knn_idx if init='gspectral'")
-        Y = binary_graph_spectral_init(knn=knn_idx, global_neighbors="random", x=X)
+            raise ValueError(f"Must provide knn_idx if init='{init}'")
+        Y = binary_graph_spectral_init(
+            knn=knn_idx,
+            global_neighbors="random" if init == "gspectral" else None,
+            x=X,
+            random_state=random_state,
+        )
     else:
         raise ValueError(f"Unknown init option '{init}'")
     if init_scale is not None:

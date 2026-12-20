@@ -6,6 +6,7 @@ import pandas as pd
 
 from drnb.io import (
     FileExporter,
+    find_data_file,
     get_drnb_home,
     log,
     read_data,
@@ -14,11 +15,48 @@ from drnb.io import (
 )
 from drnb.types import ActionConfig, DataSet
 from drnb.util import (
+    array_digest,
     get_method_and_args,
 )
 
 DATA_SUFFIX = "data"
 TARGET_SUFFIX = "target"
+
+
+def require_labeled_datasets(*names: str) -> None:
+    """Check for prepared features and labels before fitting a comparison."""
+    missing = [
+        f"{name}-{suffix}"
+        for name in dict.fromkeys(names)
+        for suffix in (DATA_SUFFIX, TARGET_SUFFIX)
+        if find_data_file(name, suffix, drnb_home=None, sub_dir="data") is None
+    ]
+    if missing:
+        raise FileNotFoundError(
+            f"Missing files in DRNB_HOME/data: {', '.join(missing)}. "
+            "Prepare these datasets or shorten the dataset list."
+        )
+
+
+def require_new_datasets(*names: str) -> None:
+    """Refuse existing features or labels before starting a fresh preparation."""
+    for name in names:
+        for suffix in (DATA_SUFFIX, TARGET_SUFFIX):
+            existing = find_data_file(name, suffix, drnb_home=None, sub_dir="data")
+            if existing is not None:
+                raise FileExistsError(
+                    f"{existing} already exists. Use a fresh DRNB_HOME to rebuild."
+                )
+
+
+def dataset_cache_dir(data_sub_dir: str, cache_dir: str) -> str:
+    """Keep caches beside data/ for the default layout and inside custom folders.
+
+    An explicit nonstandard cache path is already relative to DRNB_HOME.
+    """
+    if cache_dir not in ("nn", "triplets") or Path(data_sub_dir) == Path("data"):
+        return cache_dir
+    return str(Path(data_sub_dir) / cache_dir)
 
 
 def read_target(
@@ -178,6 +216,59 @@ def read_data_pipeline(
     """Read the data pipeline for the given dataset name. The pipeline is a JSON file
     with the suffix "pipeline", and is located in the specified data repository."""
     return read_json(name=name, suffix="pipeline", drnb_home=drnb_home, sub_dir=sub_dir)
+
+
+def prepared_input_digest(
+    name: str,
+    drnb_home: Path | str | None,
+    sub_dir: str = "data",
+    *,
+    expected: str | None = None,
+) -> str | None:
+    """Read or check the prepared row identity without loading the features."""
+    try:
+        digest = read_data_pipeline(name, drnb_home, sub_dir).get("input_digest")
+    except FileNotFoundError:
+        digest = None
+    if expected is not None and digest != expected:
+        raise ValueError(
+            f"Cannot match the current input for {name!r} to the saved embedding. "
+            "Restore the original dataset or start a new experiment. "
+            "Any remaining saved results are unchanged."
+        )
+    return digest
+
+
+def matches_npy(path: Path, data: np.ndarray) -> bool:
+    """Compare an ordered feature matrix without loading another copy into memory."""
+    try:
+        saved = np.lib.format.open_memmap(path, mode="r")
+    except (OSError, ValueError, EOFError):
+        # A stale or unreadable file needn't prevent a fit on in-memory features.
+        return False
+    if saved.shape != data.shape or saved.dtype != data.dtype:
+        return False
+    # Limit the temporary boolean comparison to about 1 MiB, even for large inputs.
+    rows = max(1, (1 << 20) // max(1, data.shape[1]))
+    for start in range(0, len(data), rows):
+        block = slice(start, start + rows)
+        if not np.array_equal(saved[block], data[block]):
+            return False
+    return True
+
+
+def matches_dataset(
+    data: np.ndarray, name: str, drnb_home: Path | str | None, sub_dir: str
+) -> bool | None:
+    """Check named graph eligibility. A standalone cache has no feature identity."""
+    digest = prepared_input_digest(name, drnb_home, sub_dir)
+    if digest is not None:
+        return digest == array_digest(np.asarray(data))
+    path = find_data_file(name, DATA_SUFFIX, drnb_home, sub_dir)
+    if path is None:
+        return None
+    # An older NumPy dataset can be verified directly without a pipeline record.
+    return path.suffix == ".npy" and matches_npy(path, data)
 
 
 def filter_bad_data(df: pd.DataFrame) -> pd.DataFrame:

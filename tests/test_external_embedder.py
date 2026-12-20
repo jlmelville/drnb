@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -7,49 +9,31 @@ from drnb.plugins.external import (
     ExternalEmbedder,
     PluginNeighbors,
     PluginWorkspace,
-    _prepare_neighbor_paths,
 )
 
 
-def test_prepare_neighbor_paths_missing_neighbors(monkeypatch, tmp_path) -> None:
-    def missing_neighbors(*args, **kwargs):
-        raise FileNotFoundError("not found")
-
-    monkeypatch.setattr(
-        "drnb.embed.context.get_neighbors_with_ctx", missing_neighbors, raising=False
-    )
-
-    neighbors = _prepare_neighbor_paths(
-        tmp_path,
-        use_knn=True,
-        source_neighbors=None,
-        params={},
-        x=np.zeros((2, 2), dtype=np.float32),
-        ctx=None,
-        method="demo",
-    )
-
-    assert neighbors == PluginNeighbors()
-
-
-def test_prepare_neighbor_paths_unexpected_error(monkeypatch, tmp_path) -> None:
-    def explode(*args, **kwargs):
-        raise RuntimeError("bad knn")
-
-    monkeypatch.setattr(
-        "drnb.embed.context.get_neighbors_with_ctx", explode, raising=False
-    )
-
-    with pytest.raises(RuntimeError):
-        _prepare_neighbor_paths(
-            tmp_path,
-            use_knn=True,
-            source_neighbors=None,
+def test_sandbox_only_falls_back_on_missing_neighbors(tmp_path, monkeypatch):
+    def prepare():
+        request, _ = ExternalEmbedder(method="demo").build_plugin_workspace(
+            workspace=PluginWorkspace(tmp_path, True, "demo"),
+            x=np.zeros((2, 2)),
             params={},
-            x=np.zeros((2, 2), dtype=np.float32),
             ctx=None,
-            method="demo",
+            use_knn=True,
+            use_sandbox=True,
+            keep_tmp=False,
         )
+        return request.options.use_precomputed_knn
+
+    def unavailable(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr("drnb.embed.context.get_neighbors_with_ctx", unavailable)
+    error = FileNotFoundError("not found")
+    assert not prepare()
+    error = RuntimeError("bad knn")
+    with pytest.raises(RuntimeError, match="bad knn"):
+        prepare()
 
 
 def test_decode_plugin_result_captures_version(tmp_path) -> None:
@@ -132,14 +116,15 @@ def test_plugin_receives_only_a_readable_neighbor_pair(tmp_path, sandbox, caplog
     )
 
 
-def test_zero_copy_respects_selected_features_and_ignores_default_graph(tmp_path):
-    default = np.arange(6.0).reshape(3, 2)
+@pytest.mark.parametrize("suffix", ["alt", "data"])
+def test_reordered_features_never_use_the_default_graph(tmp_path, suffix):
+    default = np.arange(6.0).reshape(3, 2) + 0.1
     selected = default[::-1]
     (tmp_path / "data").mkdir()
     np.save(tmp_path / "data/toy-data.npy", default)
     np.save(tmp_path / "data/toy-alt.npy", selected)
     get_exact_neighbors("toy", 3, data=default, drnb_home=tmp_path)
-    ctx = EmbedContext("toy", "demo", drnb_home=tmp_path, data_suffix="alt")
+    ctx = EmbedContext("toy", "demo", drnb_home=tmp_path, data_suffix=suffix)
     workspace = PluginWorkspace(tmp_path / "work", True, "demo")
     workspace.path.mkdir()
     request, _ = ExternalEmbedder(method="demo").build_plugin_workspace(
@@ -151,5 +136,9 @@ def test_zero_copy_respects_selected_features_and_ignores_default_graph(tmp_path
         use_sandbox=False,
         keep_tmp=False,
     )
-    np.testing.assert_array_equal(np.load(request.input.x_path), selected)
+    expected = (
+        tmp_path / "data/toy-alt.npy" if suffix == "alt" else workspace.path / "x.npy"
+    )
+    assert Path(request.input.x_path) == expected
+    np.testing.assert_array_equal(np.load(expected), selected, strict=True)
     assert not request.options.use_precomputed_knn

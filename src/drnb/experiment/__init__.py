@@ -21,6 +21,7 @@ from drnb.experiment.common import (
     normalize_evaluations,
     now_iso,
     param_signature,
+    recorded_signature,
     short_col,
 )
 from drnb.experiment.merge import merge_experiments
@@ -43,6 +44,7 @@ from drnb.experiment.report import (
 )
 from drnb.experiment.runner import result_progress, run_missing_evaluations
 from drnb.io import get_path
+from drnb.io.dataset import prepared_input_digest
 from drnb.log import log
 from drnb.util import dts_to_str
 
@@ -82,15 +84,20 @@ class Experiment:
     run_info: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
 
     def __post_init__(self):
-        if not self.warn_on_existing or not self.name:
+        self._warn_if_existing()
+
+    def _warn_if_existing(self) -> None:
+        if not self.warn_on_existing or not self.name or self.run_info:
             return
-        exp_dir, manifest = experiment_storage_state(self.name, self.drnb_home)
-        if exp_dir is None or self.run_info:
+        exp_dir, _ = experiment_storage_state(self.name, self.drnb_home)
+        if exp_dir is None:
             return
         log.warning(
-            "Experiment directory already exists: %s. Existing shards may be reused; "
-            "use a new name or clear_storage() if you want a fresh run.",
+            "Experiment directory already exists: %s. A new run can overwrite saved "
+            "results. Choose a new name or resume a checkpoint with "
+            "read_experiment(%r) in the same DRNB_HOME.",
             exp_dir,
+            self.name,
         )
 
     def add_method(self, method, *, params=None, name: str = ""):
@@ -128,12 +135,22 @@ class Experiment:
         if len(method_names) != len(set(method_names)):
             raise ValueError("Duplicate method names configured in experiment")
 
+    def _storage_dir(self, name: str, *, create: bool = True) -> Path:
+        methods = [name for _, name in self.methods]
+        datasets = set(self.datasets)
+        for method in methods:
+            datasets.update(self.results.get(method, {}))
+            datasets.update(self.run_info.get(method, {}))
+        return experiment_dir(
+            name, self.drnb_home, create=create, methods=methods, datasets=datasets
+        )
+
     def _lazy_result(self, method_name: str, dataset: str) -> LazyResult:
         run_record = self.run_info.get(method_name, {}).get(dataset)
         shard_path = shard_dir(
             self.name, self.drnb_home, method_name, dataset, run_record, create=False
         )
-        return LazyResult(shard_path)
+        return LazyResult(shard_path, drnb_home=self.drnb_home)
 
     def _write_result_shard(
         self, method_name: str, dataset: str, embed_result: dict
@@ -149,54 +166,29 @@ class Experiment:
         )
 
     def run(self):
-        """Run the experiment, checkpointing each dataset/method pair as soon as it completes."""
-        import drnb.embed.pipeline as pl
+        """Run and checkpoint each dataset/method pair as it completes.
 
+        A matching run can reuse saved coordinates for missing scores. Changing
+        method settings or the evaluation list can refit and replace a result.
+        Use a new experiment name to keep the original results.
+        """
         self.name = ensure_experiment_name(self.name)
         self._ensure_unique()
         expected_labels = expected_eval_labels(self.evaluations)
-        exp_existing, manifest_existing = experiment_storage_state(
-            self.name, self.drnb_home
-        )
-        exp_dir = experiment_dir(self.name, self.drnb_home, create=True)
-        if (
-            self.warn_on_existing
-            and (exp_existing is not None or manifest_existing is not None)
-            and not self.run_info
-        ):
-            log.warning(
-                "Experiment directory already exists: %s. Existing shards may be reused; "
-                "use a new name or clear_storage() if you want a fresh run.",
-                exp_dir,
-            )
+        self._warn_if_existing()
+        exp_dir = self._storage_dir(self.name)
         log.info("Experiment %s writing to %s", self.name, exp_dir)
-        run_info_updates: dict[str, dict[str, dict[str, Any]]] = {}
+        checkpointed = False
         for method, method_name in self.methods:
-            pipeline = pl.create_pipeline(
-                method=method,
-                data_config={"drnb_home": Path(self.drnb_home)}
-                if self.drnb_home is not None
-                else None,
-                eval_metrics=self.evaluations,
-                plot=False,
-                verbose=self.verbose,
-            )
-            method_results = self.results.get(method_name)
-            if method_results is None:
-                method_results = {}
-                self.results[method_name] = method_results
+            pipeline = None
+            method_results = self.results.setdefault(method_name, {})
             signature = param_signature(method, self.evaluations)
             for dataset in self.datasets:
                 run_record = self.run_info.get(method_name, {}).get(dataset)
                 existing = method_results.get(dataset)
                 if isinstance(existing, LazyResult):
-                    try:
-                        existing = existing.materialize()
-                    except FileNotFoundError:
-                        existing = None
-                status, completed, expected_count, missing = result_progress(
-                    existing, expected_labels
-                )
+                    existing = existing.for_resume()
+                status, _, _, missing = result_progress(existing, expected_labels)
                 prior_sig = run_record.get("signature") if run_record else None
 
                 if status == RUN_STATUS_COMPLETED and prior_sig == signature:
@@ -205,10 +197,6 @@ class Experiment:
                         method_name,
                         dataset,
                     )
-                    if dataset not in method_results:
-                        method_results[dataset] = self._lazy_result(
-                            method_name, dataset
-                        )
                     continue
 
                 if prior_sig is not None and prior_sig != signature:
@@ -218,6 +206,19 @@ class Experiment:
                         dataset,
                         prior_sig,
                         signature,
+                    )
+
+                if pipeline is None:
+                    from drnb.embed.pipeline import create_pipeline
+
+                    pipeline = create_pipeline(
+                        method=method,
+                        data_config={"drnb_home": Path(self.drnb_home)}
+                        if self.drnb_home is not None
+                        else None,
+                        eval_metrics=self.evaluations,
+                        plot=False,
+                        verbose=self.verbose,
                     )
 
                 if (
@@ -232,26 +233,30 @@ class Experiment:
                         dataset,
                         len(missing),
                     )
+                    if isinstance(existing, LazyResult):
+                        existing = existing.materialize()
                     embed_result = run_missing_evaluations(
                         pipeline, dataset, existing, missing, expected_labels
                     )
-                    method_results[dataset] = embed_result
                 else:
+                    # A changed signature refits in the experiment's home, which
+                    # can differ from the original source after a merge.
+                    ctx = existing.get("context") if existing else None
+                    if ctx is not None and ctx.input_digest is not None:
+                        prepared_input_digest(
+                            dataset, self.drnb_home, expected=ctx.input_digest
+                        )
                     log.info("Running %s on %s", method_name, dataset)
                     embed_result = pipeline.run(dataset)
-                    method_results[dataset] = embed_result
 
-                shard_path = write_result_shard(
-                    self.name,
-                    self.drnb_home,
-                    method_name,
-                    dataset,
-                    method_results[dataset],
-                    run_record,
+                method_results[dataset] = embed_result
+                shard_path = self._write_result_shard(
+                    method_name, dataset, embed_result
                 )
                 status_update, completed_update, expected_update, _ = result_progress(
-                    method_results[dataset], expected_labels
+                    embed_result, expected_labels
                 )
+                run_info_updates = {}
                 self._update_run_info(
                     method_name,
                     dataset,
@@ -261,19 +266,21 @@ class Experiment:
                     status=status_update,
                     evals_completed=completed_update,
                     evals_expected=expected_update,
-                    version_info=method_results[dataset].get("version_info"),
+                    version_info=embed_result.get("version_info"),
                 )
 
                 self._write_manifest(run_info_updates)
-                run_info_updates = {}
+                checkpointed = True
 
-        self._write_manifest(run_info_updates)
+        if not checkpointed:
+            # An empty experiment or a change of display order still needs saving.
+            self._write_manifest({})
 
     def _update_run_info(
         self,
         method_name: str,
         dataset: str,
-        signature: str,
+        signature: str | None,
         shard_path: Path,
         run_info_updates: dict,
         status: str = RUN_STATUS_COMPLETED,
@@ -317,14 +324,24 @@ class Experiment:
             "evaluations": json_safe(self.evaluations),
             "run_info": self.run_info,
         }
-        with open(exp_dir / MANIFEST_JSON, "w", encoding="utf-8") as f:
-            json.dump(manifest, f, indent=2)
+        path = exp_dir / MANIFEST_JSON
+        payload = json.dumps(manifest, indent=2).encode("utf-8")
+        if not run_info_updates and path.is_file() and path.read_bytes() == payload:
+            return
+        path.write_bytes(payload)
 
     def clear_task(self, method_name: str, dataset: str):
         """Drop a single shard and run record so the pair will rerun on the next `run`."""
         run_record = self.run_info.get(method_name, {}).get(dataset)
         shard_dir_path = shard_dir(
             self.name, self.drnb_home, method_name, dataset, run_record, create=False
+        )
+        experiment_dir(
+            self.name,
+            self.drnb_home,
+            create=False,
+            methods=[method_name],
+            datasets=[dataset],
         )
         if shard_dir_path.exists():
             shutil.rmtree(shard_dir_path)
@@ -354,7 +371,9 @@ class Experiment:
         # An unnamed experiment has no directory of its own yet.
         if self.name:
             try:
-                exp_dir = experiment_dir(self.name, self.drnb_home, create=False)
+                exp_dir = experiment_dir(
+                    self.name, self.drnb_home, create=False, methods=()
+                )
             except FileNotFoundError:
                 exp_dir = None
             if exp_dir and exp_dir.exists():
@@ -364,13 +383,13 @@ class Experiment:
         self.run_info.clear()
 
     def save(self, name: str | None = None):
-        """Save this experiment. A new name makes an independent copy on disk."""
+        """Save results and pending settings. A new name makes an independent copy."""
         target = ensure_experiment_name(self.name if name is None else name)
         self._ensure_unique()
         expected_labels = expected_eval_labels(self.evaluations)
         if target != self.name and experiment_storage_state(target, self.drnb_home)[0]:
             raise ValueError(f"Destination experiment already exists: {target}")
-        experiment_dir(target, self.drnb_home, create=True)
+        self._storage_dir(target)
         run_info_updates: dict[str, dict[str, dict[str, Any]]] = {}
         copies: list[tuple[LazyResult, Path]] = []
         for method, method_name in self.methods:
@@ -403,7 +422,7 @@ class Experiment:
                 self._update_run_info(
                     method_name,
                     dataset,
-                    signature,
+                    recorded_signature(run_record, signature),
                     shard_path,
                     run_info_updates,
                     status=status_update,
@@ -438,7 +457,10 @@ class Experiment:
         methods: list[str] | str | None = None,
         metrics: list[str] | str | None = None,
     ):
-        """Compare scores. Each selection accepts one name or an ordered list."""
+        """Compare scores. Each selection accepts one name or an ordered list.
+
+        Warn when methods shown for a dataset have different recorded inputs.
+        """
         return to_df_report(self, datasets=datasets, methods=methods, metrics=metrics)
 
     def _version_for(self, method_name: str, dataset: str) -> Any:
@@ -570,6 +592,9 @@ class Experiment:
         stored scores. Short names must be unambiguous as in to_df(). Captions
         show full metric labels and a dash for missing scores. Plotting never
         recomputes the annotations.
+
+        Different recorded inputs in a row trigger a warning. Use align=False
+        if the points do not correspond in the same order across methods.
         """
         return plot_report(
             self,
@@ -610,6 +635,7 @@ class Experiment:
             method_config = method_from_manifest(method_entry.get("method", {}))
             exp.methods.append((method_config, method_name))
 
+        exp._storage_dir(exp.name, create=False)
         exp.results = {}
         for _, method_name in exp.methods:
             method_results = {}

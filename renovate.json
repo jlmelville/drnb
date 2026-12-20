@@ -6,12 +6,13 @@
   "constraintsFiltering": "strict",
   "packageRules": [
     {
-      "description": "Do not update Python runtime constraints; drnb intentionally maintains separate 3.10, 3.12, and 3.13 workspaces.",
+      "description": "Keep Python requirements, interpreter pins and Renovate's compatibility checks aligned with each workspace.",
       "matchManagers": [
         "pep621",
-        "pyenv"
+        "pyenv",
+        "renovate-config"
       ],
-      "matchPackageNames": [
+      "matchDepNames": [
         "python"
       ],
       "enabled": false
@@ -24,6 +25,24 @@
       "rangeStrategy": "in-range-only",
       "dependencyDashboardApproval": true,
       "minimumReleaseAge": "7 days"
+    },
+    {
+      "description": "Check PyPI compatibility at the Python 3.13 floor. Strict PEP 440 checks need a version to compare with a range.",
+      "matchManagers": ["pep621"],
+      "matchJsonata": ["constraints.python = '>=3.13,<3.14'"],
+      "constraints": {"python": "3.13"}
+    },
+    {
+      "description": "Check Python 3.12 SDKs and runners at their common floor.",
+      "matchManagers": ["pep621"],
+      "matchJsonata": ["constraints.python in ['>=3.12,<3.13', '>=3.12']"],
+      "constraints": {"python": "3.12"}
+    },
+    {
+      "description": "Check legacy packages against the exact Python 3.10 patch they require.",
+      "matchManagers": ["pep621"],
+      "matchJsonata": ["constraints.python = '==3.10.14'"],
+      "constraints": {"python": "3.10.14"}
     },
     {
       "description": "Wait seven days before proposing the uv release used by the workflows.",

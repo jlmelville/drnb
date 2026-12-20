@@ -26,7 +26,7 @@ Embedder plugin workspaces:
 | `plugins/pymde` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/pymde/uv.lock` | Lock check; Torch/GPU behavior is manual. |
 | `plugins/topometry` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/topometry/uv.lock` | Lock check and manual host-launched smoke; heavier than selected CI plugin checks. |
 | `plugins/trimap` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/trimap/uv.lock` | Lock check and host-launched smoke on Python 3.13. |
-| `plugins/tsne` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/tsne/uv.lock` | Lock check and host-launched smoke on Python 3.13. |
+| `plugins/tsne` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/tsne/uv.lock` | Lock check and host integration on Python 3.13. |
 | `plugins/umato` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/umato/uv.lock` | Lock check and host-launched smoke on Python 3.13. |
 
 Nearest-neighbor plugin workspaces:
@@ -139,9 +139,24 @@ Treat Renovate PRs as useful input, not automatic merge candidates. Before mergi
 - Keep `ncvis` on Python 3.10 and NumPy <2 until a focused build/run spike proves the migration.
 - Treat Torch upgrades as a separate decision with explicit CPU, CUDA, MPS, and old-GPU notes.
 
-Renovate queues Python packages for approval on the Dependency Dashboard. Both
-Renovate and uv wait seven days after a release. Approve one related group at a
-time. Check for lookup warnings even when the queue is empty.
+Renovate queues in-range Python lock updates for approval on the Dependency
+Dashboard. Both Renovate and uv wait seven days after a release. Approve one
+related group at a time.
+
+Renovate's strict PyPI filter needs a concrete Python version to compare with
+each release's supported range. The rules in `renovate.json` match the
+workspace's `requires-python` and use its lowest supported version for lookup.
+Renovate also discovers these versions in its own config as tool constraints.
+The Python rule matches the dependency name (`python`) across all three
+managers because the config manager uses `containerbase/python-prebuild` as
+the package name. When changing a Python requirement, update its lookup rule
+alongside it. uv resolves against the full requirement.
+
+An empty queue can miss updates even without lookup warnings. In particular,
+Renovate skips bare requirements such as `numpy` in the t-SNE runner, even
+when the SDK constrains them. Run `uv tree --locked --outdated --depth 1`
+in the workspace to cross-check direct dependencies. An available release
+still needs a successful resolution.
 
 In the affected workspace, compare a proposed update with the installed version.
 These commands preview a pandas update and print the version in the root environment.
@@ -180,11 +195,22 @@ Older workspaces have their own Ruff targets, and the SDK copies keep their
 existing typing imports. When changing a plugin's Python floor, check the
 per-file targets in the root `pyproject.toml`.
 
-The root ty check covers the package, scripts and both test directories. Plugin runners
-and SDK copies use their own environments. Run the same check as CI from the root.
+The root `[tool.pytest]` settings also apply when running pytest inside an
+SDK or plugin workspace. Strict mode catches unknown options and markers,
+duplicate parameter IDs and unexpected passes of tests marked `xfail`.
+Keep exception checks specific enough to distinguish the intended failure.
+Ruff flags broad exception assertions, ambiguous warning checks and unused
+`noqa` comments.
+
+The root ty check covers the package, scripts and both test directories.
+The t-SNE job also checks the runner in its own environment. The root
+`uv run` supplies ty, so use `--python` to resolve the plugin's dependencies.
+Run these checks from the repository root.
 
 ```bash
 uv run --locked ty check --error-on-warning src scripts tests integration
+uv sync --locked --project plugins/tsne
+uv run --locked ty check --python plugins/tsne/.venv --error-on-warning plugins/tsne
 ```
 
 ## Checking notebooks
@@ -230,15 +256,19 @@ currently guarantee on hosted Ubuntu runners:
   `nn-plugin-sdks/drnb-nn-plugin-sdk-313`.
 - Selected lightweight plugin checks for `plugins/pacmap`, `plugins/trimap`, `plugins/tsne`,
   `plugins/umato`, `nn-plugins/annoy`, and `nn-plugins/hnsw`.
-- Plugin checks run `uv lock --check` and `uv sync --locked`. HNSW, PaCMAP and TriMap run
+- Plugin checks run `uv lock --check` and `uv sync --locked`. HNSW, PaCMAP, TriMap and t-SNE run
   through the host on small synthetic arrays. The other selected runners exercise
   `--help`. The PaCMAP workspace also runs its focused pytest suite.
 - The root job runs Bash syntax checks and ShellCheck on the installer. Pytest exercises the
   installer with a stand-in for uv and copies of the plugin manifests.
 
 To run the host checks locally from the repository root, use
-`UV_LOCKED=1 uv run --locked pytest integration`. This can install HNSW, PaCMAP and TriMap in
+`UV_LOCKED=1 uv run --locked pytest integration`. This can install HNSW, PaCMAP, TriMap and t-SNE in
 their own environments. The default root suite does not run these tests.
+
+To include a separate PyMDE check, run
+`UV_LOCKED=1 uv run --locked pytest integration/manual_pymde.py`. This can
+install Torch in the plugin environment, so it runs only by explicit request.
 
 Initial CI intentionally excludes:
 

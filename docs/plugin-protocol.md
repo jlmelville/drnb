@@ -34,6 +34,14 @@ and always contains:
 - `output.result_path`: where the plugin must write its `.npz` result.
 - `output.response_path`: where the plugin must write the final JSON response.
 
+### Feature files
+
+Read `input.x_path` with `np.load(..., allow_pickle=False)`. The host reuses a
+NumPy file when its shape, dtype and values in row order match the selected
+matrix. Otherwise it writes the matrix once to the temporary workspace,
+preserving its dtype. This also works for CSV and in-memory inputs. Staging
+the features alone leaves the graph and initialization options unchanged.
+
 ### Neighbor files
 
 New automatic neighbor caches use paired NumPy files. The host offers plugins
@@ -41,9 +49,42 @@ only complete `.npy` index and distance pairs. It prefers exact graphs among
 these pairs, then the widest graph. Column zero holds the point itself.
 Load both arrays with `allow_pickle=False`.
 
+For a prepared table, the host checks the ordered features against the
+recorded input digest before offering its graph. If the rows differ or the
+host cannot verify the table, the plugin gets no graph from that dataset.
+
 The host still reads legacy pickle caches. If only legacy pairs are available,
 it warns and starts the plugin without precomputed neighbors. To share an
 existing graph with plugins, export the pair with `file_types=["npy"]`.
+
+For t-SNE, `affinity="uniform", n_neighbors=15` means 15 peers per point,
+excluding the point itself. The adapter takes the first 15 peers in stored
+order from a usable graph. If the graph is missing, disabled, invalid or
+too short, it computes the requested affinities from the features. A new
+search can select different peers. For scalar perplexity, the default graph
+width is three times the perplexity, capped at the number of other points.
+Both affinity types support `symmetrize="mean"` and `"none"`. Only uniform
+affinities support `"max"`.
+
+For PyMDE, `n_neighbors` also counts peers. The runner takes that many from
+each row and gives reciprocal pairs weight two. Omitting the count uses
+PyMDE's default of 5 to 15 peers, capped at the number of other points.
+An unusable or undersized cache, an explicit `knn_method` or a
+`max_distance` limit sends the search to PyMDE with the original features.
+A supplied initialization still applies.
+
+### t-SNE initialization and optimization
+
+Use `initialization="pca"`, `"random"` or `"spectral"`. A supplied initialization
+file takes precedence and must have two columns and one row per input point.
+Both ordinary and annealed fits honor `initial_momentum` and `final_momentum`.
+
+To anneal exaggeration, set `anneal_exaggeration` to the JSON boolean `true`.
+The fixed and ramp phases each use `early_exaggeration_iter // 2` iterations.
+Choose an even count to use the full budget. The ramp uses `anneal_momentum`,
+which defaults to the final momentum. The last phase runs for `n_iter` iterations.
+With precomputed distances, an annealed PCA start operates on the rows of
+the distance matrix. Request `"spectral"` to initialize from the graph.
 
 ## Plugin responsibilities
 
@@ -71,9 +112,11 @@ existing graph with plugins, export the pair with `file_types=["npy"]`.
 
 ## Host expectations
 
-`ExternalEmbedder` launches each plugin using `uv run --quiet --color never` from
-the plugin directory by default; registry entries can override the runner. The
-host strips `VIRTUAL_ENV` so uv selects the plugin's `.venv`. Stdout and stderr
+`ExternalEmbedder` uses `uv run --locked --color never --quiet` in the plugin
+directory by default. A missing or stale lockfile stops the launch. Update
+the plugin lock deliberately before trying again. A custom runner in
+`plugins.toml` controls its own environment and lock policy.
+The host strips `VIRTUAL_ENV` so uv selects the plugin's `.venv`. Stdout and stderr
 are streamed into the host log with separate prefixes so users can tell where
 each line originated. After the process exits, the host reads
 `output.response_path` and loads the JSON payload. If the file is missing or

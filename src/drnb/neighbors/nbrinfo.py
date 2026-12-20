@@ -1,12 +1,15 @@
 from __future__ import annotations
 
-import hashlib
 import pickle
 from collections.abc import Sequence
 from dataclasses import dataclass
+from glob import escape
 from pathlib import Path
 
 import numpy as np
+
+from drnb.io import write_data
+from drnb.util import array_digest
 
 __all__ = [
     "NbrInfo",
@@ -17,6 +20,10 @@ __all__ = [
     "replace_n_neighbors_in_path",
     "validate_neighbor_indices",
 ]
+
+
+# Prefer directly reusable NumPy files when the same graph has several exports.
+_FORMATS = ("npy", "pkl", "npz", "csv")
 
 
 @dataclass
@@ -66,6 +73,38 @@ class NearestNeighbors:
             raise ValueError("Neighbor distances are required")
         return self.dist
 
+    def peers(self, n_neighbors: int | None = None) -> NearestNeighbors:
+        """Take up to n_neighbors other rows in rank order, keeping distances paired.
+
+        Use the largest common width when no size is requested. A supplied graph
+        can omit self entirely, or rank it after a tied or more similar peer.
+        """
+        if n_neighbors is not None and n_neighbors < 1:
+            raise ValueError("Request a positive number of neighbors")
+        if self.dist is not None and self.dist.shape != self.idx.shape:
+            raise ValueError("Neighbor indices and distances must have the same shape")
+        stop = None if n_neighbors is None else n_neighbors + 1
+        idx = self.idx[:, :stop]
+        dist = self.dist[:, :stop] if self.dist is not None else None
+        rows = np.arange(len(idx))[:, None]
+        if np.array_equal(idx[:, :1], rows):
+            # The usual self-first layout only needs views.
+            return NearestNeighbors(
+                idx[:, 1:], self.info, dist[:, 1:] if dist is not None else None
+            )
+
+        keep = idx != rows
+        width = int(keep.sum(axis=1).min(initial=idx.shape[1]))
+        if n_neighbors is not None:
+            width = min(width, n_neighbors)
+        keep &= keep.cumsum(axis=1) <= width
+        shape = (len(idx), width)
+        return NearestNeighbors(
+            idx[keep].reshape(shape),
+            self.info,
+            dist[keep].reshape(shape) if dist is not None else None,
+        )
+
 
 def neighbor_index_extent(idx: np.ndarray, n_items: int | None = None) -> int:
     """Check neighbor rows and return the smallest range covering their IDs."""
@@ -90,18 +129,19 @@ def idx_to_dist(idx_path: Path) -> Path:
 def nn_suffix(path: Path | None) -> str:
     if path is None:
         return ""
-    return "".join(path.suffixes[:-1])
+    # Only the five fields before the extension belong to the graph.
+    return "".join(path.suffixes[-6:-1])
 
 
 def replace_n_neighbors_in_path(path: Path, n_neighbors: int) -> Path:
-    parts = path.name.split(".")
+    parts = path.name.rsplit(".", 6)
     parts[1] = str(n_neighbors)
     return path.parent / ".".join(parts)
 
 
 def nbr_info_from_path(path: Path) -> NbrInfo | None:
-    items = path.stem.split(".")
-    if len(items) != 6:
+    items = path.stem.rsplit(".", 5)
+    if path.suffix[1:] not in _FORMATS or len(items) != 6 or not items[1].isdecimal():
         return None
     name = items[0]
     n_nbrs = int(items[1])
@@ -131,16 +171,9 @@ def embedding_marker_path(base_dir: Path, name: str, metric: str) -> Path:
     return base_dir / f"{name}.{metric}.exact.coords"
 
 
-def _coords_digest(coords: np.ndarray) -> str:
-    """Identify ordered coordinates independently of array strides."""
-    digest = hashlib.sha256(f"{coords.shape}:{coords.dtype.str}".encode())
-    digest.update(memoryview(np.ascontiguousarray(coords)).cast("B"))
-    return digest.hexdigest()
-
-
 def write_embedding_marker(marker: Path, coords: np.ndarray, idx_path: Path) -> None:
     """Associate a completed graph with its coordinates."""
-    marker.write_text(f"{_coords_digest(coords)}\n{idx_path.name}")
+    marker.write_text(f"{array_digest(coords)}\n{idx_path.name}")
 
 
 def find_candidate_neighbors_info(
@@ -164,17 +197,15 @@ def find_candidate_neighbors_info(
     active_idx = None
     if marker.is_file():
         digest, _, active_idx = marker.read_text().partition("\n")
-        if embedding_coords is not None and digest != _coords_digest(embedding_coords):
+        if embedding_coords is not None and digest != array_digest(embedding_coords):
             return None
     elif embedding_coords is not None:
         # Older exports have no evidence that their graph matches these rows.
         return None
-    pattern = f"{name}.*.idx.*"
-    files = list(base_dir.glob(pattern))
     nn_infos: list[NbrInfo] = []
-    for file in files:
+    for file in base_dir.glob(f"{escape(name)}.*.idx.*"):
         info = nbr_info_from_path(file)
-        if info is not None and info.metric == metric:
+        if info is not None and info.name == name and info.metric == metric:
             if info.exact and active_idx is not None and file.name != active_idx:
                 continue
             nn_infos.append(info)
@@ -197,7 +228,7 @@ def find_candidate_neighbors_info(
             prefer_npy and suffix != ".npy",
             not info.exact,
             -info.n_nbrs if n_neighbors is None else info.n_nbrs,
-            {".npy": 0, ".pkl": 1}.get(suffix, 2),
+            _FORMATS.index(suffix[1:]),
         )
 
     return min(nn_infos, key=preference)
@@ -218,6 +249,8 @@ def put_self_first(
         "l1",
         "taxicab",
         "cosine",
+        "hamming",
+        "jaccard",
     ):
         return
     for row in np.flatnonzero(idx[:, 0] != np.arange(len(idx))):
@@ -257,7 +290,7 @@ def read_neighbors(
     )
     if info is None:
         return None
-    idx = _load_array(info.idx_path)[:, :n_neighbors]
+    idx = _load_array(info.idx_path, indices=True)[:, :n_neighbors]
     dist = None
     if require_distance:
         dist = _load_array(info.dist_path)[:, :n_neighbors]
@@ -273,62 +306,75 @@ def write_neighbors(
     neighbor_data: NearestNeighbors,
     *,
     file_types: Sequence[str] = ("npy",),
+    verbose: bool = False,
+    embedding_coords: np.ndarray | None = None,
 ) -> tuple[list[Path], list[Path]]:
     if neighbor_data.info is None:
         raise ValueError("Cannot write neighbors without metadata")
-    idx_paths = _write_array(
-        base_dir,
-        neighbor_data.info.name,
-        neighbor_data.info.idx_suffix,
-        neighbor_data.idx,
-        file_types,
+    if isinstance(file_types, str):
+        file_types = [file_types]
+    for fmt in file_types:
+        if fmt not in _FORMATS:
+            raise ValueError(f"Unsupported neighbor file type: {fmt}")
+
+    base_dir.mkdir(parents=True, exist_ok=True)
+    info = neighbor_data.info
+    if embedding_coords is not None:
+        marker = embedding_marker_path(base_dir, info.name, info.metric)
+        # Invalidate before overwriting either half of a previously valid pair.
+        marker.write_text("")
+
+    def write(array: np.ndarray, suffix: str) -> list[Path]:
+        paths = []
+        for fmt in file_types:
+            if fmt == "npz":
+                path = base_dir / f"{info.name}{suffix}.npz"
+                np.savez_compressed(path, array)
+                paths.append(path)
+            else:
+                paths.extend(
+                    write_data(
+                        array,
+                        info.name,
+                        suffix,
+                        drnb_home=base_dir,
+                        file_type=fmt,
+                        verbose=verbose,
+                    )
+                )
+        return paths
+
+    idx_paths = write(neighbor_data.idx, info.idx_suffix)
+    dist_paths = (
+        write(neighbor_data.dist, info.dist_suffix)
+        if neighbor_data.dist is not None
+        else []
     )
-    dist_paths: list[Path] = []
-    if neighbor_data.dist is not None:
-        dist_paths = _write_array(
-            base_dir,
-            neighbor_data.info.name,
-            neighbor_data.info.dist_suffix,
-            neighbor_data.dist,
-            file_types,
-        )
+    if embedding_coords is not None and idx_paths and dist_paths:
+        active = min(idx_paths, key=lambda path: _FORMATS.index(path.suffix[1:]))
+        write_embedding_marker(marker, embedding_coords, active)
     return idx_paths, dist_paths
 
 
-def _load_array(path: Path | None) -> np.ndarray:
+def _load_array(path: Path | None, *, indices: bool = False) -> np.ndarray:
     if path is None:
         raise FileNotFoundError("Neighbor file missing")
     path = Path(path)
     if path.suffix == ".npy":
         return np.load(path, allow_pickle=False)
     if path.suffix == ".npz":
-        data = np.load(path, allow_pickle=False)
-        return data[data.files[0]]
+        with np.load(path, allow_pickle=False) as data:
+            return data[data.files[0]]
+    if path.suffix == ".csv":
+        # Older writers used scientific notation even for integer row IDs.
+        data = np.loadtxt(path, delimiter=",", ndmin=2)
+        if indices:
+            if not np.isfinite(data).all() or not np.array_equal(data, np.floor(data)):
+                raise ValueError(f"Expected integer neighbor indices in {path}")
+            data = data.astype(np.int64)
+            validate_neighbor_indices(data)
+        return data
     if path.suffix == ".pkl":
         with path.open("rb") as fh:
             return pickle.load(fh)
     raise ValueError(f"Unsupported neighbor file type: {path.suffix}")
-
-
-def _write_array(
-    base_dir: Path,
-    name: str,
-    suffix: str,
-    array: np.ndarray,
-    file_types: Sequence[str],
-) -> list[Path]:
-    paths: list[Path] = []
-    base_dir.mkdir(parents=True, exist_ok=True)
-    for file_type in file_types:
-        path = base_dir / f"{name}{suffix}.{file_type}"
-        if file_type == "npy":
-            np.save(path, array)
-        elif file_type == "npz":
-            np.savez_compressed(path, array)
-        elif file_type == "pkl":
-            with path.open("wb") as fh:
-                pickle.dump(array, fh)
-        else:
-            raise ValueError(f"Unsupported neighbor file type: {file_type}")
-        paths.append(path)
-    return paths

@@ -12,13 +12,13 @@ from drnb._numba import prange
 from drnb.dimension import mle_global
 from drnb.embed.context import EmbedContext, get_neighbors_with_ctx
 from drnb.embed.umap.utils import clip, rdist
+from drnb.graph import Symmetrize, neighbor_graph
 from drnb.log import log
-from drnb.neighbors.hubness import nn_to_sparse
 from drnb.optim import OptimizerProtocol, create_opt
 from drnb.rng import setup_rngn
 from drnb.sampling import create_sample_plan
 from drnb.types import EmbedResult
-from drnb.yinit import binary_graph_spectral_init, pca, scale_coords, umap_random_init
+from drnb.yinit import standard_neighbor_init
 
 
 def spacemap(
@@ -33,43 +33,27 @@ def spacemap(
     learning_rate: float | None = 1.0,
     opt: str = "adam",
     optargs: dict | None = None,
-    symmetrize: Literal["or", "and", "mean"] | None = "or",
+    symmetrize: Symmetrize = "or",
     init_scale: float = 10.0,
     dglobal: float | Literal["auto"] = "auto",
 ) -> np.ndarray:
     """Run the SpaceMAP embedding algorithm."""
     if optargs is None:
         optargs = {"decay_alpha": True}
-    # specifying learning_rate takes precedence over any value of alpha set in opt args
-    if learning_rate is not None:
-        optargs["alpha"] = learning_rate
     nobs = X.shape[0]
-    optim = create_opt(nobs, opt, optargs)
+    optim = create_opt(nobs, opt, optargs, learning_rate=learning_rate)
     rng_state = setup_rngn(nobs, random_state)
 
-    if isinstance(init, np.ndarray):
-        if init.shape != (nobs, 2):
-            raise ValueError("Initialization array has incorrect shape")
-        log.info("Using pre-supplied initialization coordinates")
-        Y = init
-    elif init == "pca":
-        Y = pca(X)
-    elif init == "rand":
-        Y = umap_random_init(nobs, random_state)
-    elif init == "spectral":
-        Y = binary_graph_spectral_init(knn=knn_idx)
-    else:
-        raise ValueError(f"Unknown init option '{init}'")
-    if init_scale is not None:
-        Y = scale_coords(Y, max_coord=init_scale)
-    Y = Y.astype(np.float32, order="C")
+    Y = standard_neighbor_init(
+        init,
+        nobs=nobs,
+        random_state=random_state,
+        knn_idx=knn_idx,
+        X=X,
+        init_scale=init_scale,
+    )
 
-    dmat = nn_to_sparse(knn_idx, symmetrize=symmetrize)
-    dmat.eliminate_zeros()
-
-    knn_i = dmat.row
-    knn_j = dmat.col
-    ptr = dmat.tocsr().indptr
+    graph = neighbor_graph(knn_idx, symmetrize=symmetrize)
 
     samples = create_sample_plan(n_samples, n_epochs, strategy=sample_strategy)
 
@@ -86,9 +70,8 @@ def spacemap(
         optim,
         samples,
         rng_state,
-        ptr,
-        knn_i,
-        knn_j,
+        graph.indptr,
+        graph.indices,
         dglobal,
     )
 
@@ -103,22 +86,18 @@ def _spacemap(
     samples: np.ndarray,
     rng_state: np.ndarray,
     ptr: np.ndarray,
-    knn_i: np.ndarray,
     knn_j: np.ndarray,
     dof: float,
 ) -> np.ndarray:
     nobs, ndim = Y.shape
 
-    degrees = np.zeros((nobs,), dtype=np.int32)
-    for i in knn_i:
-        degrees[i] = degrees[i] + 1
+    degrees = np.diff(ptr)
 
     for n in range(n_epochs):
         grads = np.zeros((nobs, ndim), dtype=np.float32)
 
         _spacemap_nbrs(
             Y,
-            knn_i,
             knn_j,
             ptr,
             dof,
@@ -143,19 +122,16 @@ def _spacemap(
 @numba.jit(nopython=True, fastmath=True, parallel=True)
 def _spacemap_nbrs(
     Y: np.ndarray,
-    knn_i: np.ndarray,
     knn_j: np.ndarray,
     ptr: np.ndarray,
-    dof: np.ndarray,
+    dof: float,
     grads: np.ndarray,
 ):
     ndim = Y.shape[1]
     twoddof = 2.0 / dof
-    for p in prange(len(ptr) - 1):
-        for edge in range(ptr[p], ptr[p + 1]):
-            i = knn_i[edge]
-            Yi = Y[i]
-
+    for i in prange(len(ptr) - 1):
+        Yi = Y[i]
+        for edge in range(ptr[i], ptr[i + 1]):
             j = knn_j[edge]
             dij2 = rdist(Yi, Y[j])
 

@@ -1,25 +1,22 @@
 from dataclasses import dataclass
+from typing import NamedTuple
 
-import numba
 import numpy as np
-from numba.experimental import jitclass
 from umap.layouts import clip, rdist, tau_rand_int
 
 import drnb.embed.umap
 from drnb._numba import prange
 from drnb.embed import fit_transform_embed
 from drnb.embed.context import EmbedContext
-from drnb.embed.umap.custom import CustomGradientUMAP
+from drnb.embed.umap.custom import CustomGradientUMAP, worker_rng
 from drnb.types import EmbedResult
 
 
-@jitclass([("z_bar", numba.float32), ("gamma", numba.float32)])
-class NegTsneGradientArgs:
+class NegTsneGradientArgs(NamedTuple):
     """Parameters for Neg-t-SNE gradients."""
 
-    def __init__(self, z_bar: float, gamma: float):
-        self.z_bar = z_bar
-        self.gamma = gamma
+    z_bar: np.float32
+    gamma: np.float32
 
 
 def negtsne_grad_coeff_attr(
@@ -28,7 +25,7 @@ def negtsne_grad_coeff_attr(
     w = 1 / (1 + dist_squared)
     grad_coeff = -2.0 * grad_args.gamma * w
     grad_coeff /= w + grad_args.gamma
-    return grad_coeff
+    return float(grad_coeff)
 
 
 def negtsne_grad_coeff_rep(
@@ -37,7 +34,7 @@ def negtsne_grad_coeff_rep(
     w = 1 / (1 + dist_squared)
     grad_coeff = 2.0 * w * w
     grad_coeff /= w + grad_args.gamma
-    return grad_coeff
+    return float(grad_coeff)
 
 
 def negtsne_epoch_func(
@@ -72,7 +69,10 @@ def negtsne_epoch_func(
         epoch_of_next_negative_sample[i] += (
             n_neg_samples * epochs_per_negative_sample[i]
         )
-        grad_args.gamma = z_bar_xi * n_neg_samples
+        # The draw count belongs to this edge, even during parallel updates.
+        edge_args = NegTsneGradientArgs(
+            grad_args.z_bar, np.float32(z_bar_xi * n_neg_samples)
+        )
 
         j = head[i]
         k = tail[i]
@@ -83,7 +83,7 @@ def negtsne_epoch_func(
         dist_squared = rdist(current, other)
 
         if dist_squared > 0.0:
-            grad_coeff = grad_coeff_attr(dist_squared, grad_args)
+            grad_coeff = grad_coeff_attr(dist_squared, edge_args)
         else:
             grad_coeff = 0.0
 
@@ -94,8 +94,9 @@ def negtsne_epoch_func(
             if move_other:
                 other[d] += -grad_d * alpha
 
+        state = worker_rng(rng_state)
         for _ in range(n_neg_samples):
-            k = tau_rand_int(rng_state) % n_vertices
+            k = tau_rand_int(state) % n_vertices
             if j == k:
                 continue
 
@@ -103,16 +104,15 @@ def negtsne_epoch_func(
 
             dist_squared = rdist(current, other)
 
-            if dist_squared > 0.0:
-                grad_coeff = grad_coeff_rep(dist_squared, grad_args)
-            else:
-                grad_coeff = 0.0
+            if dist_squared == 0.0:
+                # Without this separation, annealed Neg-t-SNE can collapse.
+                for d in range(dim):
+                    current[d] += 4.0 * alpha
+                continue
 
+            grad_coeff = grad_coeff_rep(dist_squared, edge_args)
             for d in range(dim):
-                if grad_coeff > 0.0:
-                    grad_d = clip(grad_coeff * (current[d] - other[d]))
-                else:
-                    grad_d = 4.0
+                grad_d = clip(grad_coeff * (current[d] - other[d]))
                 current[d] += grad_d * alpha
 
 
@@ -120,7 +120,9 @@ class NegTSNE(CustomGradientUMAP):
     """Neg-t-SNE implementation."""
 
     def get_gradient_args(self):
-        return NegTsneGradientArgs(z_bar=self.repulsion_strength, gamma=0.0)
+        return NegTsneGradientArgs(
+            z_bar=np.float32(self.repulsion_strength), gamma=np.float32(0)
+        )
 
     def __init__(self, **kwargs):
         if "anneal_lr" not in kwargs:
@@ -136,9 +138,6 @@ class NegTSNE(CustomGradientUMAP):
 @dataclass
 class NegTsne(drnb.embed.umap.Umap):
     """Embedder for Neg-t-SNE."""
-
-    use_precomputed_knn: bool = True
-    drnb_init: str | None = None
 
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None

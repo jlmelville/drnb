@@ -38,7 +38,7 @@ def mmds_init(
     elif init in ("pca", "pcaw"):
         if X is None:
             raise ValueError("PCA initialization requires data")
-        Y = pca_init(X, whiten=init == "pcaw")
+        Y = pca_init(X, whiten=init == "pcaw", random_state=random_state)
     elif init == "rand":
         Y = umap_random_init(nobs, random_state)
     else:
@@ -67,18 +67,14 @@ def smmds(
     """Run the Stochastic Metric Multidimensional Scaling (SMMDS) embedding algorithm."""
     if optargs is None:
         optargs = {"decay_alpha": True}
-    # specifying learning_rate takes precedence over any value of alpha set in opt args
-    if learning_rate is not None:
-        optargs["alpha"] = learning_rate
-
     nobs = X.shape[0]
-    optim = create_opt(nobs, opt, optargs)
+    optim = create_opt(nobs, opt, optargs, learning_rate=learning_rate)
 
     rng_state = setup_rngn(nobs, random_state)
     xdfun = distance_function(metric)
 
     if pca is not None:
-        X = pca_reduce(X, n_components=pca)
+        X = pca_reduce(X, n_components=pca, random_state=random_state)
 
     samples = create_sample_plan(n_samples, n_epochs, strategy=sample_strategy)
 
@@ -191,19 +187,14 @@ def snmds(
 ) -> np.ndarray:
     """Run the Stochastic Normalized Multidimensional Scaling (SNMDS) embedding
     algorithm."""
-    # specifying learning_rate takes precedence over any value of alpha set in opt args
-    if learning_rate is not None:
-        if optargs is None:
-            optargs = {}
-        optargs["alpha"] = learning_rate
     nobs = X.shape[0]
-    optim = create_opt(nobs, opt, optargs)
+    optim = create_opt(nobs, opt, optargs, learning_rate=learning_rate)
     rng_state = setup_rngn(nobs, random_state)
 
     xdfun = distance_function(metric)
 
     if pca is not None:
-        X = pca_reduce(X, n_components=pca)
+        X = pca_reduce(X, n_components=pca, random_state=random_state)
     Y = mmds_init(init, nobs, X, init_scale, random_state)
     Y = _snmds(X, Y, n_epochs, eps, xdfun, optim, n_samples, rng_state)
 
@@ -339,13 +330,8 @@ def mmds(
     init_scale: float | None = None,
 ):
     """Run the Metric Multidimensional Scaling (MMDS) embedding algorithm."""
-    # specifying learning_rate takes precedence over any value of alpha set in opt args
-    if learning_rate is not None:
-        if optargs is None:
-            optargs = {}
-        optargs["alpha"] = learning_rate
     nobs = X.shape[0]
-    optim = create_opt(nobs, opt, optargs)
+    optim = create_opt(nobs, opt, optargs, learning_rate=learning_rate)
     xdfun = distance_function(metric)
     ydfun = distance_function("euclidean")
 

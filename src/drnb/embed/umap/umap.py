@@ -103,13 +103,22 @@ def umap_graph(
 class Umap(drnb.embed.base.Embedder):
     """Embedder for UMAP.
 
+    Square arrays default to precomputed distances. Pass an explicit feature
+    metric such as "euclidean" when rows and columns happen to match.
+    A supplied precomputed_knn takes priority. UMAP handles distance matrices,
+    callable metrics and metrics with metric_kwds itself, since drnb caches
+    identify the input metric by name alone.
+
+    Set output_dens=True to return coordinates and the original and embedded
+    log radii (dens_ro and dens_re). This also works without densMAP.
+
     Attributes:
-        use_precomputed_knn: Whether to use precomputed nearest neighbors.
+        use_precomputed_knn: Use drnb neighbors, optionally with lookup options.
         drnb_init: Method for initializing UMAP.
         precomputed_init: Precomputed initial coordinates for embedding.
     """
 
-    use_precomputed_knn: bool = True
+    use_precomputed_knn: bool | dict = True
     drnb_init: str | None = None
     precomputed_init: np.ndarray | None = None
 
@@ -118,16 +127,25 @@ class Umap(drnb.embed.base.Embedder):
     ) -> dict:
         """Update parameters for UMAP embedding, including initialization and
         pre-computed nearest neighbors."""
-        knn_params = {}
-        if isinstance(self.use_precomputed_knn, dict):
-            knn_params = dict(self.use_precomputed_knn)
-            self.use_precomputed_knn = True
-
+        if isinstance(x, np.ndarray) and x.ndim == 2 and x.shape[0] == x.shape[1]:
+            params.setdefault("metric", "precomputed")
         metric = params.get("metric", "euclidean")
         n_neighbors = params.get("n_neighbors", 15)
-        if self.use_precomputed_knn and ctx is not None:
+        named_metric = (
+            isinstance(metric, str)
+            and metric != "precomputed"
+            and not params.get("metric_kwds")
+        )
+        options = self.use_precomputed_knn
+        supplied = params.get("precomputed_knn")
+        if supplied is not None and supplied[0] is not None:
+            # UMAP disconnects distant edges in-place. Keep the caller's graph
+            # intact for subsequent fits and share the optional search index.
+            idx, dist, *search = supplied
+            params["precomputed_knn"] = (idx.copy(), dist.copy(), *search)
+        elif options is not False and ctx is not None and named_metric:
             log.info("Using precomputed knn")
-
+            knn_params = options if isinstance(options, dict) else None
             precomputed_knn = get_neighbors_with_ctx(
                 x, metric, n_neighbors, knn_params=knn_params, ctx=ctx
             )
@@ -146,8 +164,17 @@ class Umap(drnb.embed.base.Embedder):
             drnb_init, init_params = get_method_and_args(self.drnb_init, {})
             init_params = cast(dict[str, Any], init_params)
             if drnb_init == "spca":
-                params["init"] = spca(x)
+                params["init"] = spca(x, random_state=params.get("random_state"))
             elif drnb_init == "global_spectral":
+                global_neighbors = init_params.get("global_neighbors", "random")
+                if not named_metric and (
+                    params.get("precomputed_knn") is None
+                    or global_neighbors is not None
+                ):
+                    raise ValueError(
+                        "global_spectral needs a named feature metric "
+                        "without metric_kwds to search for neighbors"
+                    )
                 params["init"] = umap_graph_spectral_init(
                     x,
                     knn=params.get("precomputed_knn"),
@@ -156,13 +183,18 @@ class Umap(drnb.embed.base.Embedder):
                     op=init_params.get("op", "intersection"),
                     global_weight=init_params.get("global_weight", 0.2),
                     random_state=params.get("random_state", 42),
-                    global_neighbors=init_params.get("global_neighbors", "random"),
+                    global_neighbors=global_neighbors,
                     n_global_neighbors=init_params.get("n_global_neighbors"),
                     tsvdw=init_params.get("tsvdw", False),
                     tsvdw_tol=init_params.get("tsvdw_tol", 1e-5),
                 )
             elif drnb_init == "tsvd_spectral":
                 log.info("Initializing via truncated SVD-warmed spectral")
+                if params.get("precomputed_knn") is None:
+                    raise ValueError(
+                        "tsvd_spectral requires a neighbor graph. "
+                        "Use init='tswspectral' for UMAP's built-in warm start."
+                    )
                 graph = umap_graph(params["precomputed_knn"], x)
                 params["init"] = tsvd_warm_spectral(
                     graph,
@@ -171,9 +203,6 @@ class Umap(drnb.embed.base.Embedder):
                 )
             else:
                 raise ValueError(f"Unknown drnb initialization '{self.drnb_init}'")
-
-        if isinstance(x, np.ndarray) and x.shape[0] == x.shape[1]:
-            params["metric"] = "precomputed"
 
         # tqdm doesn't behave well in a notebook so if verbose is set, unless tqdm_kwds
         # has been set explicitly, disable it
@@ -198,11 +227,9 @@ class Umap(drnb.embed.base.Embedder):
         embedded = embedder.fit_transform(x)
         log.info("Embedding completed")
 
-        if params.get("densmap", False) and params.get("output_dens", False):
-            embedded = {
-                "coords": embedded[0],
-                "dens_ro": embedded[1],
-                "dens_re": embedded[2],
-            }
+        # UMAP can report radii with either optimization objective.
+        if isinstance(embedded, tuple):
+            coords, original, projected = embedded
+            return {"coords": coords, "dens_ro": original, "dens_re": projected}
 
         return embedded

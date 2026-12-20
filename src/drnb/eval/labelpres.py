@@ -11,6 +11,7 @@ from drnb.io import read_data
 from drnb.log import log
 from drnb.neighbors.compute import calculate_neighbors
 from drnb.neighbors.nbrinfo import NearestNeighbors, validate_neighbor_indices
+from drnb.util import array_digest
 
 
 def label_pres(
@@ -130,25 +131,21 @@ def get_nbr_idxs(
     object to get the indices. Otherwise, it will calculate the nearest neighbors using
     the specified method and metric. The return value is an array where the ith row
     contains the indices of the nearest neighbors of the ith point in the data."""
-    n_calc_nbrs = n_nbrs + 1
-    calc_nbrs = True
     if nbrs is not None:
-        calc_nbrs = n_calc_nbrs > nbrs.idx.shape[1]
+        peers = nbrs.peers(n_nbrs)
+        if peers.idx.shape[1] == n_nbrs:
+            return peers.idx
 
-    if calc_nbrs:
-        nbrs = calculate_neighbors(
-            data=data,
-            n_neighbors=n_calc_nbrs,
-            metric=metric,
-            method=method,
-            return_distance=False,
-            method_kwds=method_kwds,
-            verbose=verbose,
-        )
-    if nbrs is None:
-        raise ValueError("nbrs is None")
-
-    return nbrs.idx[:, 1:n_calc_nbrs]
+    return calculate_neighbors(
+        data=data,
+        n_neighbors=n_nbrs,
+        include_self=False,
+        metric=metric,
+        method=method,
+        return_distance=False,
+        method_kwds=method_kwds,
+        verbose=verbose,
+    ).idx
 
 
 def get_counts(labels: np.ndarray | list[int]) -> np.ndarray:
@@ -197,6 +194,20 @@ def get_labels(
     raise ValueError(f"Unknown target type {type(target)}")
 
 
+def read_labels(ctx: EmbedContext, label_id: int | str) -> np.ndarray | None:
+    """Read exactly the selected classes. read_target substitutes IDs if absent."""
+    try:
+        target = read_data(
+            ctx.dataset_name,
+            suffix=ctx.target_suffix,
+            drnb_home=ctx.drnb_home,
+            sub_dir=ctx.data_sub_dir,
+        )
+    except FileNotFoundError:
+        return None
+    return get_labels(target, label_id)
+
+
 @dataclass
 class LabelPreservationEval(EmbeddingEval):
     """Classify each sample by a majority vote of its neighbors in the embedding.
@@ -230,18 +241,10 @@ class LabelPreservationEval(EmbeddingEval):
         if ctx is None:
             raise ValueError("ctx is None")
 
-        try:
-            # read_target substitutes row IDs for absent labels.
-            target = read_data(
-                ctx.dataset_name,
-                suffix=ctx.target_suffix,
-                drnb_home=ctx.drnb_home,
-                sub_dir=ctx.data_sub_dir,
-            )
-        except FileNotFoundError:
+        labels = read_labels(ctx, self.label_id)
+        if labels is None:
             return None, np.empty((len(coords), 0), dtype=np.intp)
 
-        labels = get_labels(target, self.label_id)
         nbr_idxs = get_nbr_idxs(
             data=coords,
             n_nbrs=max(self.n_neighbors),
@@ -274,11 +277,19 @@ class LabelPreservationEval(EmbeddingEval):
             self.n_neighbors,
             self.balanced,
         )
+        # Record the ordered class codes actually scored. The target file can
+        # change before this score is combined with another fit.
+        label_digest = array_digest(labels) if labels is not None else None
         return [
             EvalResult(
                 eval_type="LP",
                 label=self.to_str(n_nbrs),
-                info={"metric": self.metric, "n_neighbors": n_nbrs},
+                info={
+                    "metric": self.metric,
+                    "n_neighbors": n_nbrs,
+                    "label_id": self.label_id,
+                    "label_digest": label_digest,
+                },
                 value=lp,
             )
             for n_nbrs, lp in zip(self.n_neighbors, lps, strict=True)
