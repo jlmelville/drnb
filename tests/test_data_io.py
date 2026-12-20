@@ -13,10 +13,32 @@ from drnb.io import (
     write_npy,
     write_parquet,
 )
-from drnb.io.dataset import get_available_dataset_info, read_dataset, read_target
+from drnb.io.dataset import (
+    get_available_dataset_info,
+    read_dataset,
+    read_target,
+    require_labeled_datasets,
+)
 from drnb.io.embed import FileEmbedExporter
 from drnb.io.pipeline import create_data_pipeline
 from drnb.util import array_digest, codes_to_categories
+
+
+def test_comparison_requires_features_and_labels_in_supported_formats(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    data = tmp_path / "data"
+    data.mkdir()
+    np.save(data / "first-data.npy", [[1], [2]])
+    (data / "first-target.txt").write_text("unrecognized format")
+    (data / "second-target.csv").write_text("label\na\nb\n")
+    with pytest.raises(FileNotFoundError, match="first-target.*second-data"):
+        require_labeled_datasets("first", "second")
+
+    (data / "first-target.csv").write_text("label\nc\nd\n")
+    np.save(data / "second-data.npy", [[3], [4]])
+    require_labeled_datasets("first", "second")
 
 
 def test_exporter_inherits_the_directory_suffix_unless_explicitly_empty(tmp_path):

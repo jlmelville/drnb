@@ -23,6 +23,21 @@ DATA_SUFFIX = "data"
 TARGET_SUFFIX = "target"
 
 
+def require_labeled_datasets(*names: str) -> None:
+    """Check for prepared features and labels before fitting a comparison."""
+    missing = [
+        f"{name}-{suffix}"
+        for name in dict.fromkeys(names)
+        for suffix in (DATA_SUFFIX, TARGET_SUFFIX)
+        if find_data_file(name, suffix, drnb_home=None, sub_dir="data") is None
+    ]
+    if missing:
+        raise FileNotFoundError(
+            f"Missing files in DRNB_HOME/data: {', '.join(missing)}. "
+            "Prepare these datasets or shorten the dataset list."
+        )
+
+
 def require_new_datasets(*names: str) -> None:
     """Refuse existing features or labels before starting a fresh preparation."""
     for name in names:
