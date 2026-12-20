@@ -146,8 +146,11 @@ related group at a time.
 Renovate's strict PyPI filter needs a concrete Python version to compare with
 each release's supported range. The rules in `renovate.json` match the
 workspace's `requires-python` and use its lowest supported version for lookup.
-When changing a Python requirement, check that the new spelling still matches
-a rule. uv resolves against the full requirement.
+Renovate also discovers these versions in its own config as tool constraints.
+The Python rule matches the dependency name (`python`) across all three
+managers because the config manager uses `containerbase/python-prebuild` as
+the package name. When changing a Python requirement, update its lookup rule
+alongside it. uv resolves against the full requirement.
 
 An empty queue can miss updates even without lookup warnings. In particular,
 Renovate skips bare requirements such as `numpy` in the t-SNE runner, even

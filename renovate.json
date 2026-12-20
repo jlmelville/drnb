@@ -6,12 +6,13 @@
   "constraintsFiltering": "strict",
   "packageRules": [
     {
-      "description": "Do not update Python runtime constraints; drnb intentionally maintains separate 3.10, 3.12, and 3.13 workspaces.",
+      "description": "Keep Python requirements, interpreter pins and Renovate's compatibility checks aligned with each workspace.",
       "matchManagers": [
         "pep621",
-        "pyenv"
+        "pyenv",
+        "renovate-config"
       ],
-      "matchPackageNames": [
+      "matchDepNames": [
         "python"
       ],
       "enabled": false
