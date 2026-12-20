@@ -119,6 +119,34 @@ def test_snapshots_fill_supplied_panels_in_iteration_order():
     assert spare.get_visible() and not spare.has_data()
 
 
+@pytest.mark.parametrize("lazy", [False, True])
+def test_unaligned_snapshots_keep_their_positions_after_reopening(
+    tmp_path, monkeypatch, lazy
+):
+    from drnb.experiment import Experiment, read_experiment
+    from drnb.plot.snapshotplot import plot_embedding_snapshots
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    coords = np.eye(3, 2)
+    result = {"coords": coords, "snapshots": {"it_0": coords + 3, "it_6": coords}}
+    exp = Experiment(name="saved", datasets=["toy"])
+    exp.add_method("pacmap")
+    exp.results = {"pacmap": {"toy": result}}
+    exp.save()
+
+    saved = read_experiment("saved")
+    if lazy:
+        (final,) = (tmp_path / "experiments").rglob("coords.npz")
+        final.rename(final.with_suffix(".offline"))
+        fit = saved.results["pacmap"]["toy"]
+    else:
+        fit = saved.result("pacmap", "toy")
+    panels = Figure().subplots(1, 2)
+    plot_embedding_snapshots(fit, axes=panels, align=False)
+    np.testing.assert_array_equal(panels[0].collections[0].get_offsets(), coords + 3)
+    np.testing.assert_array_equal(panels[1].collections[0].get_offsets(), coords)
+
+
 def test_replacing_labels_does_not_reuse_the_saved_palette(tmp_path):
     (tmp_path / "data").mkdir()
     (tmp_path / "data/toy-target-palette.json").write_text(
