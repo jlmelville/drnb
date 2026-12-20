@@ -549,11 +549,11 @@ def _preferred_exact_methods():
 
 def _slice_neighbors(
     neighbors_data: NearestNeighbors, n_neighbors: int
-) -> NearestNeighbors:
+) -> NearestNeighbors | None:
     if neighbors_data.info is None:
         raise ValueError("Cannot slice neighbors without metadata")
-    if neighbors_data.info.n_nbrs < n_neighbors:
-        raise ValueError("Not enough neighbors")
+    if neighbors_data.idx.shape[1] < n_neighbors:
+        return None
     idx = neighbors_data.idx[:, :n_neighbors]
     dist = None
     if neighbors_data.dist is not None:
@@ -564,7 +564,10 @@ def _slice_neighbors(
 
 @dataclass
 class NeighborsRequest(FromDict):
-    """Request for creating neighbors."""
+    """Create neighbor graphs in npy, pkl, npz or csv format.
+
+    Include npy when embedding plugins need to load the graph directly.
+    """
 
     n_neighbors: list[int] = field(default_factory=lambda: [15])
     method: str = "exact"
@@ -615,23 +618,24 @@ class NeighborsRequest(FromDict):
             )
 
             for n_neighbors in self.n_neighbors:
-                try:
-                    sliced_neighbors = _slice_neighbors(neighbors_data, n_neighbors)
-                    idx_paths, dist_paths = write_neighbors(
-                        neighbor_data=sliced_neighbors,
-                        drnb_home=Path(drnb_home) if drnb_home is not None else None,
-                        sub_dir=nbr_dir,
-                        create_sub_dir=True,
-                        file_type=self.file_types,
-                        verbose=self.verbose,
-                        embedding_coords=data if embedding else None,
-                    )
-                    neighbors_output_paths += idx_paths + dist_paths
-                except ValueError:
+                sliced_neighbors = _slice_neighbors(neighbors_data, n_neighbors)
+                if sliced_neighbors is None:
                     log.warning(
-                        "Unable to save %d neighbors (probably not enough neighbors)",
+                        "Skipping %d neighbors because only %d are available",
                         n_neighbors,
+                        neighbors_data.idx.shape[1],
                     )
+                    continue
+                idx_paths, dist_paths = write_neighbors(
+                    neighbor_data=sliced_neighbors,
+                    drnb_home=Path(drnb_home) if drnb_home is not None else None,
+                    sub_dir=nbr_dir,
+                    create_sub_dir=True,
+                    file_type=self.file_types,
+                    verbose=self.verbose,
+                    embedding_coords=data if embedding else None,
+                )
+                neighbors_output_paths += idx_paths + dist_paths
         return neighbors_output_paths
 
 

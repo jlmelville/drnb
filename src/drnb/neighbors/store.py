@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 import drnb.neighbors.nbrinfo as nbrinfo
-from drnb.io import data_relative_path, get_path, write_data
+from drnb.io import data_relative_path, get_path
 from drnb.log import log
 from drnb.neighbors.nbrinfo import (
     NbrInfo,
@@ -110,42 +110,13 @@ def write_neighbors(
     *,
     embedding_coords: np.ndarray | None = None,
 ) -> tuple[list[Path], list[Path]]:
-    if neighbor_data.info is None:
-        raise ValueError("Cannot write neighbors without NbrInfo metadata")
-    if isinstance(file_type, str):
-        file_type = [file_type]
-    if embedding_coords is not None:
-        base_dir = get_path(drnb_home, sub_dir, create_sub_dir=create_sub_dir)
-        marker = nbrinfo.embedding_marker_path(
-            base_dir, neighbor_data.info.name, neighbor_data.info.metric
-        )
-        # Invalidate before overwriting either half of a previously valid pair.
-        marker.write_text("")
-    idx_paths = write_data(
-        x=neighbor_data.idx,
-        name=neighbor_data.info.name,
-        suffix=neighbor_data.info.idx_suffix,
-        drnb_home=drnb_home,
-        sub_dir=sub_dir,
-        create_sub_dir=create_sub_dir,
+    return nbrinfo.write_neighbors(
+        get_path(drnb_home, sub_dir, create_sub_dir=create_sub_dir),
+        neighbor_data,
+        file_types=file_type,
         verbose=verbose,
-        file_type=file_type,
+        embedding_coords=embedding_coords,
     )
-    dist_paths: list[Path] = []
-    if neighbor_data.dist is not None:
-        dist_paths = write_data(
-            x=neighbor_data.dist,
-            name=neighbor_data.info.name,
-            suffix=neighbor_data.info.dist_suffix,
-            drnb_home=drnb_home,
-            sub_dir=sub_dir,
-            create_sub_dir=create_sub_dir,
-            verbose=verbose,
-            file_type=file_type,
-        )
-    if embedding_coords is not None and idx_paths and dist_paths:
-        nbrinfo.write_embedding_marker(marker, embedding_coords, idx_paths[0])
-    return idx_paths, dist_paths
 
 
 def _resolve_base_dir(

@@ -49,6 +49,11 @@ def test_request_does_not_publish_an_impossible_width(tmp_path, monkeypatch):
     }
     assert len(list((tmp_path / "nn").iterdir())) == 2
 
+    request.file_types = ["csv", "unknown"]
+    with pytest.raises(ValueError, match="unknown"):
+        request.create_neighbors(X, "toy")
+    assert not list((tmp_path / "nn").glob("*.csv"))
+
 
 def test_equal_width_prefers_a_complete_numpy_pair(tmp_path):
     request = compute.NeighborsRequest(
@@ -65,6 +70,50 @@ def test_equal_width_prefers_a_complete_numpy_pair(tmp_path):
     assert idx.suffix == dist.suffix == ".npy"
     dist.unlink()
     assert read() == (idx.with_suffix(".pkl"), dist.with_suffix(".pkl"))
+
+
+@pytest.mark.parametrize("fmt", ["csv", "npz"])
+def test_cached_graph_keeps_integer_ids_and_paired_distances(tmp_path, fmt):
+    request = compute.NeighborsRequest(
+        method="sklearn", n_neighbors=[1, 3], file_types=[fmt]
+    )
+    request.create_neighbors(X, "toy", drnb_home=tmp_path)
+    for width in (1, 3):
+        graph = compute.get_exact_neighbors("toy", width, drnb_home=tmp_path)
+        assert graph.idx.shape == (len(X), width)
+        assert np.issubdtype(graph.idx.dtype, np.integer)
+        np.testing.assert_array_equal(graph.idx[:, 0], np.arange(len(X)))
+        np.testing.assert_allclose(
+            graph.require_distances(), np.abs(X - X[graph.idx, 0])
+        )
+
+
+def test_csv_neighbor_ids_accept_legacy_exponents_without_truncation(tmp_path):
+    path = tmp_path / "toy.2.euclidean.exact.sklearn.idx.csv"
+
+    def read(value):
+        np.savetxt(path, [[0, value], [1, 0]], delimiter=",")
+        return nbrinfo.read_neighbors(
+            tmp_path, "toy", n_neighbors=2, metric="euclidean", require_distance=False
+        )
+
+    graph = read(1)
+    assert graph is not None
+    np.testing.assert_array_equal(graph.idx, [[0, 1], [1, 0]])
+    for bad in (0.5, -1, 2):
+        with pytest.raises(ValueError, match="indices"):
+            read(bad)
+
+
+def test_active_embedding_graph_prefers_numpy_regardless_of_export_order(tmp_path):
+    request = compute.NeighborsRequest(
+        method="sklearn", n_neighbors=[3], file_types=["csv", "npy"]
+    )
+    request.create_neighbors(X, "toy", drnb_home=tmp_path, embedding=True)
+    info = nbrinfo.find_candidate_neighbors_info(
+        tmp_path / "nn", "toy", metric="euclidean", embedding_coords=X, prefer_npy=True
+    )
+    assert info and info.idx_path and info.idx_path.suffix == ".npy"
 
 
 def test_short_legacy_file_is_a_cache_miss(tmp_path):
