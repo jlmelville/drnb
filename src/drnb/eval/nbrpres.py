@@ -8,6 +8,7 @@ from numba import njit
 
 from drnb.embed.context import EmbedContext
 from drnb.eval.base import EmbeddingEval, EvalResult
+from drnb.io.dataset import read_data_pipeline
 from drnb.log import log
 from drnb.neighbors.compute import calculate_neighbors, get_neighbors
 from drnb.neighbors.nbrinfo import (
@@ -73,6 +74,37 @@ def neighbor_search_width(sizes: list[int], n_items: int, include_self: bool) ->
         raise ValueError("Request at least one positive neighborhood size")
     offset = int(not include_self)
     return max((k + offset for k in sizes if k + offset <= n_items), default=0)
+
+
+def require_nnp_graphs(datasets: list[str], sizes: list[int]) -> None:
+    """Check for Euclidean input graphs before a batch of NNP comparisons.
+
+    Check filenames without loading arrays. For older data without a recorded
+    row count, check only the smallest requested neighborhood.
+    """
+    missing = []
+    for name in datasets:
+        try:
+            shape = read_data_pipeline(name).get("data_shape")
+        except FileNotFoundError:
+            shape = None
+        width = (
+            neighbor_search_width(sizes, shape[0], include_self=False)
+            if shape
+            else min(sizes) + 1
+        )
+        if (
+            width
+            and find_candidate_neighbors_info(
+                name, n_neighbors=width, return_distance=False
+            )
+            is None
+        ):
+            missing.append(f"{name} ({width - 1} neighbors)")
+    if missing:
+        raise FileNotFoundError(
+            f"Prepare Euclidean input graphs for NNP: {', '.join(missing)}"
+        )
 
 
 def get_xy_nbr_idxs(

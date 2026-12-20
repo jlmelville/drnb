@@ -9,7 +9,13 @@ from numpy.testing import assert_allclose
 from drnb.embed.context import EmbedContext
 from drnb.embed.pipeline import EmbedPipelineExporter
 from drnb.eval.labelpres import get_nbr_idxs
-from drnb.eval.nbrpres import NbrPreservationEval, nbr_pres, nbr_presv, nn_accv
+from drnb.eval.nbrpres import (
+    NbrPreservationEval,
+    nbr_pres,
+    nbr_presv,
+    nn_accv,
+    require_nnp_graphs,
+)
 from drnb.eval.soccur import SOccurrenceEval
 from drnb.eval.unbrpres import (
     UndirectedNbrPreservationEval,
@@ -105,6 +111,17 @@ def context(tmp_path, monkeypatch):
     monkeypatch.setenv("DRNB_NN_PLUGINS_ROOT", str(tmp_path / "absent"))
     monkeypatch.setattr(registry, "_registry", None)
     return EmbedContext("toy", "demo", drnb_home=tmp_path, experiment_name="run")
+
+
+def test_nnp_preflight_checks_only_feasible_widths(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    get_exact_neighbors("toy", 2, data=X)
+    require_nnp_graphs(["toy"], [1, 2])  # Legacy input without a row count.
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data/toy-pipeline.json").write_text('{"data_shape": [5, 1]}')
+    require_nnp_graphs(["toy"], [1, 5])
+    with pytest.raises(FileNotFoundError, match=r"toy \(2 neighbors\).*other"):
+        require_nnp_graphs(["toy", "other"], [1, 2, 5])
 
 
 @pytest.mark.parametrize(
