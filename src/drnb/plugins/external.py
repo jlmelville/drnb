@@ -345,7 +345,15 @@ def _default_runner(spec: PluginSpec) -> list[str]:
     uv_var = os.environ.get("UV", "uv")
     uv_path = shutil.which(uv_var)
     if uv_path:
-        return [uv_path, "run", "--color", "never", "--quiet", "drnb-plugin-run.py"]
+        return [
+            uv_path,
+            "run",
+            "--locked",
+            "--color",
+            "never",
+            "--quiet",
+            "drnb-plugin-run.py",
+        ]
     raise PluginWorkspaceError(
         f"[external:{spec.method}] uv executable '{uv_var}' not found in PATH; set UV to override"
     )

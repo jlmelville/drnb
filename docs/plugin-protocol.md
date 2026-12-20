@@ -71,9 +71,11 @@ existing graph with plugins, export the pair with `file_types=["npy"]`.
 
 ## Host expectations
 
-`ExternalEmbedder` launches each plugin using `uv run --quiet --color never` from
-the plugin directory by default; registry entries can override the runner. The
-host strips `VIRTUAL_ENV` so uv selects the plugin's `.venv`. Stdout and stderr
+`ExternalEmbedder` uses `uv run --locked --color never --quiet` in the plugin
+directory by default. A missing or stale lockfile stops the launch. Update
+the plugin lock deliberately before trying again. A custom runner in
+`plugins.toml` controls its own environment and lock policy.
+The host strips `VIRTUAL_ENV` so uv selects the plugin's `.venv`. Stdout and stderr
 are streamed into the host log with separate prefixes so users can tell where
 each line originated. After the process exits, the host reads
 `output.response_path` and loads the JSON payload. If the file is missing or
