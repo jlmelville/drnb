@@ -13,6 +13,7 @@ import sklearn.decomposition
 
 from drnb.io import (
     FileExporter,
+    dataset_csv_format,
     find_data_file,
     get_path,
     read_data,
@@ -172,6 +173,9 @@ class DatasetPipeline:
                 self,
                 data_shape=data.shape,
                 input_digest=None if values.dtype.hasobject else array_digest(values),
+                csv_format=self._csv_format(
+                    name, data, values.dtype, data_output_paths, target_output_paths
+                ),
                 data_output_paths=published(data_output_paths),
                 target_shape=target_shape,
                 target_output_paths=published(target_output_paths),
@@ -198,6 +202,34 @@ class DatasetPipeline:
             )
 
         return result
+
+    def _csv_format(
+        self,
+        name: str,
+        data: np.ndarray | pd.DataFrame,
+        dtype: np.dtype,
+        data_paths: list[str],
+        target_paths: list[str],
+    ) -> dict[str, dict]:
+        """Keep headers and numeric precision explicit for prepared tables."""
+        layouts: dict[str, dict] = {}
+        for kind, paths in ((DATA_SUFFIX, data_paths), (TARGET_SUFFIX, target_paths)):
+            if any(path.endswith(".csv") for path in paths):
+                # process_target always exports a DataFrame, including its index.
+                if kind == TARGET_SUFFIX:
+                    layouts[kind] = {"header": True}
+                else:
+                    layouts[kind] = {"header": isinstance(data, pd.DataFrame)}
+                    if dtype.kind in "biuf":
+                        layouts[kind]["dtype"] = dtype.name
+            elif not paths:
+                # An unchanged table can acquire new labels or caches separately.
+                path = (
+                    get_path(self.drnb_home) / self.data_sub_dir / f"{name}-{kind}.csv"
+                )
+                if previous := dataset_csv_format(path):
+                    layouts[kind] = previous
+        return layouts
 
     def _destination(self, staged: Path) -> Path:
         """Map a standard layout in staging back to this pipeline's folders."""
@@ -549,6 +581,7 @@ class DatasetPipelineResult:
     data_cols: list[int] | list[str] | None = field(default_factory=list)
     target_cols: list[str] | None = field(default_factory=list)
     input_digest: str | None = None
+    csv_format: dict[str, dict] = field(default_factory=dict)
 
 
 def create_data_pipeline(

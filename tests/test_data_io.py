@@ -16,7 +16,7 @@ from drnb.io import (
 from drnb.io.dataset import get_available_dataset_info, read_dataset, read_target
 from drnb.io.embed import FileEmbedExporter
 from drnb.io.pipeline import create_data_pipeline
-from drnb.util import codes_to_categories
+from drnb.util import array_digest, codes_to_categories
 
 
 def test_exporter_inherits_the_directory_suffix_unless_explicitly_empty(tmp_path):
@@ -85,6 +85,43 @@ def test_csv_distinguishes_named_columns_from_raw_rows(tmp_path):
     write_csv(named, "named_labels", drnb_home=tmp_path)
     pd.testing.assert_frame_equal(
         read_pandas_csv("named_labels", drnb_home=tmp_path, header=0), named
+    )
+
+
+@pytest.mark.parametrize("columns", [None, ["a", "b"]])
+def test_csv_preparation_preserves_rows_and_labels_on_refresh(tmp_path, columns):
+    data = pd.DataFrame(
+        np.random.default_rng(8).normal(size=(8, 2)).astype(np.float32), columns=columns
+    )
+    labels = pd.Series(list("abcdefgh"), index=list("ABCDEFGH"), name="class")
+    writer = create_data_pipeline(
+        "csv", target_export="csv", convert=False, drnb_home=tmp_path
+    )
+    record = writer.run("toy", data, target=labels)
+    loaded, target = read_dataset("toy", drnb_home=tmp_path)
+    np.testing.assert_array_equal(loaded, data, strict=True)
+    assert array_digest(np.asarray(loaded)) == record.input_digest
+    assert isinstance(target, pd.DataFrame)
+    pd.testing.assert_frame_equal(target, labels.reset_index())
+
+    # A feature-only refresh must keep the existing all-text target readable.
+    writer.run("toy", data)
+    refreshed = read_target("toy", drnb_home=tmp_path)
+    assert isinstance(refreshed, pd.DataFrame)
+    pd.testing.assert_frame_equal(refreshed, target)
+    with pytest.raises(FileExistsError, match="stale labels"):
+        writer.run("toy", data.iloc[::-1])
+
+
+def test_csv_numeric_first_row_is_data_for_arrays_and_legacy_files(tmp_path):
+    rows = np.array([[0, 1], [2**53 + 1, 3]], dtype=np.int64)
+    create_data_pipeline("csv", convert=False, drnb_home=tmp_path).run("toy", rows)
+    np.testing.assert_array_equal(
+        read_data("toy", drnb_home=tmp_path), rows, strict=True
+    )
+    (tmp_path / "data/legacy-data.csv").write_text("0,1\n2,3\n")
+    np.testing.assert_array_equal(
+        read_data("legacy", drnb_home=tmp_path), [[0, 1], [2, 3]]
     )
 
 

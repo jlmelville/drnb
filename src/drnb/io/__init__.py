@@ -277,6 +277,20 @@ def read_pickle(
     )
 
 
+def dataset_csv_format(path: Path) -> dict:
+    """Look up how the data pipeline wrote this particular CSV, if recorded."""
+    from drnb.io.dataset import DATA_SUFFIX, TARGET_SUFFIX
+
+    name, _, kind = path.stem.rpartition("-")
+    if not name or kind not in (DATA_SUFFIX, TARGET_SUFFIX) or not path.is_file():
+        return {}
+    try:
+        record = read_json(name, "pipeline", drnb_home=path.parent)
+    except FileNotFoundError:
+        return {}
+    return record.get("csv_format", {}).get(kind, {})
+
+
 def read_pandas_csv(
     name: str,
     suffix: str | list[str] | None = None,
@@ -286,7 +300,7 @@ def read_pandas_csv(
     *,
     header: Literal["infer", 0] | None = "infer",
 ) -> pd.DataFrame:
-    """Read CSV data, inferring a header from text above numeric values.
+    """Use the prepared CSV layout or infer a header from text above numbers.
 
     For ambiguous files such as all-text tables, specify header=0 for column
     names or header=None for raw rows. By default keep ambiguous first rows.
@@ -306,6 +320,13 @@ def read_pandas_csv(
         )
 
     if header == "infer":
+        layout = dataset_csv_format(data_file_path)
+        if layout:
+            return pd.read_csv(
+                data_file_path,
+                header=0 if layout["header"] else None,
+                dtype=layout.get("dtype"),
+            )
         # NumPy exports raw rows, pandas exports column names. Check only a
         # preview so a header never forces the whole numeric matrix to strings.
         preview = pd.read_csv(data_file_path, header=None, nrows=2)
@@ -452,10 +473,15 @@ def write_csv(
         log.info("Writing csv format to %s", data_relative_path(output_path))
     if isinstance(x, (pd.DataFrame, pd.Series)):
         x.to_csv(output_path, header=True, index=False)
-    elif hasattr(x, "dtype") and (x.dtype is np.dtype(object) or x.dtype.kind == "U"):
-        np.savetxt(output_path, x, delimiter=",", fmt="%s")
     else:
-        np.savetxt(output_path, x, delimiter=",")
+        values = np.asarray(x)
+        # Formatting integers via a float loses precision above 2**53.
+        if values.dtype.kind in "biu":
+            np.savetxt(output_path, values, delimiter=",", fmt="%d")
+        elif values.dtype.kind in "OU":
+            np.savetxt(output_path, values, delimiter=",", fmt="%s")
+        else:
+            np.savetxt(output_path, values, delimiter=",")
     return output_path
 
 

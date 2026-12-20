@@ -125,6 +125,12 @@ Run [Iris](notebooks/data-pipeline/iris.ipynb) and [s1k](notebooks/data-pipeline
 from their notebook directory to prepare the datasets for the first comparison below. The
 [data pipelines](notebooks/data-pipeline) save features, plot labels, neighbors and triplets.
 
+Keep a prepared CSV dataset with its `-pipeline.json` file. It records whether
+the CSV includes a header and the numeric feature type. For older or standalone
+files with ambiguous first rows, use `drnb.io.read_pandas_csv` with `header=0`
+for column names or `header=None` for raw rows. Check the row count against
+the original data before reusing a fit.
+
 Use the stored spelling of dataset, experiment and method names. On a case-insensitive
 volume, names like `RP` and `rp` would write to the same directory. If an old experiment
 has conflicting names, keep the original folder intact and rerun the comparison under
