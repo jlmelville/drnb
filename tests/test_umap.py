@@ -10,6 +10,38 @@ from drnb.embed.umap import Umap
 from drnb.embed.umap.umap import umap_knn
 
 
+@pytest.mark.parametrize("densmap", [False, True])
+def test_density_output_survives_scoring_and_reopen(tmp_path, monkeypatch, densmap):
+    from drnb.eval.globalscore import global_score
+    from drnb.experiment import Experiment, read_experiment
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    x = np.random.default_rng(31).normal(size=(40, 5)).astype(np.float32)
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", x)
+    exp = Experiment(name="density", datasets=["toy"], evaluations=["gs"])
+    exp.add_method(
+        "umap",
+        params=dict(
+            output_dens=True,
+            densmap=densmap,
+            n_neighbors=5,
+            n_epochs=10,
+            random_state=42,
+        ),
+    )
+    exp.run()
+
+    saved = read_experiment("density").result("umap", "toy")
+    assert saved["coords"].shape == (len(x), 2)
+    assert saved["evaluations"][0].value == pytest.approx(
+        global_score(x, saved["coords"])
+    )
+    for key in ("dens_ro", "dens_re"):
+        assert saved[key].shape == (len(x),)
+        np.testing.assert_array_equal(saved[key], exp.result("umap", "toy")[key])
+
+
 def test_square_features_and_distances_use_distinct_graphs(tmp_path):
     rng = np.random.default_rng(117)
     points = rng.normal(size=(24, 3))

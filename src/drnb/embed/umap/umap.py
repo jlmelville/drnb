@@ -109,6 +109,9 @@ class Umap(drnb.embed.base.Embedder):
     callable metrics and metrics with metric_kwds itself, since drnb caches
     identify the input metric by name alone.
 
+    Set output_dens=True to return coordinates and the original and embedded
+    log radii (dens_ro and dens_re). This also works without densMAP.
+
     Attributes:
         use_precomputed_knn: Use drnb neighbors, optionally with lookup options.
         drnb_init: Method for initializing UMAP.
@@ -224,11 +227,9 @@ class Umap(drnb.embed.base.Embedder):
         embedded = embedder.fit_transform(x)
         log.info("Embedding completed")
 
-        if params.get("densmap", False) and params.get("output_dens", False):
-            embedded = {
-                "coords": embedded[0],
-                "dens_ro": embedded[1],
-                "dens_re": embedded[2],
-            }
+        # UMAP can report radii with either optimization objective.
+        if isinstance(embedded, tuple):
+            coords, original, projected = embedded
+            return {"coords": coords, "dens_ro": original, "dens_re": projected}
 
         return embedded
