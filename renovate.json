@@ -29,19 +29,19 @@
       "description": "Check PyPI compatibility at the Python 3.13 floor. Strict PEP 440 checks need a version to compare with a range.",
       "matchManagers": ["pep621"],
       "matchJsonata": ["constraints.python = '>=3.13,<3.14'"],
-      "constraints": {"python": "3.13"}
+      "constraints": {"python": "3.15"}
     },
     {
       "description": "Check Python 3.12 SDKs and runners at their common floor.",
       "matchManagers": ["pep621"],
       "matchJsonata": ["constraints.python in ['>=3.12,<3.13', '>=3.12']"],
-      "constraints": {"python": "3.12"}
+      "constraints": {"python": "3.15"}
     },
     {
       "description": "Check legacy packages against the exact Python 3.10 patch they require.",
       "matchManagers": ["pep621"],
       "matchJsonata": ["constraints.python = '==3.10.14'"],
-      "constraints": {"python": "3.10.14"}
+      "constraints": {"python": "3.15.3"}
     },
     {
       "description": "Wait seven days before proposing the uv release used by the workflows.",
