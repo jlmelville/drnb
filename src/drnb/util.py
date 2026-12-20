@@ -11,8 +11,12 @@ from drnb.types import ActionConfig
 def array_digest(values: np.ndarray) -> str:
     """Identify ordered numeric values independently of array strides."""
     digest = hashlib.sha256(f"{values.shape}:{values.dtype.str}".encode())
-    if values.size:
-        digest.update(memoryview(np.ascontiguousarray(values)).cast("B"))
+    if values.flags.c_contiguous:
+        digest.update(values)
+    else:
+        # Stream C-order bytes without copying an entire table or reversed view.
+        for block in np.nditer(values, flags=["external_loop", "buffered"], order="C"):
+            digest.update(np.ascontiguousarray(block))
     return digest.hexdigest()
 
 

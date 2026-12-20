@@ -27,7 +27,7 @@ from drnb_plugin_sdk import (
 from drnb.embed.base import Embedder
 from drnb.embed.context import EmbedContext
 from drnb.embed.version import UNKNOWN_VALUE
-from drnb.io.dataset import prepared_input_digest
+from drnb.io.dataset import matches_dataset
 from drnb.log import log
 from drnb.neighbors.store import find_candidate_neighbors_info
 from drnb.plugins._env import plugin_environment
@@ -37,7 +37,6 @@ from drnb.plugins.protocol import (
 )
 from drnb.plugins.registry import PluginSpec, get_registry
 from drnb.types import EmbedResult
-from drnb.util import array_digest
 
 
 class PluginWorkspaceError(RuntimeError):
@@ -426,15 +425,16 @@ def _prepare_neighbor_paths(
     use_sandbox: bool,
     matched_npy: bool,
 ) -> PluginNeighbors:
-    if ctx is not None and ctx.drnb_home is not None and not matched_npy:
-        # A prepared table can still have a valid graph. A subset or
-        # permutation must not inherit it, even in a sandbox.
-        if ctx.input_cache_name is not None:
-            digest = prepared_input_digest(
-                ctx.dataset_name, ctx.drnb_home, ctx.data_sub_dir
-            )
-            if digest is None or digest != array_digest(x):
-                ctx = None
+    # Prepared tables can have valid graphs too. Never pass a named graph to
+    # a plugin for an unverified selection, even when copying into a sandbox.
+    if (
+        not matched_npy
+        and ctx is not None
+        and ctx.drnb_home is not None
+        and ctx.input_cache_name is not None
+        and not matches_dataset(x, ctx.dataset_name, ctx.drnb_home, ctx.data_sub_dir)
+    ):
+        ctx = None
     source = _find_source_neighbors(ctx, params)
     if not use_sandbox:
         return source or PluginNeighbors()

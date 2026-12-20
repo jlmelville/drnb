@@ -11,6 +11,7 @@ import scipy.sparse.csgraph
 import sklearn.metrics
 from drnb_nn_plugin_sdk import env_flag
 
+from drnb.io.dataset import matches_dataset
 from drnb.log import log
 from drnb.neighbors.nbrinfo import NbrInfo, NearestNeighbors, put_self_first
 from drnb.neighbors.store import has_embedding_graph, read_neighbors, write_neighbors
@@ -352,7 +353,11 @@ def get_neighbors(
     *,
     data_sub_dir: str = "data",
 ) -> NearestNeighbors:
-    """Read graphs from sub_dir or compute them using features from data_sub_dir."""
+    """Read graphs from sub_dir or compute them using features from data_sub_dir.
+
+    When supplied features differ from the named dataset, compute fresh neighbors
+    without reading or replacing the dataset's graph.
+    """
     if method is not None:
         if method == "exact":
             read_exact = True
@@ -377,6 +382,13 @@ def get_neighbors(
         embedding_coords = data
         # An index-only lookup must not replace half of a saved graph.
         cache = cache and return_distance
+    elif (
+        name
+        and data is not None
+        and matches_dataset(data, name, drnb_home, data_sub_dir) is False
+    ):
+        # Keep both cache reads and writes scoped to the original rows.
+        name = None
 
     neighbor_data = read_neighbors(
         name,

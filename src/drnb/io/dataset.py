@@ -6,6 +6,7 @@ import pandas as pd
 
 from drnb.io import (
     FileExporter,
+    find_data_file,
     get_drnb_home,
     log,
     read_data,
@@ -14,6 +15,7 @@ from drnb.io import (
 )
 from drnb.types import ActionConfig, DataSet
 from drnb.util import (
+    array_digest,
     get_method_and_args,
 )
 
@@ -209,6 +211,38 @@ def prepared_input_digest(
             "Any remaining saved results are unchanged."
         )
     return digest
+
+
+def matches_npy(path: Path, data: np.ndarray) -> bool:
+    """Compare an ordered feature matrix without loading another copy into memory."""
+    try:
+        saved = np.lib.format.open_memmap(path, mode="r")
+    except (OSError, ValueError, EOFError):
+        # A stale or unreadable file needn't prevent a fit on in-memory features.
+        return False
+    if saved.shape != data.shape or saved.dtype != data.dtype:
+        return False
+    # Limit the temporary boolean comparison to about 1 MiB, even for large inputs.
+    rows = max(1, (1 << 20) // max(1, data.shape[1]))
+    for start in range(0, len(data), rows):
+        block = slice(start, start + rows)
+        if not np.array_equal(saved[block], data[block]):
+            return False
+    return True
+
+
+def matches_dataset(
+    data: np.ndarray, name: str, drnb_home: Path | str | None, sub_dir: str
+) -> bool | None:
+    """Check named graph eligibility. A standalone cache has no feature identity."""
+    digest = prepared_input_digest(name, drnb_home, sub_dir)
+    if digest is not None:
+        return digest == array_digest(np.asarray(data))
+    path = find_data_file(name, DATA_SUFFIX, drnb_home, sub_dir)
+    if path is None:
+        return None
+    # An older NumPy dataset can be verified directly without a pipeline record.
+    return path.suffix == ".npy" and matches_npy(path, data)
 
 
 def filter_bad_data(df: pd.DataFrame) -> pd.DataFrame:

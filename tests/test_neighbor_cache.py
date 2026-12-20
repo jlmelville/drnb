@@ -8,13 +8,35 @@ from drnb.embed.pipeline import EmbedPipelineExporter
 from drnb.eval.nbrpres import NbrPreservationEval
 from drnb.eval.soccur import SOccurrenceEval
 from drnb.eval.unbrpres import UndirectedNbrPreservationEval
-from drnb.io.pipeline import DatasetPipeline
+from drnb.io.pipeline import DatasetPipeline, create_data_pipeline
 from drnb.neighbors import compute, nbrinfo
 from drnb.neighbors.hubness import get_nbrs
 from drnb.neighbors.pcaoverlap import create_overlap_curve
 from drnb.nnplugins import registry
 
 X = np.array([[0.0], [0.0], [2.0], [5.0]])
+
+
+@pytest.mark.parametrize("fmt", ["npy", "csv", "legacy"])
+def test_reordered_rows_neither_read_nor_replace_a_named_graph(tmp_path, fmt):
+    x = np.array([[0.0], [2.0], [5.0], [12.0]])
+    if fmt == "legacy":
+        (tmp_path / "data").mkdir()
+        np.save(tmp_path / "data/toy-data.npy", x)
+    else:
+        create_data_pipeline(fmt, convert=False, drnb_home=tmp_path).run("toy", x)
+
+    def graph(data=None):
+        return compute.get_neighbors(
+            "toy", 2, data=data, method="sklearn", drnb_home=tmp_path
+        ).idx[:, 1]
+
+    np.testing.assert_array_equal(graph(x[::-1]), [1, 2, 3, 2])
+    with pytest.raises(ValueError, match="please provide data"):
+        graph()
+    np.testing.assert_array_equal(graph(x), [1, 0, 1, 2])
+    np.testing.assert_array_equal(graph(x[::-1]), [1, 2, 3, 2])
+    np.testing.assert_array_equal(graph(), [1, 0, 1, 2])
 
 
 def test_exact_preference_applies_only_to_usable_files(tmp_path):
