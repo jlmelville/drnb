@@ -375,23 +375,13 @@ def test_plot_aligns_to_first_available_result(monkeypatch, tmp_path):
         plt.close(fig)
 
 
-def test_warn_on_existing_in_post_init(monkeypatch, tmp_path, caplog):
-    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+def test_existing_name_warns_how_to_resume(tmp_path, caplog):
     caplog.set_level(logging.WARNING, logger="drnb")
-    calls: list[str] = []
-    _install_dummy_pipeline(monkeypatch, calls)
+    Experiment(name="exp-warn", drnb_home=tmp_path).run()
 
-    exp1 = Experiment(name="exp-warn")
-    exp1.add_method(("dummy", {"params": {}}), name="dummy")
-    exp1.add_dataset("ds1")
-    exp1.run()
-    assert calls == ["ds1"]
-
-    caplog.clear()
-    Experiment(name="exp-warn")
-    assert any(
-        "Experiment directory already exists" in rec.message for rec in caplog.records
-    )
+    Experiment(name="exp-warn", drnb_home=tmp_path)
+    assert "overwrite" in caplog.text
+    assert "read_experiment" in caplog.text
 
 
 def test_clear_storage_logs(monkeypatch, tmp_path, caplog):

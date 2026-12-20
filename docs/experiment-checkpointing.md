@@ -2,6 +2,22 @@
 
 This document describes how experiments are persisted (pickle-free), what files get written, and how checkpointing behaves during runs, merges, and partial evaluation reruns.
 
+## Restarting a comparison
+
+Use a fresh name for a new comparison. Calling `Experiment(name=...)` creates
+an empty experiment even if that directory exists. Running it can replace the
+saved task list and results.
+
+To resume after the first checkpoint, set `DRNB_HOME` to the original home
+and reopen the saved experiment with its printed name.
+
+```python
+from drnb.experiment import read_experiment
+
+experiment = read_experiment("my-comparison")
+experiment.run()
+```
+
 ## Storage Layout
 
 All files live under `DRNB_HOME/experiments/<name>/`:

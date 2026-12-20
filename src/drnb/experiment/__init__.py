@@ -84,15 +84,20 @@ class Experiment:
     run_info: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
 
     def __post_init__(self):
-        if not self.warn_on_existing or not self.name:
+        self._warn_if_existing()
+
+    def _warn_if_existing(self) -> None:
+        if not self.warn_on_existing or not self.name or self.run_info:
             return
-        exp_dir, manifest = experiment_storage_state(self.name, self.drnb_home)
-        if exp_dir is None or self.run_info:
+        exp_dir, _ = experiment_storage_state(self.name, self.drnb_home)
+        if exp_dir is None:
             return
         log.warning(
-            "Experiment directory already exists: %s. Existing shards may be reused; "
-            "use a new name or clear_storage() if you want a fresh run.",
+            "Experiment directory already exists: %s. A new run can overwrite saved "
+            "results. Choose a new name or resume a checkpoint with "
+            "read_experiment(%r) in the same DRNB_HOME.",
             exp_dir,
+            self.name,
         )
 
     def add_method(self, method, *, params=None, name: str = ""):
@@ -170,20 +175,8 @@ class Experiment:
         self.name = ensure_experiment_name(self.name)
         self._ensure_unique()
         expected_labels = expected_eval_labels(self.evaluations)
-        exp_existing, manifest_existing = experiment_storage_state(
-            self.name, self.drnb_home
-        )
+        self._warn_if_existing()
         exp_dir = self._storage_dir(self.name)
-        if (
-            self.warn_on_existing
-            and (exp_existing is not None or manifest_existing is not None)
-            and not self.run_info
-        ):
-            log.warning(
-                "Experiment directory already exists: %s. Existing shards may be reused; "
-                "use a new name or clear_storage() if you want a fresh run.",
-                exp_dir,
-            )
         log.info("Experiment %s writing to %s", self.name, exp_dir)
         checkpointed = False
         for method, method_name in self.methods:
