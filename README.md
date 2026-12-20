@@ -120,10 +120,11 @@ for preview and publishing instructions.
 
 ### Importing data
 
-Select the repository's `.venv` as your notebook kernel and make sure it inherits `DRNB_HOME`.
+For the walkthrough, point `DRNB_HOME` at a fresh directory before starting Jupyter.
+Select the repository's `.venv` as your kernel and use the same home for all three notebooks.
 Run [Iris](notebooks/data-pipeline/iris.ipynb) and [s1k](notebooks/data-pipeline/s1k.ipynb)
-from their notebook directory to prepare the datasets for the first comparison below. The
-[data pipelines](notebooks/data-pipeline) save features, plot labels, neighbors and triplets.
+from the repository root or their notebook directory. Both save features, plot labels,
+neighbors and triplets. If a dataset is already listed, these examples keep it as is.
 
 Keep a prepared CSV dataset with its `-pipeline.json` file. It records whether
 the CSV includes a header and the numeric feature type. For older or standalone
@@ -174,10 +175,11 @@ Use `create_pipeline(..., export="csv")` to export coordinates and other
 arrays as tables. The accompanying JSON report contains version information
 and any evaluation scores. Use `Experiment` to save a fit you can resume.
 
-The first part of [Experiments](notebooks/basics/experiments.ipynb) compares PCA and random
-projection on Iris and s1k, then demonstrates how to resume a run. Use a fresh `DRNB_HOME` for
-this tutorial because it clears named experiments. The later t-SNE example also needs the
-[Penguins data](notebooks/data-pipeline/penguins.ipynb) and the t-SNE plugin.
+Use **Run All** in [Experiments](notebooks/basics/experiments.ipynb) to compare PCA and
+random projection on Iris and s1k. Each run starts a new experiment, clears just its Iris
+PCA result and resumes it. Keep the printed name to reopen the comparison in a new kernel.
+To try the optional merge, prepare [Penguins](notebooks/data-pipeline/penguins.ipynb),
+install the t-SNE plugin and set `run_penguins = True` in the final section.
 See [plot options](notebooks/basics/plot-options.ipynb) and the
 [embedding examples](notebooks/embed-pipeline) for more.
 
