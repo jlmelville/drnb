@@ -536,6 +536,7 @@ class DatasetPipeline:
             dataset_name=name,
             nbr_dir=dataset_cache_dir(self.data_sub_dir, "nn"),
             drnb_home=self.drnb_home,
+            data_sub_dir=self.data_sub_dir,
         )
 
         return stringify_paths(neighbors_output_paths)

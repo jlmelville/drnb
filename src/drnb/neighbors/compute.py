@@ -11,6 +11,7 @@ import scipy.sparse.csgraph
 import sklearn.metrics
 from drnb_nn_plugin_sdk import env_flag
 
+from drnb.io import get_drnb_home_maybe
 from drnb.io.dataset import matches_dataset
 from drnb.log import log
 from drnb.neighbors.nbrinfo import NbrInfo, NearestNeighbors, put_self_first
@@ -123,7 +124,7 @@ def _compute_neighbors_plugin(
         )
     ctx = NNPluginContextInfo(
         dataset_name=name or None,
-        drnb_home=Path(drnb_home) if drnb_home else None,
+        drnb_home=Path(drnb_home) if drnb_home else get_drnb_home_maybe(),
         data_sub_dir=data_sub_dir or "data",
         nn_sub_dir=nn_sub_dir or "nn",
         experiment_name=experiment_name,
@@ -599,6 +600,7 @@ class NeighborsRequest(FromDict):
         drnb_home: Path | str | None = None,
         *,
         embedding: bool = False,
+        data_sub_dir: str = "data",
     ) -> list[Path]:
         """Create neighbors for a given dataset."""
         if not self.n_neighbors:
@@ -614,6 +616,8 @@ class NeighborsRequest(FromDict):
         # Existing callers can override the default via params["method"].
         params = self.params.copy()
         params.setdefault("method", self.method)
+        params.setdefault("drnb_home", drnb_home)
+        params.setdefault("data_sub_dir", data_sub_dir)
 
         neighbors_output_paths: list[Path] = []
         for metric in metrics:

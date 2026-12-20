@@ -1,5 +1,6 @@
 """Exercise search selection without depending on installed optional plugins."""
 
+import json
 import os
 import sys
 
@@ -58,12 +59,18 @@ def test_data_pipeline_can_keep_a_failed_plugin_request(
     monkeypatch.setattr(compute, "_lookup_nn_plugin", lambda method: spec)
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.delenv("DRNB_NN_PLUGIN_KEEP_TMP", raising=False)
+    monkeypatch.delenv("DRNB_NN_PLUGIN_SANDBOX_INPUTS", raising=False)
     pipeline = create_data_pipeline(
         "npy", neighbors={"method": "hnsw", "n_neighbors": 2} | options
     )
+    pipeline.data_sub_dir = "alternate"
     with pytest.raises(ValueError, match="plugin exit 3"):
         pipeline.run("toy", X)
-    assert len(list(tmp_path.glob("drnb-nn-hnsw-*/request.json"))) == retained
+    requests = list(tmp_path.glob("drnb-nn-hnsw-*/request.json"))
+    assert len(requests) == retained
+    if retained:
+        inputs = json.loads(requests[0].read_text())["input"]
+        assert inputs["x_path"] == str(tmp_path / "alternate/toy-data.npy")
 
 
 def test_automatic_search_without_registry_keeps_the_requested_mode(monkeypatch):
