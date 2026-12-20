@@ -144,6 +144,69 @@ def test_same_named_datasets_keep_their_own_graph_and_triplets(tmp_path):
         assert [score.value for score in result["evaluations"]] == [1, 1]
 
 
+@pytest.mark.parametrize(("name", "other"), [("v[1]", "v1"), ("v.2", "v")])
+def test_saved_graphs_and_triplets_belong_to_the_literal_name(tmp_path, name, other):
+    from drnb.io.pipeline import create_data_pipeline
+    from drnb.neighbors.store import read_neighbors
+    from drnb.triplets import find_precomputed_triplets
+
+    rows = np.random.default_rng(84).normal(size=(32, 2)).astype(np.float32)
+    writer = create_data_pipeline(
+        "npy",
+        neighbors={"method": "sklearn", "n_neighbors": 5},
+        triplets={"seed": 42},
+        drnb_home=tmp_path,
+    )
+    writer.run(name, rows)
+    # A shorter or glob-matching name must have an independent cache.
+    writer.run(other, rows)
+    writer.run(other, rows[::-1])
+    graph = read_neighbors(name, 6, exact=True, drnb_home=tmp_path)
+    assert graph is not None and graph.info is not None
+    assert graph.info.name == name
+    idx, dist = find_precomputed_triplets(name, "triplets", 5, drnb_home=tmp_path)
+    assert idx is not None and dist is not None
+    np.testing.assert_allclose(
+        dist, np.linalg.norm(rows[:, None, None] - rows[idx], axis=-1), rtol=1e-6
+    )
+    result = create_pipeline(
+        "pca",
+        data_config={"drnb_home": tmp_path},
+        eval_metrics=[("nnp", {"n_neighbors": 5}), ("rte", {"random_state": 42})],
+        plot=False,
+    ).run(name)
+    assert [score.value for score in result["evaluations"]] == [1, 1]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_dataset_replacement_respects_filesystem_case(tmp_path, legacy):
+    from drnb.io.pipeline import create_data_pipeline
+
+    rows = np.random.default_rng(314).normal(size=(50, 8))
+    original = tmp_path / "data/demo-data.npy"
+    alternate = tmp_path / "data/Demo-data.npy"
+    if legacy:
+        original.parent.mkdir()
+        np.save(original, rows)
+    else:
+        create_data_pipeline(
+            "npy",
+            neighbors={"method": "sklearn", "n_neighbors": 5},
+            triplets={"seed": 1337},
+            drnb_home=tmp_path,
+        ).run("demo", rows)
+    update = create_data_pipeline("npy", drnb_home=tmp_path)
+    if alternate.exists():
+        before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+        with pytest.raises(FileExistsError, match="demo"):
+            update.run("Demo", rows[::-1])
+        assert before == {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    else:
+        update.run("Demo", rows[::-1])
+        np.testing.assert_allclose(np.load(alternate), rows[::-1])
+    np.testing.assert_allclose(np.load(original), rows)
+
+
 def test_replacing_rows_requires_refreshing_all_graph_widths(tmp_path):
     from drnb.io.pipeline import create_data_pipeline
 

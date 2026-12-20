@@ -1,4 +1,5 @@
-from collections.abc import Generator
+import re
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from glob import escape
@@ -30,6 +31,24 @@ from drnb.preprocess import filter_columns, numpyfy, scale_data
 from drnb.triplets import TripletsRequest, create_triplets_request
 from drnb.types import ActionConfig
 from drnb.util import array_digest, dts_to_str
+
+
+def _dataset_files(folder: Path, name: str, suffix: str) -> Iterator[Path]:
+    """Find dependencies and reject an alias before replacing any files."""
+    for path in folder.glob(escape(name) + "*", case_sensitive=False):
+        tail = path.name[len(name) :]
+        # Match the whole suffix so v cannot claim v.2's caches.
+        if not re.fullmatch(suffix, tail):
+            continue
+        if path.name.startswith(name):
+            yield path
+        else:
+            requested = path.with_name(name + tail)
+            if requested.exists() and requested.samefile(path):
+                raise FileExistsError(
+                    f"Dataset {name!r} would overwrite {path.name!r}. "
+                    "Use the stored spelling or choose a different name."
+                )
 
 
 @dataclass
@@ -66,6 +85,7 @@ class DatasetPipeline:
     ):
         """Run the data pipeline on the given data. Return the pipeline result.
 
+        Use the exact stored spelling when updating an existing dataset.
         When changing formats, include any existing format that read_data would
         prefer to the new files, or choose a new dataset name.
         When replacing rows, refresh all saved graphs, triplets and labels.
@@ -95,6 +115,8 @@ class DatasetPipeline:
         tags,
     ):
         """Run the data pipeline on the given data. Return the pipeline result."""
+        if not name or name in (".", "..") or Path(name).name != name:
+            raise ValueError(f"Expected a single dataset name, got {name!r}")
         if tags is None:
             tags = []
 
@@ -221,15 +243,21 @@ class DatasetPipeline:
         home = get_path(self.drnb_home)
         graphs = home / dataset_cache_dir(self.data_sub_dir, "nn")
         samples = home / dataset_cache_dir(self.data_sub_dir, "triplets")
-        prefix = escape(name)
-        dependencies = set(graphs.glob(f"{prefix}.*.idx.*"))
+        # Check spelling even in older stores without a pipeline record.
         # A failed metadata write must not leave old input identity on new rows.
-        dependencies.update((home / self.data_sub_dir).glob(f"{prefix}-pipeline.json"))
+        data_files = _dataset_files(
+            home / self.data_sub_dir,
+            name,
+            r"-pipeline\.json|-(data|target)\.[^.]+(\.gz|\.bz2)?",
+        )
+        dependencies = {p for p in data_files if p.name.endswith("-pipeline.json")}
+        # Width, metric, accuracy, method and component follow the dataset name.
+        dependencies.update(
+            _dataset_files(graphs, name, r"\.\d+(\.[^.]+){3}\.idx\.[^.]+")
+        )
         # Several metrics share name.count.seed.idx, so check distances too.
         dependencies.update(
-            p
-            for p in samples.glob(f"{prefix}.[0-9]*.[0-9]*.*.*")
-            if p.suffix in {".csv", ".pkl", ".npy"}
+            _dataset_files(samples, name, r"\.\d+\.\d+\.[^.]+\.(csv|pkl|npy)")
         )
         labels = None
         if not has_target or not self.target_exporters:

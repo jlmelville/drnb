@@ -3,6 +3,7 @@ from __future__ import annotations
 import pickle
 from collections.abc import Sequence
 from dataclasses import dataclass
+from glob import escape
 from pathlib import Path
 
 import numpy as np
@@ -91,18 +92,19 @@ def idx_to_dist(idx_path: Path) -> Path:
 def nn_suffix(path: Path | None) -> str:
     if path is None:
         return ""
-    return "".join(path.suffixes[:-1])
+    # Only the five fields before the extension belong to the graph.
+    return "".join(path.suffixes[-6:-1])
 
 
 def replace_n_neighbors_in_path(path: Path, n_neighbors: int) -> Path:
-    parts = path.name.split(".")
+    parts = path.name.rsplit(".", 6)
     parts[1] = str(n_neighbors)
     return path.parent / ".".join(parts)
 
 
 def nbr_info_from_path(path: Path) -> NbrInfo | None:
-    items = path.stem.split(".")
-    if len(items) != 6:
+    items = path.stem.rsplit(".", 5)
+    if len(items) != 6 or not items[1].isdecimal():
         return None
     name = items[0]
     n_nbrs = int(items[1])
@@ -163,12 +165,10 @@ def find_candidate_neighbors_info(
     elif embedding_coords is not None:
         # Older exports have no evidence that their graph matches these rows.
         return None
-    pattern = f"{name}.*.idx.*"
-    files = list(base_dir.glob(pattern))
     nn_infos: list[NbrInfo] = []
-    for file in files:
+    for file in base_dir.glob(f"{escape(name)}.*.idx.*"):
         info = nbr_info_from_path(file)
-        if info is not None and info.metric == metric:
+        if info is not None and info.name == name and info.metric == metric:
             if info.exact and active_idx is not None and file.name != active_idx:
                 continue
             nn_infos.append(info)
