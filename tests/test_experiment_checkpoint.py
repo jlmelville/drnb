@@ -528,50 +528,6 @@ def test_merge_allows_union_and_missing(monkeypatch, tmp_path):
     assert merged.run_info["dummy"]["ds2"]["signature"] == sig
 
 
-def test_merge_overwrites_existing_shards(monkeypatch, tmp_path):
-    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
-
-    # Source experiment with real shard
-    exp1 = Experiment(name="exp1")
-    exp1.drnb_home = tmp_path
-    exp1.add_dataset("ds1")
-    exp1.add_method(("dummy", {"params": {}}), name="dummy")
-    exp1.evaluations = ["rte"]
-    res1 = {
-        "coords": np.array([[1.0, 0.0]]),
-        "evaluations": [
-            EvalResult(eval_type="RTE", label="rte-5-euclidean", value=1.0)
-        ],
-        "context": None,
-    }
-    sig1 = param_signature(exp1.methods[0][0], exp1.evaluations)
-    shard_rel = exp1._write_result_shard("dummy", "ds1", res1)
-    exp1.results = {"dummy": {"ds1": res1}}
-    exp1.run_info = {
-        "dummy": {
-            "ds1": {"status": "completed", "signature": sig1, "shard": str(shard_rel)}
-        }
-    }
-
-    # Pre-existing merged directory with stale shard
-    stale_res = {
-        "coords": np.array([[9.0, 0.0]]),
-        "evaluations": [EvalResult(eval_type="stale", label="stale", value=9.0)],
-        "context": None,
-    }
-    stale_exp = Experiment(name="merged", drnb_home=tmp_path)
-    stale_exp._write_result_shard("dummy", "ds1", stale_res)
-
-    merged = merge_experiments(
-        exp1, Experiment(name="exp2"), name="merged", overwrite=True
-    )
-    result = merged.results["dummy"]["ds1"]
-    if isinstance(result, LazyResult):
-        result = result.materialize()
-    # The stale shard should have been replaced by the source shard
-    assert np.allclose(result["coords"], res1["coords"])
-
-
 def test_merge_fails_when_dest_exists_without_overwrite(monkeypatch, tmp_path):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
     exp1 = Experiment(name="exp1")

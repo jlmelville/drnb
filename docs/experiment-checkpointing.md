@@ -98,7 +98,9 @@ within a task are an error.
 ## Merge Behavior
 
 - `merge_experiments(exp1, exp2, name, overwrite=False)`:
-  - Copies shards into the destination experiment directory (overwriting shard paths when `overwrite=True`).
+  - Saves the merged results and manifest before returning. You can immediately
+    reopen the destination with `read_experiment(name)`. With `overwrite=True`,
+    the merged settings and results replace the previous experiment there.
   - For the same method and dataset, combines distinct scores only when the coordinates match exactly. Use distinct method names to compare different embeddings. The second experiment retains precedence for a repeated full label.
   - Only tasks that still match their source settings can contribute scores to
     another fit. Pending changes stay pending through a merge.

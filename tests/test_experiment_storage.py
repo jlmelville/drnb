@@ -84,6 +84,22 @@ def test_case_alias_cannot_clear_another_task_or_experiment(monkeypatch, tmp_pat
     np.testing.assert_array_equal(_read_coords("saved"), [[1, 1]])
 
 
+def test_merge_replaces_saved_settings_alongside_results(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    first = _save_pca("first", 1)
+    second = Experiment(name="second", datasets=["toy"])
+    second.add_method("pca", name="other")
+    second.results = {"other": {"toy": {"coords": np.array([[2, 1.0]])}}}
+    _save_pca("dest", 3, whiten=True)
+
+    merge_experiments(first, second, name="dest", overwrite=True)
+    saved = read_experiment("dest")
+    assert saved.methods == first.methods + second.methods
+    np.testing.assert_array_equal(saved.result("pca", "toy")["coords"], [[1, 1]])
+    np.testing.assert_array_equal(saved.result("other", "toy")["coords"], [[2, 1]])
+    saved.run()  # Both fits are complete. No source data is available to refit.
+
+
 def test_merge_checks_case_aliases_before_overwriting(monkeypatch, tmp_path):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
     first = _save_pca("first", 1)

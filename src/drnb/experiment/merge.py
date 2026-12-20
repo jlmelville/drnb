@@ -115,7 +115,7 @@ def merge_experiments(
     overwrite: bool = False,
     assume_same_input: bool = False,
 ) -> Experiment:
-    """Merge experiments, keeping separate methods and datasets side by side.
+    """Merge and save experiments, keeping separate methods and datasets side by side.
 
     Combining scores for the same method and dataset requires identical coordinates
     and matching recorded inputs. If either input is unverified, pass
@@ -230,11 +230,10 @@ def merge_experiments(
                         materialized.get("evaluations", []),
                         merged_expected_labels,
                     )
-                    writes.append((method_name, dataset))
-                    merged.results[method_name][dataset] = materialized
-                elif src_shard_dir is not None:
+                if src_shard_dir is not None and not additional:
                     copies.append((method_name, dataset, src_shard_dir))
                 else:
+                    writes.append((method_name, dataset))
                     merged.results[method_name][dataset] = materialized
                 status, completed, expected_count, _ = result_progress(
                     materialized, merged_expected_labels
@@ -278,4 +277,5 @@ def merge_experiments(
         shutil.copytree(source, dest)
         merged.results[method_name][dataset] = LazyResult(dest, drnb_home=merged_home)
 
+    merged._write_manifest({})
     return merged
