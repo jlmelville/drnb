@@ -156,7 +156,7 @@ jobs:
           - name: tsne
             workspace: plugins/tsne
             python: "3.13.14"
-            kind: embedder
+            kind: host
           - name: umato
             workspace: plugins/umato
             python: "3.13.14"

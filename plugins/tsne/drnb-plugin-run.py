@@ -56,9 +56,9 @@ def tsne_init(
 
         stddev = np.std(embedding, axis=0)
         if any(stddev > 1e-2):
-            log.warning(
-                "Standard deviation of embedding is greater than 0.0001. Initial "
-                "embeddings with high variance may have display poor convergence."
+            log(
+                "Initial embedding standard deviation exceeds 0.01. "
+                "High variance may impair convergence."
             )
 
     elif initialization == "pca":
@@ -161,59 +161,6 @@ def tsne_annealed_exaggeration(
     return np.array(E)
 
 
-def get_n_neighbors_for_perplexity(perplexity: float, x: np.ndarray) -> int:
-    """Calculate the number of neighbors for a given perplexity."""
-    n_samples = x.shape[0]
-    k_neighbors = min(n_samples - 1, int(3 * perplexity))
-    if k_neighbors < 3 * perplexity:
-        log(
-            f"Using k_neighbors {k_neighbors}, < 3 * perplexity {perplexity:.2f} may give unexpected results"
-        )
-    else:
-        log(
-            f"Using k_neighbors (no self) = {k_neighbors} with perplexity {perplexity:.2f}"
-        )
-    return k_neighbors
-
-
-def get_tsne_affinities(
-    affinity_type: Literal["perplexity", "uniform"],
-    perplexity: float = 30.0,
-    n_neighbors: int | None = None,
-    x: np.ndarray | None = None,
-    knn_index: tsnenn.PrecomputedNeighbors | None = None,
-    metric: str = "euclidean",
-    symmetrize: Literal["max", "mean", "none"] = "mean",
-) -> openTSNE.affinity.Affinities:
-    """Get t-SNE affinities, using either perplexity-based or uniform affinities."""
-
-    if affinity_type == "perplexity":
-        if n_neighbors is None:
-            n_neighbors = get_n_neighbors_for_perplexity(perplexity, x)
-    elif affinity_type == "uniform":
-        if n_neighbors is None:
-            raise ValueError("n_neighbors cannot be None")
-        log(f"Calculating uniform affinities with n_neighbors = {n_neighbors}")
-    else:
-        raise ValueError(f"Unknown affinity type '{affinity_type}'")
-
-    if affinity_type == "perplexity":
-        return openTSNE.affinity.PerplexityBasedNN(
-            perplexity=perplexity,
-            knn_index=knn_index,
-            symmetrize=symmetrize,
-            data=x if knn_index is None else None,
-            metric=metric,
-        )
-    return openTSNE.affinity.Uniform(
-        knn_index=knn_index,
-        symmetrize=symmetrize,
-        data=x if knn_index is None else None,
-        metric=metric,
-        k_neighbors=n_neighbors,
-    )
-
-
 def _load_initialization(req: sdk_protocol.PluginRequest) -> np.ndarray | str | None:
     init_path = resolve_init_path(req)
     if init_path:
@@ -222,42 +169,108 @@ def _load_initialization(req: sdk_protocol.PluginRequest) -> np.ndarray | str | 
     return params.get("initialization")
 
 
-def _build_affinities(req: sdk_protocol.PluginRequest, x: np.ndarray) -> Any:
-    if not req.options.use_precomputed_knn:
-        return None
+def _load_graph(
+    req: sdk_protocol.PluginRequest, n_samples: int, k: int
+) -> tsnenn.PrecomputedNeighbors:
+    """Give openTSNE exactly k ordered peers. It takes k from the index itself."""
+    paths = resolve_neighbors(req)
+    if not paths.idx_path or not paths.dist_path:
+        raise ValueError("expected both neighbor indices and distances")
+    idx = np.load(paths.idx_path, allow_pickle=False, mmap_mode="r")
+    dist = np.load(paths.dist_path, allow_pickle=False, mmap_mode="r")
+    if idx.ndim != 2 or idx.shape != dist.shape or idx.shape[0] != n_samples:
+        raise ValueError("incompatible neighbor array shapes")
+    if idx.dtype.kind not in "iu" or dist.dtype.kind not in "iuf":
+        raise ValueError("expected integer indices and numeric distances")
+
+    idx, dist = idx[:, : k + 1], dist[:, : k + 1]
+    rows = np.arange(n_samples)[:, None]
+    if idx.shape[1] and np.all(idx[:, :1] == rows):
+        idx, dist = idx[:, 1:], dist[:, 1:]
+    else:
+        # Ties may place self later in a row, or outside the prefix.
+        keep = idx != rows
+        keep &= keep.cumsum(axis=1) <= k
+        if not np.all(keep.sum(axis=1) == k):
+            raise ValueError(f"need {k} nonself neighbors per row")
+        idx, dist = idx[keep].reshape(n_samples, k), dist[keep].reshape(n_samples, k)
+
+    if idx.shape[1] != k:
+        raise ValueError(f"need {k} nonself neighbors per row")
+    if (
+        np.any(idx < 0)
+        or np.any(idx >= n_samples)
+        or np.any(idx == rows)
+        or np.any(np.diff(np.sort(idx, axis=1), axis=1) == 0)
+        or not np.isfinite(dist).all()
+    ):
+        raise ValueError("invalid peer IDs or distances")
+    return tsnenn.PrecomputedNeighbors(idx, dist)
+
+
+def _build_affinities(
+    req: sdk_protocol.PluginRequest, x: np.ndarray
+) -> openTSNE.affinity.Affinities | None:
     params = req.params or {}
-    neighbors = resolve_neighbors(req)
-    knn_index: tsnenn.PrecomputedNeighbors | None = None
-    n_neighbors = params.get("n_neighbors")
-    if neighbors and neighbors.idx_path:
-        try:
-            idx = np.load(neighbors.idx_path, allow_pickle=False)
-            if idx.shape[1] > 1:
-                idx = idx[:, 1:]  # drop self neighbor
-            dist = (
-                np.load(neighbors.dist_path, allow_pickle=False)
-                if neighbors.dist_path
-                else None
-            )
-            if dist is not None and dist.shape[1] > 1:
-                dist = dist[:, 1:]
-
-            idx = idx[:, :n_neighbors]
-            dist = dist[:, :n_neighbors]
-            knn_index = tsnenn.PrecomputedNeighbors(idx, dist)
-        except Exception as exc:  # noqa: BLE001
-            log(f"Failed to load precomputed neighbors: {exc}")
-            knn_index = None
-
-    return get_tsne_affinities(
-        affinity_type=params.get("affinity", "perplexity"),
-        perplexity=params.get("perplexity", 30.0),
-        n_neighbors=n_neighbors,
-        x=x,
-        metric=params.get("metric", "euclidean"),
-        symmetrize=params.get("symmetrize", "mean"),
-        knn_index=knn_index,
+    perplexity = params.get("perplexity", 30.0)
+    custom = params.get("anneal_exaggeration") or any(
+        key in params for key in ("affinity", "n_neighbors", "symmetrize")
     )
+    if not custom and (
+        not req.options.use_precomputed_knn or isinstance(perplexity, list)
+    ):
+        # Let TSNE.fit handle ordinary requests, including multiscale perplexities.
+        return None
+
+    kind = params.get("affinity", "perplexity")
+    k = params.get("n_neighbors")
+    if kind == "perplexity":
+        if isinstance(perplexity, list):
+            raise ValueError("Custom perplexity affinities need a scalar perplexity")
+        if k is None:
+            k = min(len(x) - 1, int(3 * perplexity))
+    elif kind != "uniform":
+        raise ValueError(f"Unknown affinity type '{kind}'")
+    if not isinstance(k, int) or isinstance(k, bool) or not 0 < k < len(x):
+        raise ValueError(f"n_neighbors must be an integer between 1 and {len(x) - 1}")
+
+    index = None
+    if req.options.use_precomputed_knn:
+        try:
+            index = _load_graph(req, len(x), k)
+        except (OSError, ValueError, EOFError) as exc:
+            log(f"Cannot reuse t-SNE graph ({exc}). Computing neighbors from features.")
+
+    symmetrize = params.get("symmetrize", "mean")
+    options = dict(
+        data=x if index is None else None,
+        knn_index=index,
+        k_neighbors=k,
+        method=params.get("neighbors", "auto"),
+        metric=params.get("metric", "euclidean"),
+        metric_params=params.get("metric_params"),
+        n_jobs=params.get("n_jobs", 1),
+        random_state=params.get("random_state"),
+        verbose=params.get("verbose", False),
+        knn_kwargs=params.get("knn_kwargs"),
+    )
+    if kind == "uniform":
+        affinities = openTSNE.affinity.Uniform(symmetrize=symmetrize, **options)
+    else:
+        # PerplexityBasedNN takes a boolean. Even the string "none" is truthy.
+        if symmetrize not in (True, False, "mean", "none"):
+            raise ValueError("Perplexity affinities support mean or no symmetrization")
+        affinities = openTSNE.affinity.PerplexityBasedNN(
+            perplexity=perplexity,
+            symmetrize=symmetrize in (True, "mean"),
+            **options,
+        )
+    source = "supplied graph" if index is not None else "features"
+    log(
+        f"Using {type(affinities).__name__} with {affinities.knn_index.k} "
+        f"nonself neighbors from {source}"
+    )
+    return affinities
 
 
 def run_tsne(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
@@ -272,10 +285,6 @@ def run_tsne(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
 
     with redirect_stdout(sys.stderr):
         if anneal:
-            if affinities is None:
-                raise RuntimeError(
-                    "Annealed exaggeration requires precomputed affinities"
-                )
             early_exaggeration_iter = params.get("early_exaggeration_iter", 250)
             n_exaggeration_iter = int(early_exaggeration_iter / 2)
             n_anneal_steps = n_exaggeration_iter

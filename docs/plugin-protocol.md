@@ -45,6 +45,15 @@ The host still reads legacy pickle caches. If only legacy pairs are available,
 it warns and starts the plugin without precomputed neighbors. To share an
 existing graph with plugins, export the pair with `file_types=["npy"]`.
 
+For t-SNE, `affinity="uniform", n_neighbors=15` means 15 peers per point,
+excluding the point itself. The adapter takes the first 15 peers in stored
+order from a usable graph. If the graph is missing, disabled, invalid or
+too short, it computes the requested affinities from the features. A new
+search can select different peers. For scalar perplexity, the default graph
+width is three times the perplexity, capped at the number of other points.
+Both affinity types support `symmetrize="mean"` and `"none"`. Only uniform
+affinities support `"max"`.
+
 ## Plugin responsibilities
 
 1. Read the request JSON, either manually or via `drnb_plugin_sdk.helpers.runner`
