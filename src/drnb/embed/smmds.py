@@ -74,7 +74,7 @@ def smmds(
     xdfun = distance_function(metric)
 
     if pca is not None:
-        X = pca_reduce(X, n_components=pca)
+        X = pca_reduce(X, n_components=pca, random_state=random_state)
 
     samples = create_sample_plan(n_samples, n_epochs, strategy=sample_strategy)
 
@@ -194,7 +194,7 @@ def snmds(
     xdfun = distance_function(metric)
 
     if pca is not None:
-        X = pca_reduce(X, n_components=pca)
+        X = pca_reduce(X, n_components=pca, random_state=random_state)
     Y = mmds_init(init, nobs, X, init_scale, random_state)
     Y = _snmds(X, Y, n_epochs, eps, xdfun, optim, n_samples, rng_state)
 

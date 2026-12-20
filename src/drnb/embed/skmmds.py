@@ -104,6 +104,8 @@ def knn_pca(
     knn_idx: np.ndarray,
     knn_dist: np.ndarray,
     n_components: int | None = None,
+    *,
+    random_state: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Keep the same number of non-self neighbors across optional PCA."""
     if n_components is None:
@@ -114,7 +116,7 @@ def knn_pca(
         )
         return X, knn_idx, knn_dist
 
-    X = pca_reduce(X, n_components=n_components)
+    X = pca_reduce(X, n_components=n_components, random_state=random_state)
     log.info("Calculating new nearest neighbor data after PCA reduction")
     pca_nn = calculate_exact_neighbors(
         data=X, metric="euclidean", n_neighbors=knn_idx.shape[1], include_self=False
@@ -298,7 +300,9 @@ def lcmmds(
 
     rng_state = setup_rngn(nobs, random_state)
 
-    X, knn_idx, knn_dist = knn_pca(X, knn_idx, knn_dist, n_components=pca)
+    X, knn_idx, knn_dist = knn_pca(
+        X, knn_idx, knn_dist, n_components=pca, random_state=random_state
+    )
 
     Y = knn_init(X, knn_idx, knn_dist, init, random_state, init_scale)
 
@@ -437,7 +441,9 @@ def skmmds(
 
     rng_state = setup_rngn(nobs, random_state)
 
-    X, knn_idx, knn_dist = knn_pca(X, knn_idx, knn_dist, n_components=pca)
+    X, knn_idx, knn_dist = knn_pca(
+        X, knn_idx, knn_dist, n_components=pca, random_state=random_state
+    )
 
     Y = knn_init(X, knn_idx, knn_dist, init, random_state, init_scale)
 
@@ -577,7 +583,9 @@ def sikmmds(
 
     rng_state = setup_rngn(nobs, random_state)
 
-    X, knn_idx, knn_dist = knn_pca(X, knn_idx, knn_dist, n_components=pca)
+    X, knn_idx, knn_dist = knn_pca(
+        X, knn_idx, knn_dist, n_components=pca, random_state=random_state
+    )
 
     Y = knn_init(X, knn_idx, knn_dist, init, random_state, init_scale)
 
@@ -704,7 +712,9 @@ def rsikmmds(
 
     rng_state = setup_rngn(nobs, random_state)
 
-    X, knn_idx, knn_dist = knn_pca(X, knn_idx, knn_dist, n_components=pca)
+    X, knn_idx, knn_dist = knn_pca(
+        X, knn_idx, knn_dist, n_components=pca, random_state=random_state
+    )
 
     Y = knn_init(X, knn_idx, knn_dist, init, random_state, init_scale)
 
@@ -1220,7 +1230,9 @@ def mrsikmmds(
 
     rng_state = setup_rngn(nobs, random_state)
 
-    X, knn_idx, knn_dist = knn_pca(X, knn_idx, knn_dist, n_components=pca)
+    X, knn_idx, knn_dist = knn_pca(
+        X, knn_idx, knn_dist, n_components=pca, random_state=random_state
+    )
 
     Y = knn_init(
         X,

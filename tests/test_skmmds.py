@@ -2,10 +2,11 @@
 
 import numpy as np
 import pytest
+from sklearn.decomposition import PCA
 
-from drnb.embed import embedder
+from drnb.embed import embedder, get_coords
 from drnb.embed.pipeline import create_pipeline
-from drnb.embed.skmmds import Sikmmds, lcmmds, sikmmds, skmmds
+from drnb.embed.skmmds import Sikmmds, Skmmds, lcmmds, sikmmds, skmmds
 from drnb.neighbors.compute import calculate_neighbors
 from drnb.neighbors.nbrinfo import NearestNeighbors
 from drnb.sampling import create_sample_plan
@@ -55,6 +56,26 @@ def test_sikmmds_respects_the_requested_width_of_a_supplied_graph():
     np.testing.assert_allclose(fit(first, n_neighbors=1), one)
     with pytest.raises(ValueError, match="2.*non-self"):
         fit(first, n_neighbors=2)
+
+
+def test_seeded_pca_matches_reducing_once_before_the_first_neighbor_update():
+    # A short, wide matrix exercises randomized PCA. With no sampled pairs
+    # these two methods have the same neighbor update.
+    data = np.random.default_rng(101).normal(size=(48, 512)).astype(np.float32)
+    reduced = PCA(n_components=5, random_state=73).fit(data).transform(data)
+    params = dict(
+        n_neighbors=4,
+        n_samples=0,
+        init="rand",
+        init_scale="knn",
+        random_state=73,
+        opt="steepd",
+        n_epochs=1,
+    )
+    expected = get_coords(Skmmds(params=params).embed(reduced))
+    for method in (Skmmds, Sikmmds):
+        actual = get_coords(method(params={**params, "pca": 5}).embed(data))
+        np.testing.assert_allclose(actual, expected, atol=1e-5)
 
 
 def test_sikmmds_sampling_on_column_major_data(tmp_path):
