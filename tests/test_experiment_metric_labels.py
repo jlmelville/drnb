@@ -6,6 +6,43 @@ from drnb.embed.context import EmbedContext
 from drnb.eval.base import EvalResult
 from drnb.experiment import Experiment, merge_experiments, read_experiment
 from drnb.experiment.report import results_to_df
+from drnb.io.pipeline import create_data_pipeline
+
+
+def _pairs(home, name, *, evaluations=(), target=None):
+    # Three well separated pairs. Every point votes for its partner at k=1.
+    rows = np.c_[np.repeat([1.0, 5.0, 13.0], 2), np.tile([0.0, 0.1], 3)]
+    if target is None:
+        target = pd.DataFrame(
+            {"first": np.repeat([0, 1, 2], 2), "second": np.tile([0, 1], 3)}
+        )
+    create_data_pipeline("npy", drnb_home=home, target_export="feather").run(
+        "pairs", rows, target=target
+    )
+    exp = Experiment(name=name, datasets=["pairs"], drnb_home=home)
+    exp.add_evaluations(list(evaluations))
+    exp.add_method("pca")
+    exp.run()
+    return exp
+
+
+@pytest.mark.parametrize("route", ["save", "merge", "donor", "recipient"])
+def test_edited_label_request_survives_checkpoint(monkeypatch, tmp_path, route):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    lp = ("lp", {"n_neighbors": [1], "label_id": "first"})
+    exp = _pairs(tmp_path, "source", evaluations=[lp])
+    assert exp.to_df().iloc[0, 0] == 1
+    exp.evaluations[0][1]["label_id"] = "second"
+    if route == "merge":
+        exp = merge_experiments(exp, Experiment(name="empty"))
+    elif route == "donor":
+        exp = merge_experiments(exp, _pairs(tmp_path, "other"))
+    elif route == "recipient":
+        exp = merge_experiments(_pairs(tmp_path, "other"), exp)
+    exp.save()
+    saved = read_experiment(exp.name)
+    saved.run()
+    assert read_experiment(exp.name).to_df().iloc[0, 0] == 0
 
 
 def _nnp(metric):

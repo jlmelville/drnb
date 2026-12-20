@@ -147,6 +147,15 @@ def param_signature(method: Any, evaluations: list[Any]) -> str:
     return hashlib.sha1(serialized.encode("utf-8")).hexdigest()
 
 
+def recorded_signature(record: dict | None, requested: str) -> str | None:
+    """Only a newly supplied result takes its signature from current settings.
+
+    An existing checkpoint can predate an edit. Even a missing signature in
+    that record must stay unknown until the task actually runs.
+    """
+    return requested if record is None else record.get("signature")
+
+
 def method_signature(method: Any) -> str:
     """Stable signature for an embedding method independent of evaluations."""
     payload = method_to_manifest(method)

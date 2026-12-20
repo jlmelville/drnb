@@ -15,6 +15,7 @@ from drnb.experiment.common import (
     method_signature,
     now_iso,
     param_signature,
+    recorded_signature,
 )
 from drnb.experiment.persistence import (
     LazyResult,
@@ -128,15 +129,17 @@ def merge_experiments(
     writes: list[tuple[str, str]] = []
 
     def collect_from(exp_src: Experiment, *, first_pass: bool):
-        for _, method_name in exp_src.methods:
+        for method, method_name in exp_src.methods:
             merged.results.setdefault(method_name, {})
-            merged_method = next(m for m, n in merged.methods if n == method_name)
-            signature = param_signature(merged_method, merged.evaluations)
+            requested = param_signature(method, exp_src.evaluations)
+            combined = param_signature(method, merged.evaluations)
+            donor_request = param_signature(method, exp1.evaluations)
             for dataset, res in exp_src.results.get(method_name, {}).items():
                 # Handle a shared task once, before replacing any destination files.
                 if first_pass and dataset in exp2.results.get(method_name, {}):
                     continue
                 run_entry = exp_src.run_info.get(method_name, {}).get(dataset)
+                signature = recorded_signature(run_entry, requested)
                 shard_rel = run_entry.get("shard") if run_entry else None
                 src_shard_dir = None
                 if shard_rel:
@@ -151,11 +154,13 @@ def merge_experiments(
                     materialized = load_result_shard(src_shard_dir)
                 else:
                     materialized = res
-                first = (
-                    exp1.results.get(method_name, {}).get(dataset)
-                    if not first_pass
-                    else None
-                )
+                # Only extend an unchanged task to the union of evaluations.
+                # A pending edit on either side cannot certify an old score.
+                first = None
+                if not first_pass and signature == requested:
+                    donor = exp1.run_info.get(method_name, {}).get(dataset)
+                    if recorded_signature(donor, donor_request) == donor_request:
+                        first = exp1.results.get(method_name, {}).get(dataset)
                 if first is not None and eval_label_set(first) - eval_label_set(
                     materialized
                 ):
@@ -188,7 +193,7 @@ def merge_experiments(
                     version_info = materialized.get("version_info")
                 merged.run_info.setdefault(method_name, {})[dataset] = {
                     "status": status,
-                    "signature": signature,
+                    "signature": combined if signature == requested else signature,
                     "updated_at": now_iso(),
                     "shard": str(shard_rel) if shard_rel else "",
                     "evals_completed": completed,

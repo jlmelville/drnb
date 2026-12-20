@@ -48,8 +48,16 @@ Each shard directory holds:
   - `missing`: no coords stored.
   - `evals_partial`: coords present, some evals missing (counts recorded).
   - `completed`: coords present and all expected evals found (0/0 evals also counts as complete).
-- `status()` reports a DataFrame; partial evals render as `evals_partial(x/y)`.
+- `status()` reports partial evaluations as `evals_partial(x/y)`. A saved fit
+  appears as `stale` when its recorded settings no longer match the request or
+  its signature is missing. The saved coordinates and scores remain readable.
 - `run_info` is rewritten to `manifest.json` after each dataset; shards are written immediately when produced.
+
+Editing a method or an evaluation changes what the next `run()` will compute.
+Saving those settings, including under a new name, preserves the signature of
+the work already done. For example, changing a label column can leave the
+score heading unchanged. Run the experiment before interpreting that score
+as a result for the new column.
 
 ## Comparing metrics
 
@@ -78,6 +86,8 @@ within a task are an error.
 - `merge_experiments(exp1, exp2, name, overwrite=False)`:
   - Copies shards into the destination experiment directory (overwriting shard paths when `overwrite=True`).
   - For the same method and dataset, combines distinct scores only when the coordinates match exactly. Use distinct method names to compare different embeddings. The second experiment retains precedence for a repeated full label.
+  - Only tasks that still match their source settings can contribute scores to
+    another fit. Pending changes stay pending through a merge.
   - Recomputes status/eval counts against the merged evaluation set; partial evals stay partial until rerun.
   - Errors if the destination experiment directory already exists and `overwrite` is `False`.
   - Raises a `ValueError` when the same method name exists in both sources with different configurations; rename the method or align configs before merging.

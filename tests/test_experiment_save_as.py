@@ -4,6 +4,39 @@ import pytest
 from drnb.experiment import Experiment, read_experiment
 
 
+def test_saving_a_changed_method_keeps_the_original_fit_pending(monkeypatch, tmp_path):
+    from drnb.io.pipeline import create_data_pipeline
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    create_data_pipeline("npy").run(
+        "toy", np.random.default_rng(42).normal(size=(20, 6))
+    )
+
+    def fit(name, seed):
+        exp = Experiment(name=name, datasets=["toy"])
+        exp.add_method("randproj", params={"random_state": seed})
+        exp.run()
+        return exp
+
+    source = fit("source", 11)
+    expected = fit("reference", 22)
+    original = source.result("randproj", "toy")["coords"].copy()
+    source.methods = expected.methods
+    source.save("copy")
+    copy = read_experiment("copy")
+    assert copy.status().loc["toy", "randproj"] == "stale"
+    np.testing.assert_array_equal(copy.result("randproj", "toy")["coords"], original)
+    copy.run()
+    assert copy.status().loc["toy", "randproj"] == "completed"
+    np.testing.assert_array_equal(
+        copy.result("randproj", "toy")["coords"],
+        expected.result("randproj", "toy")["coords"],
+    )
+    np.testing.assert_array_equal(
+        read_experiment("source").result("randproj", "toy")["coords"], original
+    )
+
+
 def _save(name, value):
     exp = Experiment(name=name, datasets=["toy"])
     exp.add_method("pca")

@@ -21,6 +21,7 @@ from drnb.experiment.common import (
     normalize_evaluations,
     now_iso,
     param_signature,
+    recorded_signature,
     short_col,
 )
 from drnb.experiment.merge import merge_experiments
@@ -296,7 +297,7 @@ class Experiment:
         self,
         method_name: str,
         dataset: str,
-        signature: str,
+        signature: str | None,
         shard_path: Path,
         run_info_updates: dict,
         status: str = RUN_STATUS_COMPLETED,
@@ -396,7 +397,7 @@ class Experiment:
         self.run_info.clear()
 
     def save(self, name: str | None = None):
-        """Save this experiment. A new name makes an independent copy on disk."""
+        """Save results and pending settings. A new name makes an independent copy."""
         target = ensure_experiment_name(self.name if name is None else name)
         self._ensure_unique()
         expected_labels = expected_eval_labels(self.evaluations)
@@ -435,7 +436,7 @@ class Experiment:
                 self._update_run_info(
                     method_name,
                     dataset,
-                    signature,
+                    recorded_signature(run_record, signature),
                     shard_path,
                     run_info_updates,
                     status=status_update,
