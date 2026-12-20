@@ -112,6 +112,23 @@ To format and lint tracked notebooks changed since `HEAD`, run
 `uv run --locked python scripts/check_notebooks.py --format`. See the
 [maintenance guide](docs/maintenance.md#checking-notebooks) for the pull request checks.
 
+### Notebook dependencies
+
+Ruff handles formatting outside the kernel. Older saved output can include cell timings
+from `autotime`. You can run the examples without `autotime` or `lab_black`.
+
+Check the imports and data sources before running an older notebook. The cells that
+import these packages need them in the kernel, even when a plugin has its own copy.
+
+| Notebook | Additional imports |
+| --- | --- |
+| `avonet`, `cifar10`, `coil20`, `coil100`, `frey`, `isoswiss`, `lamanno2020`, `norb`, `olivetti92x112`, `tasic2018` | `requests` |
+| `cytometry`, `tomoradar` | `h5py` |
+| `galaxy10sdss` | `requests`, `h5py` |
+| `isofaces`, `shuttle` | `requests`, `ncompress` |
+| `cifar10act` | `requests`, `torch`, `torchvision` |
+| `do-hubs-hurt` | `openTSNE` |
+
 ### Rendered notebooks
 
 The [published articles](https://jlmelville.github.io/drnb/) show saved results. Some older
