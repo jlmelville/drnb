@@ -49,21 +49,28 @@ def test_saved_input_distances_suffice_for_both_lid_plots(tmp_path):
 
     from drnb.embed.context import EmbedContext
     from drnb.embed.pipeline import EmbedPipelineExporter
-    from drnb.neighbors.compute import get_exact_neighbors
+    from drnb.neighbors.compute import get_neighbors
     from drnb.plot.factory import create_plotters
 
     # Reopen with the input graph but no feature file on this machine.
     data = np.random.default_rng(66).normal(size=(60, 5))
     coords = data[:, :2]
     ctx = EmbedContext("toy", "pca", drnb_home=tmp_path, experiment_name="run")
-    get_exact_neighbors("toy", 16, data=data, drnb_home=tmp_path)
+    get_neighbors("toy", 16, data=data, method="sklearn", drnb_home=tmp_path)
+    ctx = ctx.for_diagnostics(None, coords)
+    options = {"knn_params": {"method": "annoy"}}
     _, colors, histogram = create_plotters(
-        {"color_by": "lid", "extras": "lidhist", "alpha_scale": 1}
+        {
+            "color_by": ("lid", options),
+            "extras": ("lidhist", options),
+            "alpha_scale": 1,
+        }
     )
     result = {"coords": coords}
     left, right = Figure().subplots(1, 2)
     colors.plot(result, ctx=ctx, ax=left)
     histogram.plot(result, ctx=ctx, ax=right)
+    assert left.get_title() == right.get_title() == "lid-15-euclidean-sklearn"
     expected = _lid_expected(data, 15, True)
     np.testing.assert_allclose(
         left.collections[0].get_facecolor(),

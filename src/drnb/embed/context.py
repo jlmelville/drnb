@@ -30,9 +30,9 @@ class Diagnostics:
     overlaps: dict[tuple[str, bool, bool], dict[int, np.ndarray]] = field(
         default_factory=dict
     )
-    lid: dict[tuple[str, int, bool, float, str | None], np.ndarray] = field(
-        default_factory=dict
-    )
+    lid: dict[
+        tuple[str, int, bool, float, str | None], tuple[np.ndarray, str | None]
+    ] = field(default_factory=dict)
 
 
 @dataclass

@@ -10,6 +10,7 @@ from drnb.embed.context import (
     read_features_from_ctx,
     read_neighbors_with_ctx,
 )
+from drnb.neighbors.nbrinfo import NearestNeighbors
 from drnb.plot.scale import ColorScale
 
 
@@ -18,7 +19,8 @@ class ColorByLid:
     """Color by the Levina-Bickel local intrinsic dimensionality estimate.
 
     Use saved input distances when available. Otherwise the color plot and
-    histogram both default to exact search. Pass knn_params to select a backend.
+    histogram both default to exact search. knn_params controls that fallback.
+    After a call, the label includes the backend that supplied the distances.
     """
 
     # Load features only when the input graph lacks distances.
@@ -29,10 +31,11 @@ class ColorByLid:
     remove_self: bool = True
     eps: float = 1.0e-10
     knn_params: dict | None = None
+    _method: str | None = field(default=None, init=False, repr=False, compare=False)
 
-    def _distances(
+    def _neighbors(
         self, data: np.ndarray | None, ctx: EmbedContext | None
-    ) -> np.ndarray:
+    ) -> NearestNeighbors:
         width = self.n_neighbors + int(self.remove_self)
         neighbors = read_neighbors_with_ctx(self.metric, width, ctx)
         if neighbors is None:
@@ -49,7 +52,7 @@ class ColorByLid:
                 return_distance=True,
                 quiet_failures=True,
             )
-        return neighbors.require_distances()
+        return neighbors
 
     def __call__(
         self,
@@ -73,9 +76,11 @@ class ColorByLid:
             params.get("method"),
         )
         if run is not None and key in run.lid:
-            return run.lid[key]
+            values, self._method = run.lid[key]
+            return values
 
-        distances = self._distances(data, ctx)
+        neighbors = self._neighbors(data, ctx)
+        distances = neighbors.require_distances()
         available = distances.shape[1] - int(self.remove_self)
         if available < 2:
             raise ValueError(
@@ -88,15 +93,15 @@ class ColorByLid:
             n_neighbors=min(self.n_neighbors, available),
             remove_self=self.remove_self,
         )
+        self._method = neighbors.info.method if neighbors.info else None
         if run is not None:
-            run.lid[key] = values
+            run.lid[key] = values, self._method
         return values
 
     def __str__(self) -> str:
         base = f"lid-{self.n_neighbors}-{self.metric}"
-        method = (self.knn_params or {}).get("method")
-        if method is not None and method != "sklearn":
-            base = f"{base}-{method}"
+        if self._method is not None:
+            base = f"{base}-{self._method}"
         if not self.remove_self:
             base = f"{base}-self"
         return base
