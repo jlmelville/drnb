@@ -18,7 +18,7 @@ from drnb.optim import OptimizerProtocol, create_opt
 from drnb.rng import setup_rngn
 from drnb.sampling import create_sample_plan
 from drnb.types import EmbedResult
-from drnb.yinit import binary_graph_spectral_init, pca, scale_coords, umap_random_init
+from drnb.yinit import standard_neighbor_init
 
 
 def spacemap(
@@ -44,22 +44,14 @@ def spacemap(
     optim = create_opt(nobs, opt, optargs, learning_rate=learning_rate)
     rng_state = setup_rngn(nobs, random_state)
 
-    if isinstance(init, np.ndarray):
-        if init.shape != (nobs, 2):
-            raise ValueError("Initialization array has incorrect shape")
-        log.info("Using pre-supplied initialization coordinates")
-        Y = init
-    elif init == "pca":
-        Y = pca(X)
-    elif init == "rand":
-        Y = umap_random_init(nobs, random_state)
-    elif init == "spectral":
-        Y = binary_graph_spectral_init(knn=knn_idx)
-    else:
-        raise ValueError(f"Unknown init option '{init}'")
-    if init_scale is not None:
-        Y = scale_coords(Y, max_coord=init_scale)
-    Y = Y.astype(np.float32, order="C")
+    Y = standard_neighbor_init(
+        init,
+        nobs=nobs,
+        random_state=random_state,
+        knn_idx=knn_idx,
+        X=X,
+        init_scale=init_scale,
+    )
 
     graph = neighbor_graph(knn_idx, symmetrize=symmetrize)
 

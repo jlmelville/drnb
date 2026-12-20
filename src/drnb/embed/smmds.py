@@ -38,7 +38,7 @@ def mmds_init(
     elif init in ("pca", "pcaw"):
         if X is None:
             raise ValueError("PCA initialization requires data")
-        Y = pca_init(X, whiten=init == "pcaw")
+        Y = pca_init(X, whiten=init == "pcaw", random_state=random_state)
     elif init == "rand":
         Y = umap_random_init(nobs, random_state)
     else:

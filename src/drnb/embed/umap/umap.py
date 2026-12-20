@@ -161,7 +161,7 @@ class Umap(drnb.embed.base.Embedder):
             drnb_init, init_params = get_method_and_args(self.drnb_init, {})
             init_params = cast(dict[str, Any], init_params)
             if drnb_init == "spca":
-                params["init"] = spca(x)
+                params["init"] = spca(x, random_state=params.get("random_state"))
             elif drnb_init == "global_spectral":
                 global_neighbors = init_params.get("global_neighbors", "random")
                 if not named_metric and (
