@@ -20,7 +20,7 @@ from drnb.io.dataset import (
     require_labeled_datasets,
 )
 from drnb.io.embed import FileEmbedExporter
-from drnb.io.pipeline import create_data_pipeline
+from drnb.io.pipeline import create_data_pipeline, create_default_pipeline
 from drnb.util import array_digest, codes_to_categories
 
 
@@ -89,6 +89,23 @@ def test_embedding_name_conflict_leaves_extra_scores_with_their_coordinates(tmp_
     bare.export("toy", {"coords": rows[::-1], "scores": rows[::-1, 0]})
     np.testing.assert_array_equal(np.load(folder / "toy.npy"), rows[::-1])
     np.testing.assert_array_equal(np.load(folder / "toy-scores.npy"), rows[::-1, 0])
+
+
+@pytest.mark.parametrize("options", [{}, {"csv": False}, {"csv": True}])
+def test_default_pipeline_adds_csv_only_on_request(tmp_path, options):
+    pipeline = create_default_pipeline(drnb_home=tmp_path, verbose=False, **options)
+    assert pipeline.neighbors_request is not None
+    pipeline.neighbors_request.method = "sklearn"
+    rows = np.random.default_rng(8).normal(size=(160, 3))
+    pipeline.run("toy", rows, target=np.arange(len(rows)))
+
+    binary = set(tmp_path.rglob("*.npy")) | set(tmp_path.rglob("*.feather"))
+    assert tmp_path / "data/toy-data.npy" in binary
+    assert tmp_path / "data/toy-target.feather" in binary
+    for folder in ("nn", "triplets"):
+        assert list((tmp_path / folder).glob("*.idx.npy"))
+    expected = {p.with_suffix(".csv") for p in binary} if options.get("csv") else set()
+    assert set(tmp_path.rglob("*.csv")) == expected
 
 
 def test_csv_distinguishes_named_columns_from_raw_rows(tmp_path):

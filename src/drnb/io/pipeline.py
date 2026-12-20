@@ -640,12 +640,14 @@ def create_default_pipeline(
     check_for_duplicates: bool = False,
     scale: ActionConfig | None | Literal[False] = None,
     reduce: int | None = None,
-    csv: bool = True,
+    csv: bool = False,
     metric: str | list[str] | None = None,
     verbose: bool = True,
 ) -> DatasetPipeline:
-    """Create a default data pipeline. Some limited overriding of defaults is available
-    via the given parameters."""
+    """Save features, neighbors and triplets as NumPy arrays and targets as Feather.
+
+    Pass csv=True to also export each of these as CSV.
+    """
     if metric is None:
         metric = ["euclidean"]
 

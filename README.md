@@ -147,6 +147,11 @@ Run [Iris](notebooks/data-pipeline/iris.ipynb) and [s1k](notebooks/data-pipeline
 from the repository root or their notebook directory. Both save features, plot labels,
 neighbors and triplets. If a dataset is already listed, these examples keep it as is.
 
+`create_default_pipeline()` writes NumPy arrays for features, neighbors and triplets, and
+Feather tables for labels. Use `create_default_pipeline(csv=True)` to also write CSV copies
+of all four. Existing CSV files remain readable. Preparing a dataset without CSV leaves any
+older CSV copies untouched.
+
 Keep a prepared CSV dataset with its `-pipeline.json` file. It records whether
 the CSV includes a header and the numeric feature type. For older or standalone
 files with ambiguous first rows, use `drnb.io.read_pandas_csv` with `header=0`
