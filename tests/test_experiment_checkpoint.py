@@ -105,6 +105,24 @@ def test_resume_loads_only_the_incomplete_fit(tmp_path, monkeypatch):
     assert reads == ["randproj", "randproj"]
 
 
+def test_resume_writes_the_manifest_only_when_needed(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    exp = Experiment(name="trial", datasets=["one", "two"])
+    exp.add_method("pca")
+    exp.results = {"pca": {name: {"coords": np.zeros((3, 2))} for name in exp.datasets}}
+    exp.save()
+    manifest = tmp_path / "experiments" / "trial" / "manifest.json"
+    os.utime(manifest, (1000000000, 1000000000))
+    before = manifest.stat().st_mtime_ns
+
+    reopened = read_experiment("trial")
+    reopened.run()
+    assert manifest.stat().st_mtime_ns == before
+    reopened.datasets.reverse()
+    reopened.run()
+    assert read_experiment("trial").datasets == ["two", "one"]
+
+
 def test_missing_array_preserves_the_input_check(tmp_path, monkeypatch):
     from drnb.io.pipeline import create_data_pipeline
 

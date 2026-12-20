@@ -167,8 +167,6 @@ class Experiment:
         method settings or the evaluation list can refit and replace a result.
         Use a new experiment name to keep the original results.
         """
-        import drnb.embed.pipeline as pl
-
         self.name = ensure_experiment_name(self.name)
         self._ensure_unique()
         expected_labels = expected_eval_labels(self.evaluations)
@@ -187,21 +185,10 @@ class Experiment:
                 exp_dir,
             )
         log.info("Experiment %s writing to %s", self.name, exp_dir)
-        run_info_updates: dict[str, dict[str, dict[str, Any]]] = {}
+        checkpointed = False
         for method, method_name in self.methods:
-            pipeline = pl.create_pipeline(
-                method=method,
-                data_config={"drnb_home": Path(self.drnb_home)}
-                if self.drnb_home is not None
-                else None,
-                eval_metrics=self.evaluations,
-                plot=False,
-                verbose=self.verbose,
-            )
-            method_results = self.results.get(method_name)
-            if method_results is None:
-                method_results = {}
-                self.results[method_name] = method_results
+            pipeline = None
+            method_results = self.results.setdefault(method_name, {})
             signature = param_signature(method, self.evaluations)
             for dataset in self.datasets:
                 run_record = self.run_info.get(method_name, {}).get(dataset)
@@ -228,6 +215,19 @@ class Experiment:
                         signature,
                     )
 
+                if pipeline is None:
+                    from drnb.embed.pipeline import create_pipeline
+
+                    pipeline = create_pipeline(
+                        method=method,
+                        data_config={"drnb_home": Path(self.drnb_home)}
+                        if self.drnb_home is not None
+                        else None,
+                        eval_metrics=self.evaluations,
+                        plot=False,
+                        verbose=self.verbose,
+                    )
+
                 if (
                     status == RUN_STATUS_PARTIAL_EVALS
                     and prior_sig == signature
@@ -245,7 +245,6 @@ class Experiment:
                     embed_result = run_missing_evaluations(
                         pipeline, dataset, existing, missing, expected_labels
                     )
-                    method_results[dataset] = embed_result
                 else:
                     # A changed signature refits in the experiment's home, which
                     # can differ from the original source after a merge.
@@ -256,19 +255,15 @@ class Experiment:
                         )
                     log.info("Running %s on %s", method_name, dataset)
                     embed_result = pipeline.run(dataset)
-                    method_results[dataset] = embed_result
 
-                shard_path = write_result_shard(
-                    self.name,
-                    self.drnb_home,
-                    method_name,
-                    dataset,
-                    method_results[dataset],
-                    run_record,
+                method_results[dataset] = embed_result
+                shard_path = self._write_result_shard(
+                    method_name, dataset, embed_result
                 )
                 status_update, completed_update, expected_update, _ = result_progress(
-                    method_results[dataset], expected_labels
+                    embed_result, expected_labels
                 )
+                run_info_updates = {}
                 self._update_run_info(
                     method_name,
                     dataset,
@@ -278,13 +273,15 @@ class Experiment:
                     status=status_update,
                     evals_completed=completed_update,
                     evals_expected=expected_update,
-                    version_info=method_results[dataset].get("version_info"),
+                    version_info=embed_result.get("version_info"),
                 )
 
                 self._write_manifest(run_info_updates)
-                run_info_updates = {}
+                checkpointed = True
 
-        self._write_manifest(run_info_updates)
+        if not checkpointed:
+            # An empty experiment or a change of display order still needs saving.
+            self._write_manifest({})
 
     def _update_run_info(
         self,
@@ -334,8 +331,11 @@ class Experiment:
             "evaluations": json_safe(self.evaluations),
             "run_info": self.run_info,
         }
-        with open(exp_dir / MANIFEST_JSON, "w", encoding="utf-8") as f:
-            json.dump(manifest, f, indent=2)
+        path = exp_dir / MANIFEST_JSON
+        payload = json.dumps(manifest, indent=2).encode("utf-8")
+        if not run_info_updates and path.is_file() and path.read_bytes() == payload:
+            return
+        path.write_bytes(payload)
 
     def clear_task(self, method_name: str, dataset: str):
         """Drop a single shard and run record so the pair will rerun on the next `run`."""

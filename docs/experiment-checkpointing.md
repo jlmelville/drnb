@@ -58,7 +58,9 @@ you load the array, for example with `exp.result(method, dataset)`.
 - `status()` reports partial evaluations as `evals_partial(x/y)`. A saved fit
   appears as `stale` when its recorded settings no longer match the request or
   its signature is missing. The saved coordinates and scores remain readable.
-- `run_info` is rewritten to `manifest.json` after each dataset; shards are written immediately when produced.
+- Each new or repaired task updates its shard and `manifest.json` immediately.
+  A resume with no work leaves an unchanged manifest alone. Changes to the
+  dataset or method order are saved even when every task is complete.
 
 If a saved array is missing, drnb refits the task. When the remaining
 `result.json` identifies the original input, drnb checks the prepared rows
