@@ -131,6 +131,9 @@ files with ambiguous first rows, use `drnb.io.read_pandas_csv` with `header=0`
 for column names or `header=None` for raw rows. Check the row count against
 the original data before reusing a fit.
 
+Neighbor graphs can be saved as NPY, NPZ, pickle or CSV. Include `"npy"` in
+`file_types` for embedding plugins that read the graph directly.
+
 Use the stored spelling of dataset, experiment and method names. On a case-insensitive
 volume, names like `RP` and `rp` would write to the same directory. If an old experiment
 has conflicting names, keep the original folder intact and rerun the comparison under
@@ -166,6 +169,10 @@ Missing records alone are silent. Use `exp.plot(align=False)` if the rows do
 not correspond across methods.
 
 ### Embedding
+
+Use `create_pipeline(..., export="csv")` to export coordinates and other
+arrays as tables. The accompanying JSON report contains version information
+and any evaluation scores. Use `Experiment` to save a fit you can resume.
 
 The first part of [Experiments](notebooks/basics/experiments.ipynb) compares PCA and random
 projection on Iris and s1k, then demonstrates how to resume a run. Use a fresh `DRNB_HOME` for

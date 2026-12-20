@@ -194,6 +194,9 @@ class EmbedPipelineExporter:
 
     def export(self, embedding_result: dict, ctx: EmbedContext):
         """Export the embedded data."""
+        metadata = {}
+        if "evaluations" in embedding_result:
+            metadata["evaluations"] = embedding_result["evaluations"]
         if self.out_types is not None:
             exporters = create_embed_exporter(
                 embed_method_label=ctx.embed_method_label,
@@ -205,10 +208,18 @@ class EmbedPipelineExporter:
                 verbose=True,
             )
             for exporter in exporters:
-                exporter.export(name=ctx.dataset_name, embedded=embedding_result)
+                # CSV holds tables. Keep the existing binary extras for readers
+                # that use them, including in mixed-format exports.
+                payload = embedding_result
+                if exporter.file_exporter.file_type == "csv":
+                    if "version_info" in embedding_result:
+                        metadata["version_info"] = embedding_result["version_info"]
+                    payload = {
+                        k: v for k, v in embedding_result.items() if k not in metadata
+                    }
+                exporter.export(name=ctx.dataset_name, embedded=payload)
 
-        if "evaluations" in embedding_result:
-            self.export_dict["evaluations"] = embedding_result["evaluations"]
+        self.export_dict.update(metadata)
 
         if self.export_dict:
             nbio.write_json(

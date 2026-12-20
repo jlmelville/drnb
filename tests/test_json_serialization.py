@@ -26,6 +26,29 @@ def test_pipeline_filters_targets_by_position_without_neighbors(tmp_path):
     assert not (tmp_path / "nn").exists()
 
 
+def test_csv_embedding_keeps_metadata_with_the_exported_coordinates(tmp_path):
+    data = np.random.default_rng(14).normal(size=(20, 4))
+    create_data_pipeline("npy", drnb_home=tmp_path).run("toy", data)
+    pipeline = create_pipeline(
+        "pca",
+        data_config={"drnb_home": tmp_path},
+        plot=False,
+        export=["csv", "npy"],
+        eval_metrics=["gs"],
+    )
+    pipeline.pipeline_name = "trial"
+    result = pipeline.run("toy")
+    folder = tmp_path / "trial"
+    assert list(folder.glob("*.csv")) == [folder / "toy-pca.csv"]
+    np.testing.assert_array_equal(
+        np.loadtxt(folder / "toy-pca.csv", delimiter=","), result["coords"]
+    )
+    np.testing.assert_array_equal(np.load(folder / "toy-pca.npy"), result["coords"])
+    report = read_json("toy", suffix="pca", drnb_home=tmp_path, sub_dir="trial")
+    assert report["version_info"] == result["version_info"]
+    assert report["evaluations"][0]["value"] == result["evaluations"][0].value
+
+
 def test_dataset_and_embedding_exports_use_selected_home(tmp_path, monkeypatch):
     default = tmp_path / "default"
     default.mkdir()
