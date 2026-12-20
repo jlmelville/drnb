@@ -66,6 +66,19 @@ width is three times the perplexity, capped at the number of other points.
 Both affinity types support `symmetrize="mean"` and `"none"`. Only uniform
 affinities support `"max"`.
 
+### t-SNE initialization and optimization
+
+Use `initialization="pca"`, `"random"` or `"spectral"`. A supplied initialization
+file takes precedence and must have two columns and one row per input point.
+Both ordinary and annealed fits honor `initial_momentum` and `final_momentum`.
+
+To anneal exaggeration, set `anneal_exaggeration` to the JSON boolean `true`.
+The fixed and ramp phases each use `early_exaggeration_iter // 2` iterations.
+Choose an even count to use the full budget. The ramp uses `anneal_momentum`,
+which defaults to the final momentum. The last phase runs for `n_iter` iterations.
+With precomputed distances, an annealed PCA start operates on the rows of
+the distance matrix. Request `"spectral"` to initialize from the graph.
+
 ## Plugin responsibilities
 
 1. Read the request JSON, either manually or via `drnb_plugin_sdk.helpers.runner`

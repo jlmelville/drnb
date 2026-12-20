@@ -1,9 +1,10 @@
 #!/usr/bin/env python
 from __future__ import annotations
 
+import math
 import sys
 from contextlib import redirect_stdout
-from typing import Any, Literal
+from typing import Any
 
 import numpy as np
 import openTSNE
@@ -18,7 +19,7 @@ from drnb_plugin_sdk.helpers.paths import (
 from drnb_plugin_sdk.helpers.results import save_result_npz
 from drnb_plugin_sdk.helpers.runner import run_plugin
 from drnb_plugin_sdk.helpers.version import build_version_payload
-from openTSNE import initialization as initialization_scheme
+from openTSNE import affinity
 
 _PLUGIN_ONLY_PARAMS = {
     "use_precomputed_knn",
@@ -29,144 +30,98 @@ _PLUGIN_ONLY_PARAMS = {
     "n_exaggeration_iter",
     "n_anneal_steps",
     "anneal_momentum",
-    "initial_momentum",
-    "final_momentum",
+    "initialization",
     "gradient_descent_params",
 }
 
 VERSION_INFO = build_version_payload(package="openTSNE")
 
 
-def tsne_init(
-    data: np.ndarray,
-    affinities: openTSNE.affinity.Affinities,
-    initialization: Literal["pca", "random", "spectral"] | np.ndarray | None = "pca",
-    n_components: int = 2,
-    random_state: int = 42,
-    verbose: bool = False,
-) -> np.ndarray:
-    """t-SNE initialization using typical methods."""
-    if initialization is None:
-        initialization = "pca"
+def _number(name: str, value: sdk_protocol.JSONValue) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+    ):
+        raise ValueError(f"{name} must be a finite number")
+    return value
 
-    n_samples = data.shape[0]
 
-    if isinstance(initialization, np.ndarray):
-        embedding = np.array(initialization)
+def _perplexity(value: sdk_protocol.JSONValue) -> float | list[float]:
+    if isinstance(value, list):
+        return [_number("perplexity", scale) for scale in value]
+    return _number("perplexity", value)
 
-        stddev = np.std(embedding, axis=0)
-        if any(stddev > 1e-2):
-            log(
-                "Initial embedding standard deviation exceeds 0.01. "
-                "High variance may impair convergence."
+
+def _check_options(params: dict[str, sdk_protocol.JSONValue]) -> None:
+    """Reject accidental JSON coercions before building the graph."""
+    if not isinstance(params.get("anneal_exaggeration", False), bool):
+        raise ValueError("anneal_exaggeration must be a boolean")
+    for key in ("early_exaggeration_iter", "n_iter", "random_state"):
+        if key not in params or (key == "random_state" and params[key] is None):
+            continue
+        value = params[key]
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"{key} must be a nonnegative integer")
+    for key in ("initial_momentum", "final_momentum"):
+        if key in params:
+            _number(key, params[key])
+    if "negative_gradient_method" in params and not isinstance(
+        params["negative_gradient_method"], str
+    ):
+        raise ValueError("negative_gradient_method must be a string")
+    if "early_exaggeration" in params and params["early_exaggeration"] != "auto":
+        _number("early_exaggeration", params["early_exaggeration"])
+
+
+def _load_initialization(
+    req: sdk_protocol.PluginRequest, n_samples: int
+) -> np.ndarray | str | None:
+    init_path = resolve_init_path(req)
+    if init_path:
+        init = np.load(init_path, allow_pickle=False)
+        if init.shape != (n_samples, 2):
+            raise ValueError(
+                f"Expected initialization shape ({n_samples}, 2), got {init.shape}"
             )
-
-    elif initialization == "pca":
-        embedding = initialization_scheme.pca(
-            data,
-            n_components,
-            random_state=random_state,
-            verbose=verbose,
-        )
-    elif initialization == "random":
-        embedding = initialization_scheme.random(
-            n_samples,
-            n_components,
-            random_state=random_state,
-            verbose=verbose,
-        )
-    elif initialization == "spectral":
-        embedding = initialization_scheme.spectral(
-            affinities.P,
-            n_components,
-            random_state=random_state,
-            verbose=verbose,
-        )
-    else:
-        raise ValueError(f"Unknown tsne initialization: {initialization}")
-    return embedding
+        return init
+    init = req.params.get("initialization")
+    if init is not None and (
+        not isinstance(init, str) or init not in {"pca", "random", "spectral"}
+    ):
+        raise ValueError("initialization must be pca, random or spectral")
+    return init
 
 
 # https://github.com/berenslab/pubmed-landscape/blob/eb963c42627da7439dffe1e962a404f76bc905ad/scripts/BERT-based-embeddings/05-rgm-pipeline-TFIDF-1M.ipynb#L31
-def tsne_annealed_exaggeration(
-    data: np.ndarray,
-    affinities: openTSNE.affinity.Affinities,
-    random_state: int = 42,
-    n_exaggeration_iter: int = 125,
-    early_exaggeration: float = 12.0,
-    initial_momentum: float = 0.5,
-    n_anneal_steps: int = 125,
-    anneal_momentum: float = 0.8,
-    n_iter: int = 500,
-    final_momentum: float = 0.8,
-    initialization: Literal["pca", "random", "spectral"] | np.ndarray | None = "pca",
-    negative_gradient_method: Literal["auto", "bh", "fft"] = "auto",
-    gradient_descent_params: dict | None = None,
+def _fit_annealed(
+    tsne: openTSNE.TSNE,
+    embedding: openTSNE.TSNEEmbedding,
+    anneal_momentum: float,
 ) -> np.ndarray:
-    """t-SNE with annealed exaggeration: after early exaggeration, slowly reduce
-    the exaggeration factor to 1.0."""
-    # initialization
-    init = tsne_init(data, affinities, initialization, random_state=random_state)
-
-    # Calculate the actual gradient method here to prevent spamming of
-    # "Automatically determined negative gradient method" message inside the annealing
-    # loop
-    if negative_gradient_method == "auto":
-        n_samples = affinities.P.shape[0]
-        if n_samples < 10_000:
-            negative_gradient_method = "bh"
-        else:
-            negative_gradient_method = "fft"
-
-    E = openTSNE.TSNEEmbedding(
-        init,
-        affinities,
-        random_state=random_state,
-        negative_gradient_method=negative_gradient_method,
-        **(gradient_descent_params or {}),
-    )
-
-    ## early exaggeration
+    """Split early exaggeration into a fixed phase and a linear ramp down to one."""
+    steps = tsne.early_exaggeration_iter // 2
     log(
-        f"Running early exaggeration with exaggeration = {early_exaggeration:.2f} for {n_exaggeration_iter} iterations"
+        f"Running early exaggeration with exaggeration = {tsne.early_exaggeration:.2f} for {steps} iterations"
     )
-    E = E.optimize(
-        n_iter=n_exaggeration_iter,
-        exaggeration=early_exaggeration,
-        momentum=initial_momentum,
+    embedding = embedding.optimize(
+        n_iter=steps,
+        exaggeration=tsne.early_exaggeration,
+        momentum=tsne.initial_momentum,
     )
-
-    ## exaggeration annealing
     log(
-        f"Annealing exaggeration from {early_exaggeration:.2f} to 1.0 over {n_anneal_steps} iterations"
+        f"Annealing exaggeration from {tsne.early_exaggeration:.2f} to 1.0 over {steps} iterations"
     )
-    exs = np.linspace(early_exaggeration, 1, n_anneal_steps)
-    for ex in exs:
-        E = E.optimize(
-            n_iter=1,
-            exaggeration=ex,
-            momentum=anneal_momentum,
+    for exaggeration in np.linspace(tsne.early_exaggeration, 1, steps):
+        embedding = embedding.optimize(
+            n_iter=1, exaggeration=exaggeration, momentum=anneal_momentum
         )
-
     log(
-        f"Running final optimization with momentum = {final_momentum:.2f} for {n_iter} iterations"
+        f"Running final optimization with momentum = {tsne.final_momentum:.2f} for {tsne.n_iter} iterations"
     )
-    ## final optimization without exaggeration
-    E = E.optimize(
-        n_iter=n_iter,
-        exaggeration=1,
-        momentum=final_momentum,
+    return embedding.optimize(
+        n_iter=tsne.n_iter, exaggeration=1, momentum=tsne.final_momentum
     )
-
-    return np.array(E)
-
-
-def _load_initialization(req: sdk_protocol.PluginRequest) -> np.ndarray | str | None:
-    init_path = resolve_init_path(req)
-    if init_path:
-        return np.load(init_path, allow_pickle=False)
-    params = req.params or {}
-    return params.get("initialization")
 
 
 def _load_graph(
@@ -210,9 +165,12 @@ def _load_graph(
 
 def _build_affinities(
     req: sdk_protocol.PluginRequest, x: np.ndarray
-) -> openTSNE.affinity.Affinities | None:
-    params = req.params or {}
-    perplexity = params.get("perplexity", 30.0)
+) -> affinity.Affinities | None:
+    params = req.params
+    kind = params.get("affinity", "perplexity")
+    perplexity = (
+        _perplexity(params.get("perplexity", 30.0)) if kind == "perplexity" else None
+    )
     custom = params.get("anneal_exaggeration") or any(
         key in params for key in ("affinity", "n_neighbors", "symmetrize")
     )
@@ -222,9 +180,8 @@ def _build_affinities(
         # Let TSNE.fit handle ordinary requests, including multiscale perplexities.
         return None
 
-    kind = params.get("affinity", "perplexity")
     k = params.get("n_neighbors")
-    if kind == "perplexity":
+    if perplexity is not None:
         if isinstance(perplexity, list):
             raise ValueError("Custom perplexity affinities need a scalar perplexity")
         if k is None:
@@ -255,12 +212,12 @@ def _build_affinities(
         knn_kwargs=params.get("knn_kwargs"),
     )
     if kind == "uniform":
-        affinities = openTSNE.affinity.Uniform(symmetrize=symmetrize, **options)
+        affinities = affinity.Uniform(symmetrize=symmetrize, **options)
     else:
         # PerplexityBasedNN takes a boolean. Even the string "none" is truthy.
         if symmetrize not in (True, False, "mean", "none"):
             raise ValueError("Perplexity affinities support mean or no symmetrization")
-        affinities = openTSNE.affinity.PerplexityBasedNN(
+        affinities = affinity.PerplexityBasedNN(
             perplexity=perplexity,
             symmetrize=symmetrize in (True, "mean"),
             **options,
@@ -274,60 +231,37 @@ def _build_affinities(
 
 
 def run_tsne(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
+    _check_options(req.params)
     x = np.load(resolve_x_path(req), allow_pickle=False)
-    params = dict(req.params or {})
-
-    init = _load_initialization(req)
+    init = _load_initialization(req, len(x))
+    params = {
+        key: value
+        for key, value in req.params.items()
+        if key not in _PLUGIN_ONLY_PARAMS
+    }
+    anneal = req.params.get("anneal_exaggeration", False)
+    if anneal:
+        # Keep the annealed runner's historical defaults.
+        params.setdefault("random_state", 42)
+        params.setdefault("initial_momentum", 0.5)
+        params.setdefault("early_exaggeration", 12.0)
+        # Only the affinity builder needs the metric here. Passing "precomputed"
+        # to prepare_initial would switch PCA on distance profiles to spectral.
+        params.pop("metric", None)
     with redirect_stdout(sys.stderr):
+        log(f"Running openTSNE.TSNE with params={summarize_params(params)}")
+        tsne = openTSNE.TSNE(n_components=2, **params)
         affinities = _build_affinities(req, x)
-
-    anneal = bool(params.get("anneal_exaggeration", False))
-
-    with redirect_stdout(sys.stderr):
         if anneal:
-            early_exaggeration_iter = params.get("early_exaggeration_iter", 250)
-            n_exaggeration_iter = int(early_exaggeration_iter / 2)
-            n_anneal_steps = n_exaggeration_iter
-            anneal_momentum = params.get(
-                "anneal_momentum", params.get("final_momentum", 0.8)
+            momentum = _number(
+                "anneal_momentum",
+                req.params.get("anneal_momentum", tsne.final_momentum),
             )
-            gradient_descent_params = {
-                "n_jobs": params.get("n_jobs", 1),
-                "dof": params.get("dof", 1),
-                "learning_rate": params.get("learning_rate", "auto"),
-                "verbose": params.get("verbose", False),
-                "theta": params.get("theta", 0.5),
-                "n_interpolation_points": params.get("n_interpolation_points", 3),
-                "min_num_intervals": params.get("min_num_intervals", 50),
-                "ints_in_interval": params.get("ints_in_interval", 1),
-                "max_grad_norm": params.get("max_grad_norm", None),
-                "max_step_norm": params.get("max_step_norm", 5),
-                "callbacks": params.get("callbacks", None),
-                "callbacks_every_iters": params.get("callbacks_every_iters", 50),
-            }
-            embedded = tsne_annealed_exaggeration(
-                data=x,
-                affinities=affinities,
-                random_state=params.get("random_state", 42),
-                n_exaggeration_iter=n_exaggeration_iter,
-                early_exaggeration=params.get("early_exaggeration", 12.0),
-                initial_momentum=params.get("initial_momentum", 0.5),
-                n_anneal_steps=n_anneal_steps,
-                anneal_momentum=anneal_momentum,
-                n_iter=params.get("n_iter", 500),
-                final_momentum=params.get("final_momentum", 0.8),
-                initialization=init,
-                negative_gradient_method=params.get("negative_gradient_method", "auto"),
-                gradient_descent_params=gradient_descent_params,
+            initial = tsne.prepare_initial(
+                x, affinities=affinities, initialization=init
             )
+            embedded = _fit_annealed(tsne, initial, momentum)
         else:
-            tsne_params = {
-                key: value
-                for key, value in params.items()
-                if key not in _PLUGIN_ONLY_PARAMS
-            }
-            log(f"Running openTSNE.TSNE with params={summarize_params(tsne_params)}")
-            tsne = openTSNE.TSNE(n_components=2, **tsne_params)
             embedded = tsne.fit(x, affinities=affinities, initialization=init)
 
     coords = np.asarray(embedded, dtype=np.float32, order="C")

@@ -1,4 +1,6 @@
-"""Exercise the t-SNE affinity request through the host and the locked runner."""
+"""Exercise t-SNE requests through the host and the locked runner."""
+
+import tempfile
 
 import numpy as np
 import pytest
@@ -7,19 +9,23 @@ from drnb.embed import embedder
 from drnb.embed.pipeline import create_pipeline
 from drnb.io.pipeline import create_data_pipeline
 from drnb.neighbors.compute import get_exact_neighbors
+from drnb.plugins.external import PluginWorkspaceError
 
 
 @pytest.fixture
-def features(tmp_path):
+def features(tmp_path, monkeypatch):
+    # A rejected request retains the plugin workspace for inspection.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     x = np.random.default_rng(107).normal(size=(120, 6)).astype(np.float32)
     (tmp_path / "data").mkdir()
     np.save(tmp_path / "data/toy-data.npy", x)
     return x
 
 
-def _tsne(**params):
+def _tsne(*, precomputed_init=None, **params):
     return embedder(
         "tsne",
+        precomputed_init=precomputed_init,
         params={
             "random_state": 42,
             "n_jobs": 1,
@@ -67,6 +73,46 @@ def test_csv_features_keep_their_prepared_graph(tmp_path, features, caplog):
     assert "90 nonself neighbors from supplied graph" in caplog.text
 
 
+def test_ordinary_fit_honors_each_momentum(tmp_path, features):
+    def fit(**overrides):
+        pipeline = create_pipeline(
+            _tsne(**overrides), data_config={"drnb_home": tmp_path}, plot=False
+        )
+        return pipeline.run("toy")["coords"]
+
+    default = fit()
+    # Each override used to be discarded before reaching openTSNE.
+    for key in ("initial_momentum", "final_momentum"):
+        coords = fit(**{key: 0.0})
+        assert np.isfinite(coords).all()
+        assert not np.allclose(coords, default), key
+
+
+@pytest.mark.parametrize(
+    "options, message",
+    [
+        ({"anneal_exaggeration": "false"}, "anneal_exaggeration must be a boolean"),
+        (
+            {"anneal_exaggeration": True, "n_iter": True},
+            "n_iter must be a nonnegative integer",
+        ),
+    ],
+)
+def test_runner_rejects_ambiguous_json_options(tmp_path, features, options, message):
+    pipeline = create_pipeline(
+        _tsne(**options), data_config={"drnb_home": tmp_path}, plot=False
+    )
+    with pytest.raises(PluginWorkspaceError, match=message):
+        pipeline.run("toy")
+
+
+def test_annealing_rejects_a_three_dimensional_start(tmp_path, features):
+    method = _tsne(anneal_exaggeration=True, precomputed_init=features[:, :3])
+    pipeline = create_pipeline(method, data_config={"drnb_home": tmp_path}, plot=False)
+    with pytest.raises(PluginWorkspaceError, match="initialization shape"):
+        pipeline.run("toy")
+
+
 def test_annealing_accepts_a_rescaled_start_without_a_cache(tmp_path, features, caplog):
     pipeline = create_pipeline(
         [
@@ -89,7 +135,8 @@ def test_annealing_accepts_a_rescaled_start_without_a_cache(tmp_path, features, 
     assert coords.shape == (len(features), 2)
     assert np.isfinite(coords).all()
     assert "PerplexityBasedNN with 90 nonself neighbors from features" in caplog.text
-    assert "Initial embedding standard deviation" in caplog.text
+    assert "standard deviation" in caplog.text.lower()
+    assert "Annealing exaggeration" in caplog.text
 
 
 def test_plugin_version_survives_a_final_host_step_and_reopen(
