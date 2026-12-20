@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -275,6 +275,30 @@ class EmbedderPipeline:
         with log_verbosity(verbose):
             return self._run(dataset_name)
 
+    def _embed(self, x: np.ndarray, ctx: EmbedContext) -> dict[str, Any]:
+        """Keep the final fit and the version reported by each step."""
+        reported_versions = {}
+        if isinstance(self.embedder, list):
+            result = None
+            for index, step in enumerate(self.embedder):
+                # Reset the initializer for each dataset, including the first step.
+                init = get_coords(result) if result is not None else None
+                step.precomputed_init = init  # ty: ignore[invalid-assignment]
+                result = step.embed(x, ctx=ctx)
+                if isinstance(result, dict) and "version_info" in result:
+                    reported_versions[index] = result["version_info"]
+        else:
+            result = self.embedder.embed(x, ctx=ctx)
+            if isinstance(result, dict) and "version_info" in result:
+                return result
+
+        versions = get_embedder_version_info(
+            self.embedder, self.embed_method_name, reported_versions=reported_versions
+        )
+        if isinstance(result, dict):
+            return result | {"version_info": versions}
+        return {"coords": result, "version_info": versions}
+
     def _run(self, dataset_name) -> dict:
         if self.pipeline_name is None:
             self.pipeline_name = f"pipeline-{dts_to_str()}"
@@ -300,27 +324,7 @@ class EmbedderPipeline:
         )
 
         log.info("Embedding")
-        if isinstance(self.embedder, list):
-            embedding_result = None
-            for _embedder in self.embedder:
-                # A chain sets this attribute dynamically even on steps like PCA
-                # that don't declare an initializer. Reset it for each dataset.
-                init = (
-                    get_coords(embedding_result)
-                    if embedding_result is not None
-                    else None
-                )
-                _embedder.precomputed_init = init  # ty: ignore[invalid-assignment]
-                embedding_result = _embedder.embed(x, ctx=ctx)
-        else:
-            embedding_result = self.embedder.embed(x, ctx=ctx)
-        if not isinstance(embedding_result, dict):
-            embedding_result = {"coords": embedding_result}
-        embedding_result = cast(dict[str, Any], embedding_result)
-        if "version_info" not in embedding_result:
-            embedding_result["version_info"] = get_embedder_version_info(
-                self.embedder, self.embed_method_name
-            )
+        embedding_result = self._embed(x, ctx)
 
         if self.exporter is not None:
             log.info("Caching data")

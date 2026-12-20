@@ -66,8 +66,30 @@ def test_annealing_accepts_a_rescaled_start_without_a_cache(tmp_path, features, 
         verbose=True,
     )
     with caplog.at_level("INFO"):
-        coords = pipeline.run("toy")["coords"]
+        result = pipeline.run("toy")
+    assert [v["package"] for v in result["version_info"]] == [
+        "scikit-learn",
+        "drnb",
+        "openTSNE",
+    ]
+    coords = result["coords"]
     assert coords.shape == (len(features), 2)
     assert np.isfinite(coords).all()
     assert "PerplexityBasedNN with 90 nonself neighbors from features" in caplog.text
     assert "Initial embedding standard deviation" in caplog.text
+
+
+def test_plugin_version_survives_a_final_host_step_and_reopen(
+    tmp_path, features, monkeypatch
+):
+    from drnb.experiment import Experiment, read_experiment
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    exp = Experiment(name="chain", datasets=["toy"])
+    exp.add_method([_tsne(), "rescale"], name="scaled")
+    exp.run()
+    saved = read_experiment("chain")
+    versions = saved.versions()["scaled"]
+    assert versions == saved.result("scaled", "toy")["version_info"]
+    assert [v["package"] for v in versions] == ["openTSNE", "drnb"]
+    assert versions[0]["version"] not in ("", "unknown")

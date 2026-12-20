@@ -28,7 +28,10 @@ experiment's checkpoints and cleanup in the same location.
   - `signature`: stable hash of method config + evaluations (drives skip/rerun)
   - `shard`: relative path to the shard directory
   - `evals_completed` / `evals_expected`: counts for partial-eval tracking
-  - `version_info`: embedder version payload (`package`, `version`)
+  - `version_info`: package and version for one embedder, or a list in execution
+    order for a chain. Plugin versions come from the runner. Use
+    `exp.versions(as_df=True)` for one row per component. Earlier checkpoints
+    can lack version information for intermediate steps.
 
 ## Shards
 

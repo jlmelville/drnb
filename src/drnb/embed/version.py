@@ -137,13 +137,15 @@ def _resolve_single_version(embedder: Any, method_hint: str | None) -> dict[str,
 
 
 def get_embedder_version_info(
-    embedder: Any, method_hint: str | None = None
+    embedder: Any,
+    method_hint: str | None = None,
+    *,
+    reported_versions: dict[int, dict[str, Any]] | None = None,
 ) -> dict[str, Any] | list[dict[str, Any]]:
-    """Return version metadata for an embedder or list of embedders.
+    """Return package and version for an embedder or each step in a chain.
 
-    The result is a dict with keys ``package``, ``version``, and ``source``
-    (always ``"core"`` here). For chained embedders, a list of such dicts is
-    returned, one per component.
+    Prefer each step's own report. A plugin runs in a separate environment,
+    so inspecting the host cannot tell us its installed version.
     """
     if isinstance(embedder, list):
         name_parts: list[str] = []
@@ -151,6 +153,9 @@ def get_embedder_version_info(
             name_parts = method_hint.split("+")
         results: list[dict[str, Any]] = []
         for idx, component in enumerate(embedder):
+            if reported_versions and idx in reported_versions:
+                results.append(reported_versions[idx])
+                continue
             part_hint = name_parts[idx] if idx < len(name_parts) else method_hint
             results.append(_resolve_single_version(component, part_hint))
         return results
