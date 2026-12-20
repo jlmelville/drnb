@@ -139,9 +139,21 @@ Treat Renovate PRs as useful input, not automatic merge candidates. Before mergi
 - Keep `ncvis` on Python 3.10 and NumPy <2 until a focused build/run spike proves the migration.
 - Treat Torch upgrades as a separate decision with explicit CPU, CUDA, MPS, and old-GPU notes.
 
-Renovate queues Python packages for approval on the Dependency Dashboard. Both
-Renovate and uv wait seven days after a release. Approve one related group at a
-time. Check for lookup warnings even when the queue is empty.
+Renovate queues in-range Python lock updates for approval on the Dependency
+Dashboard. Both Renovate and uv wait seven days after a release. Approve one
+related group at a time.
+
+Renovate's strict PyPI filter needs a concrete Python version to compare with
+each release's supported range. The rules in `renovate.json` match the
+workspace's `requires-python` and use its lowest supported version for lookup.
+When changing a Python requirement, check that the new spelling still matches
+a rule. uv resolves against the full requirement.
+
+An empty queue can miss updates even without lookup warnings. In particular,
+Renovate skips bare requirements such as `numpy` in the t-SNE runner, even
+when the SDK constrains them. Run `uv tree --locked --outdated --depth 1`
+in the workspace to cross-check direct dependencies. An available release
+still needs a successful resolution.
 
 In the affected workspace, compare a proposed update with the installed version.
 These commands preview a pandas update and print the version in the root environment.
