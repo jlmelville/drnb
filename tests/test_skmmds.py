@@ -5,7 +5,9 @@ import pytest
 
 from drnb.embed import embedder
 from drnb.embed.pipeline import create_pipeline
-from drnb.embed.skmmds import lcmmds, sikmmds, skmmds
+from drnb.embed.skmmds import Sikmmds, lcmmds, sikmmds, skmmds
+from drnb.neighbors.compute import calculate_neighbors
+from drnb.neighbors.nbrinfo import NearestNeighbors
 from drnb.sampling import create_sample_plan
 
 
@@ -35,6 +37,24 @@ def test_sikmmds_keeps_the_closest_other_point(tmp_path, pca):
     # Both pairs start two units off. Each end moves half a unit before centering.
     np.testing.assert_allclose(coords[:, 0], [-3.5, -1.5, 1.5, 3.5], atol=1e-6)
     np.testing.assert_array_equal(coords[:, 1], 0)
+
+
+def test_sikmmds_respects_the_requested_width_of_a_supplied_graph():
+    data = np.array([[0, 0], [1, 0], [5, 0], [8, 0]], dtype=np.float32)
+    graph = calculate_neighbors(data, 4, method="sklearn")
+    params = dict(n_samples=0, init="rand", random_state=42, n_epochs=1)
+
+    def fit(neighbors, **options):
+        return Sikmmds(precomputed_knn=neighbors, params=params | options).embed(data)
+
+    one = fit(None, n_neighbors=1)
+    np.testing.assert_allclose(fit(graph, n_neighbors=1), one)
+    np.testing.assert_allclose(fit(graph), fit(None, n_neighbors=3))
+    # A peer-only graph can be used as is, but cannot supply extra neighbors.
+    first = NearestNeighbors(graph.idx[:, 1:2], dist=graph.require_distances()[:, 1:2])
+    np.testing.assert_allclose(fit(first, n_neighbors=1), one)
+    with pytest.raises(ValueError, match="2.*non-self"):
+        fit(first, n_neighbors=2)
 
 
 def test_sikmmds_sampling_on_column_major_data(tmp_path):

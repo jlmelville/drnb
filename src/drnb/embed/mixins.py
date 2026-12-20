@@ -4,7 +4,7 @@ import numpy as np
 
 from drnb.embed.context import EmbedContext, get_neighbors_with_ctx
 from drnb.log import log
-from drnb.neighbors.nbrinfo import NearestNeighbors
+from drnb.neighbors.nbrinfo import NearestNeighbors, validate_neighbor_indices
 
 
 @dataclass
@@ -42,23 +42,28 @@ class KNNMixin:
         n_neighbors_default: int = 15,
         ctx: EmbedContext | None = None,
     ) -> dict:
-        """Store precomputed knn in params."""
-        if "n_neighbors" in params:
-            n_neighbors = params["n_neighbors"]
-            del params["n_neighbors"]
-        else:
-            n_neighbors = n_neighbors_default
+        """Use the requested peers, or the supplied graph's full width by default."""
+        n_neighbors = params.pop("n_neighbors", None)
 
         if self.precomputed_knn is not None:
             log.info("Using directly-provided precomputed knn")
-            precomputed_knn = self.precomputed_knn
+            peers = self.precomputed_knn.peers(n_neighbors)
+            validate_neighbor_indices(peers.idx, len(x))
+            if n_neighbors is not None and peers.idx.shape[1] < n_neighbors:
+                raise ValueError(
+                    f"Requested {n_neighbors} non-self neighbors per row, "
+                    f"but the supplied graph provides {peers.idx.shape[1]}"
+                )
         else:
             log.info("Looking up precomputed knn")
-            precomputed_knn = get_neighbors_with_ctx(
+            if n_neighbors is None:
+                n_neighbors = n_neighbors_default
+            graph = get_neighbors_with_ctx(
                 x, params.get("metric", "euclidean"), n_neighbors + 1, ctx=ctx
             )
+            peers = graph.peers(n_neighbors)
 
-        params["knn_idx"] = precomputed_knn.idx[:, 1:]
-        params["knn_dist"] = precomputed_knn.require_distances()[:, 1:]
+        params["knn_idx"] = peers.idx
+        params["knn_dist"] = peers.require_distances()
 
         return params
