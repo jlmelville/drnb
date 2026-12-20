@@ -122,12 +122,16 @@ import these packages need them in the kernel, even when a plugin has its own co
 
 | Notebook | Additional imports |
 | --- | --- |
-| `avonet`, `cifar10`, `coil20`, `coil100`, `frey`, `isoswiss`, `lamanno2020`, `norb`, `olivetti92x112`, `tasic2018` | `requests` |
-| `cytometry`, `tomoradar` | `h5py` |
-| `galaxy10sdss` | `requests`, `h5py` |
-| `isofaces`, `shuttle` | `requests`, `ncompress` |
-| `cifar10act` | `requests`, `torch`, `torchvision` |
+| `cytometry`, `galaxy10sdss`, `tomoradar` | `h5py` |
+| `isofaces`, `shuttle` | `ncompress` |
+| `cifar10act` | `torch`, `torchvision` |
 | `do-hubs-hurt` | `openTSNE` |
+
+Use a fresh `DRNB_HOME` when preparing data. The MNIST-1D, CIFAR-10 and
+Galaxy10 SDSS notebooks check download hashes. Other sources can change.
+The CIFAR-10 activation notebook requires trusted local weights. The Kazer
+and Stuart sections of `scrna-dr2020` need local string labels in feature
+row order. See the notes in those notebooks before running them.
 
 ### Rendered notebooks
 

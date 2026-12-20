@@ -23,6 +23,17 @@ DATA_SUFFIX = "data"
 TARGET_SUFFIX = "target"
 
 
+def require_new_datasets(*names: str) -> None:
+    """Refuse existing features or labels before starting a fresh preparation."""
+    for name in names:
+        for suffix in (DATA_SUFFIX, TARGET_SUFFIX):
+            existing = find_data_file(name, suffix, drnb_home=None, sub_dir="data")
+            if existing is not None:
+                raise FileExistsError(
+                    f"{existing} already exists. Use a fresh DRNB_HOME to rebuild."
+                )
+
+
 def dataset_cache_dir(data_sub_dir: str, cache_dir: str) -> str:
     """Keep caches beside data/ for the default layout and inside custom folders.
 
