@@ -23,7 +23,7 @@ def test_color_by_lid_matches_direct_mle():
     data = rng.normal(size=(60, 5))
     coords = rng.normal(size=(60, 2))
 
-    color_by = ColorByLid(n_neighbors=10, metric="euclidean")
+    color_by = ColorByLid(n_neighbors=10, knn_params={"method": "sklearn"})
     lid_values = color_by(data, None, coords, ctx=None)
 
     expected = _lid_expected(data, n_neighbors=10, remove_self=True)
@@ -35,7 +35,7 @@ def test_color_by_lid_clamps_neighbor_count():
     data = rng.normal(size=(5, 3))
     coords = rng.normal(size=(5, 2))
 
-    color_by = ColorByLid(n_neighbors=10, metric="euclidean")
+    color_by = ColorByLid(n_neighbors=10, knn_params={"method": "sklearn"})
     lid_values = color_by(data, None, coords, ctx=None)
 
     expected = _lid_expected(data, n_neighbors=4, remove_self=True)
