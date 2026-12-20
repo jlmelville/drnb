@@ -3,6 +3,7 @@ import pytest
 from scipy.spatial.distance import pdist
 
 from drnb.embed import check_embed_method, embedder, get_coords, get_embedder_name
+from drnb.embed.pca import Pca
 from drnb.embed.pipeline import (
     create_pipeline,
     standard_eval,
@@ -91,6 +92,24 @@ def test_standard_pipeline_applies_override(method, tmp_path, monkeypatch):
     coords = get_coords(pipeline.embedder.embed(x))
     assert pipeline.embedder.params == {"whiten": True}
     np.testing.assert_allclose(np.cov(coords, rowvar=False), np.eye(2), atol=1e-12)
+
+
+def test_in_place_pca_preserves_the_features_used_for_scoring(tmp_path):
+    data = np.random.default_rng(123).normal(size=(30, 7)).astype(np.float32) + 3
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", data)
+    original = data.copy()
+    coords = get_coords(Pca(params={"copy": False}).embed(data))
+    np.testing.assert_array_equal(data, original)
+    pipeline = create_pipeline(
+        ("pca", {"params": {"copy": False}}),
+        data_config={"drnb_home": tmp_path},
+        plot=False,
+        eval_metrics=[("rpc", {"metric": "cosine", "random_state": 42})],
+    )
+    (score,) = pipeline.run("toy")["evaluations"]
+    expected = RandomPairCorrelEval(metric="cosine", random_state=42)
+    assert score.value == pytest.approx(expected.evaluate(original, coords).value)
 
 
 def test_chain_rescales_pca_coordinates_for_each_dataset(tmp_path):
