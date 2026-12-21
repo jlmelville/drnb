@@ -88,6 +88,37 @@ def test_automatic_search_without_registry_keeps_the_requested_mode(monkeypatch)
     assert fast.info.method == "pynndescent" and not fast.info.exact
 
 
+@pytest.mark.parametrize("metric", ["euclidean", "cosine"])
+@pytest.mark.parametrize(
+    "method, expected",
+    [
+        ("exact", ["torchknn"]),
+        ("exact", ["torchknn", "faiss"]),
+        ("faiss", ["faiss"]),
+        ("approximate", ["faiss"]),
+    ],
+)
+def test_prepared_plugin_order(tmp_path, monkeypatch, metric, method, expected):
+    launches = []
+
+    def lookup(method):
+        return registry.NNPluginSpec(method, tmp_path, [sys.executable])
+
+    def run_plugin(*, spec, **kwargs):
+        launches.append(spec.method)
+        if spec.method == "torchknn" and len(expected) > 1:
+            raise external.NNPluginWorkspaceError("unavailable")
+        return compute.NearestNeighbors(
+            idx=np.arange(len(X))[:, None], dist=np.zeros((len(X), 1))
+        )
+
+    monkeypatch.setattr(compute, "_lookup_nn_plugin", lookup)
+    monkeypatch.setattr(external, "run_external_neighbors", run_plugin)
+    result = compute.calculate_neighbors(X, 1, metric=metric, method=method)
+    assert result.info is not None and result.info.method == expected[-1]
+    assert launches == expected
+
+
 def test_prepared_and_unprepared_plugins(tmp_path, monkeypatch):
     spec = registry.NNPluginSpec("torchknn", tmp_path)
     monkeypatch.setattr(

@@ -1,8 +1,12 @@
 # TorchKNN
 
-TorchKNN performs an exhaustive nearest-neighbor search with PyTorch. Request it explicitly
-when you want this backend. The following example returns the query point followed by its
-150 nearest neighbors.
+For new Euclidean and cosine searches, `method="exact"` tries a prepared TorchKNN runner
+first, then Faiss if enabled, then the built-in backends. Existing graphs remain reusable.
+Automatic search uses an existing plugin environment or a configured runner. To prepare the
+standard environment, run `uv sync --locked` in `nn-plugins/torchknn`. Faiss is optional.
+
+Use `method="torchknn"` to require this backend and `device="cuda"` to require CUDA.
+This example returns the query point followed by its 150 nearest neighbors.
 
 ```python
 from drnb.neighbors.compute import calculate_neighbors
@@ -18,20 +22,25 @@ neighbors = calculate_neighbors(
 
 ## Distances and ties
 
-- `euclidean` uses direct coordinate differences. This avoids subtracting nearly equal squared
-  norms, which can change the selected neighbors for points with a large common offset. The
-  direct calculation can be slower than matrix multiplication.
+- `euclidean` ranks neighbors using direct coordinate differences in float64 on CPU and CUDA.
+  MPS uses float32.
 - `cosine` returns one minus the inner product of normalized rows. A zero vector has distance
   one to every other row.
 - Column zero contains the query itself at distance zero, even when multiple rows coincide.
   Other ties can be returned in any order. Use `include_self=False` in `calculate_neighbors`
   to request only other points.
 
-Exhaustive search still uses floating-point arithmetic. CUDA keeps float32 and float64 input
-precision by default. For very close ties, set `method_kwds={"device": "cuda", "use_float64": True}`
-to rank points in double precision without changing the input file. This doubles the space needed
-for a float32 feature matrix and the distance batches. CPU Euclidean searches use float64 to limit
-accumulation error on wide matrices. The plugin stores distances as float32 after ranking.
+For float32 Euclidean data, CUDA can use matrix multiplication to rule out distant points.
+It centers a screening copy and computes conservative lower bounds in small groups of features.
+It then measures the leading candidates directly in double precision on the original coordinates.
+If the first excluded bound could beat the last selected neighbor, it checks every reference in
+that block for the query. Tight clusters can therefore take longer. The extra candidates affect
+speed only.
+
+Float64 Euclidean inputs and `method_kwds={"use_float64": True}` use direct differences for
+every pair. This is also a useful cross-check. Cosine keeps the input precision by default and
+supports the same double-precision option. Distances are stored as float32 after ranking, so
+two different distances may look equal in the result.
 
 ## Device and memory
 
@@ -39,8 +48,9 @@ Omit `device` to select MPS for float32 inputs when available, then CUDA, then C
 also request `"cpu"`, `"cuda"` or `"mps"` explicitly. Use CPU or CUDA for float64 input.
 
 `batch_size` is the maximum number of queries per batch. At the default of 1,024, a search
-against one million reference points would need about 3.8 GiB just for the float32 distance
-matrix, or 7.6 GiB in double precision.
+against one million reference points could need 7.6 GiB just for a double-precision distance
+matrix. CUDA screening budgets for both coordinate copies, two float32 score buffers or one
+float64 distance buffer, and a bounded workspace for gathering candidates.
 
 CUDA searches use a budget of three quarters of the free device memory at startup. The runner
 reduces the query batch when necessary. If the reference matrix itself is too large, it searches

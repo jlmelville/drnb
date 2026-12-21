@@ -546,9 +546,9 @@ def _preferred_exact_methods():
     from . import sklearn as sknbrs
 
     metric_algs = defaultdict(list)
-    for metric, method in _zip_algs(_FAISS_METRICS, "faiss"):
-        metric_algs[metric].append(method)
     for metric, method in _zip_algs(_TORCHKNN_METRICS, "torchknn"):
+        metric_algs[metric].append(method)
+    for metric, method in _zip_algs(_FAISS_METRICS, "faiss"):
         metric_algs[metric].append(method)
     for metric, method in _zip_algs(sknbrs.SKLEARN_METRICS.keys(), "sklearn"):
         metric_algs[metric].append(method)

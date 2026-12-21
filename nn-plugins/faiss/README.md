@@ -1,8 +1,9 @@
 # FAISS
 
-FAISS is used internally by drnb for **exact** nearest neighbors. This definitely needs to be on
-the GPU to not be way too slow for most cases. However, installing the GPU-powered FAISS is not
-very easy via `pip`.
+Faiss is optional. New exact Euclidean and cosine searches prefer a prepared
+[TorchKNN](../torchknn/README.md) runner. Use `method="faiss"` to request Faiss explicitly.
+The GPU implementation is fast, but float32 roundoff can change distances and neighbor order
+for nearby points.
 
 If you just install this package the way it currently is, it is going to not do anything. So if
 you want FAISS support you will need to do some work.

@@ -20,12 +20,54 @@ class TestTorchKNN(unittest.TestCase):
             self.assertEqual(r, 1_000_000)
             self.assertTrue(0 < q < 1024)
             self.assertLess((21 + q) * r * 8, free)
+            qs, rs = sizes(
+                1_000_000, 21, 151, 1024, torch.float64, "euclidean", "cuda", True
+            )
+            self.assertEqual(rs, r)
+            self.assertLess(qs, q)
+            self.assertLess((21 * 12 + qs * 8) * rs, free)
             q, r = sizes(120_024, 8192, 151, 256, torch.float64, "euclidean", "cuda")
             self.assertTrue(0 < r < 120_024)
             self.assertTrue(0 < q <= 256)
             self.assertLess(((q + r) * 8192 + q * r) * 8, free)
             with self.assertRaisesRegex(ValueError, "Insufficient"):
                 sizes(1, free, 1, 1, torch.float64, "euclidean", "cuda")
+
+    def test_screened_distances_and_uncertain_cutoffs(self):
+        # Run the screening kernel on CPU too, so it is tested without CUDA.
+        # The tight cluster is far from the mean. Even 64 extra candidates
+        # need not include its closest points after float32 cancellation.
+        rng = np.random.default_rng(42)
+        x = rng.normal(size=(200, 259)).astype(np.float32)
+        x[40:180] += 100_000
+        x[180:] -= 700_000
+        x[45] = x[44]
+        truth = np.linalg.norm(x[38:48, None].astype(np.float64) - x[None, :], axis=2)
+        for device in ["cpu"] + (["cuda"] if torch.cuda.is_available() else []):
+            with self.subTest(device=device):
+                ref = torch.as_tensor(x, dtype=torch.float64, device=device)
+                center = ref.mean(dim=0)
+                points, norms = plugin["_screening_inputs"](ref, center)
+                dist, idx = plugin["_screened_neighbors"](
+                    ref[38:48], ref, 38, 5, center, points, norms.float()
+                )
+                indices = idx.cpu().numpy()
+                np.testing.assert_array_equal(indices[:, 0], np.arange(38, 48))
+                selected = np.take_along_axis(truth, indices, axis=1)
+                np.testing.assert_allclose(selected, np.sort(truth)[:, :5], rtol=1e-12)
+                np.testing.assert_allclose(
+                    dist[:, 1:].cpu(), selected[:, 1:], rtol=1e-12
+                )
+
+    @unittest.skipUnless(torch.cuda.is_available(), "requires CUDA")
+    def test_cuda_screened_blocks_rank_before_rounding(self):
+        x = np.full((201, 2), 100_000, dtype=np.float32)
+        x[0], x[1], x[101] = [0, 0], [10_000, 1], [10_000, 0]
+        with patch.dict(knn.__globals__, _block_sizes=lambda *args: (17, 100)):
+            idx, dist = knn(x, k=2, batch_size=17, device="cuda")
+        np.testing.assert_array_equal(idx[:, 0], np.arange(len(x)))
+        self.assertEqual(idx[0, 1], 101)
+        self.assertEqual(dist[0, 1], 10_000)
 
     def test_merge_short_blocks_and_keep_self(self):
         # Query and reference boundaries deliberately straddle one another.

@@ -19,6 +19,11 @@ TORCHKNN_METRICS = {
 ArrayF32 = npt.NDArray[np.float32]
 ArrayI64 = npt.NDArray[np.int64]
 
+_EXTRA = 64
+_TILE = 128
+_GATHER_BYTES = 128 * 1024**2
+_MAX_NORM2 = torch.finfo(torch.float32).max / 8
+
 
 def _block_sizes(
     n: int,
@@ -28,6 +33,7 @@ def _block_sizes(
     dtype: torch.dtype,
     metric: str,
     device: str,
+    screen: bool = False,
 ) -> tuple[int, int]:
     """Return query and reference row limits, keeping headroom for CUDA workspaces."""
     queries = min(n, batch_size)
@@ -39,11 +45,19 @@ def _block_sizes(
     row = max(1, features) * dtype.itemsize
     if metric == "cosine":
         row *= 2  # Normalization temporarily holds the original and normalized block.
+    if screen:
+        # Float32 screening copy and norm alongside the float64 coordinates.
+        row += 4 * (features + 1)
+        budget -= _GATHER_BYTES
+        if budget <= 0:
+            raise ValueError("Insufficient free CUDA memory for candidate screening")
 
     # Prefer a resident database. Otherwise share the budget between a reference
     # block and the queries, their pairwise distances and top-k candidates.
     # Each candidate has an int64 index and a distance of at most eight bytes.
     candidates = 16 * k
+    if screen:
+        candidates += 32 * (k + _EXTRA + 1)
     references = n
     if n * row + n * dtype.itemsize + candidates > budget:
         references = min(n, budget // (2 * row))
@@ -57,17 +71,99 @@ def _block_sizes(
     return queries, references
 
 
+def _direct(batch: torch.Tensor, reference: torch.Tensor) -> torch.Tensor:
+    # cdist defaults to the squared-norm identity for larger batches, which
+    # can lose the entire distance between points with a common offset.
+    return torch.cdist(
+        batch, reference, p=2, compute_mode="donot_use_mm_for_euclid_dist"
+    )
+
+
+def _screening_inputs(
+    x: torch.Tensor, center: torch.Tensor
+) -> tuple[torch.Tensor, torch.Tensor]:
+    # A common offset can make every cutoff ambiguous. Translate only the
+    # screening copy, retaining the original coordinates for direct distances.
+    d = x.shape[1]
+    shifted = torch.sub(x, center, out=torch.empty_like(x, dtype=torch.float32))
+    # vector_norm(dtype=float64) materializes a converted copy.
+    step = _GATHER_BYTES // (d * 8)
+    norms = torch.cat(
+        [
+            torch.linalg.vector_norm(part, dim=1, dtype=torch.float64)
+            for part in shifted.split(step)
+        ]
+    )
+    # Each dot product term passes through at most one tile reduction and
+    # the sum over tiles. Allow twice the unit roundoff per operation and
+    # headroom for centering, casting, norm rounding and the final addition. Since
+    # 2 sum |x_i y_i| <= ||x||² + ||y||², discounting both squared norms
+    # gives a lower bound on the squared distance, even near cancellation.
+    depth = min(d, _TILE) + (d + _TILE - 1) // _TILE
+    eps = torch.finfo(torch.float32).eps
+    return shifted, norms.square_().mul_(1 - (depth + 8) * eps)
+
+
+def _screened_neighbors(
+    batch: torch.Tensor,
+    reference: torch.Tensor,
+    offset: int,
+    k: int,
+    center: torch.Tensor,
+    screen: torch.Tensor,
+    norms: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    query, query_norms = _screening_inputs(batch, center)
+    scores = query[:, :_TILE] @ screen[:, :_TILE].T
+    for start in range(_TILE, query.shape[1], _TILE):
+        tile = slice(start, start + _TILE)
+        scores.add_(query[:, tile] @ screen[:, tile].T)
+    scores.mul_(-2).add_(norms)
+    scores.diagonal(offset=offset).fill_(-torch.inf)
+    width = k + _EXTRA
+    bounds, ids = scores.topk(width + 1, largest=False)
+    del scores
+    # The query term is constant across a row. Add it only at the first
+    # excluded point, allowing for underflow in float32 arithmetic.
+    cutoff = bounds[:, -1].double() + query_norms
+    cutoff -= 8 * query.shape[1] * torch.finfo(torch.float32).tiny
+    ids = ids[:, :width]
+    self_ids = torch.arange(len(batch), device=batch.device) + offset
+    distances = batch.new_empty(ids.shape)
+    # Bound the temporary gather even for tens of thousands of features.
+    step = _GATHER_BYTES // (width * reference.shape[1] * reference.element_size())
+    for start in range(0, len(batch), step):
+        rows = slice(start, start + step)
+        selected = reference.index_select(0, ids[rows].flatten()).view(
+            -1, width, reference.shape[1]
+        )
+        distances[rows] = _direct(batch[rows, None], selected).squeeze(1)
+        del selected
+    distances.masked_fill_(ids == self_ids[:, None], -1)
+    values, order = distances.topk(k, largest=False)
+    idx = ids.gather(1, order)
+
+    # No excluded point may be closer than the exact kth candidate. If we
+    # cannot establish that, search the entire reference block for that row.
+    last = values[:, -1]
+    safe = (query_norms < _MAX_NORM2) & ((last <= 0) | (last.square() <= cutoff))
+    retry = (~safe).nonzero().flatten()
+    if len(retry):
+        full = _direct(batch[retry], reference)
+        own = self_ids[retry]
+        valid = (own >= 0) & (own < len(reference))
+        full[valid, own[valid]] = -1
+        values[retry], idx[retry] = full.topk(k, largest=False)
+    return values, idx
+
+
 def _batch_neighbors(
     batch: torch.Tensor, reference: torch.Tensor, offset: int, k: int, metric: str
 ) -> tuple[torch.Tensor, torch.Tensor]:
     if metric == "cosine":
         distances = (batch @ reference.T).clamp_(-1, 1).neg_().add_(1)
     else:
-        # The squared-norm identity can lose the entire distance between close
-        # points. cdist also uses that identity by default for larger batches.
-        distances = torch.cdist(
-            batch, reference, p=2, compute_mode="donot_use_mm_for_euclid_dist"
-        )
+        distances = _direct(batch, reference)
 
     # Keep self ahead of ties until all reference blocks have been merged.
     distances.diagonal(offset=offset).fill_(-1)
@@ -109,12 +205,21 @@ def exact_knn_pytorch_batched(
     backend = torch.device(device).type
     if backend == "mps" and double:
         raise ValueError("Use CPU or CUDA for float64 neighbor searches")
-    # The CPU kernel accumulates squared differences in the input dtype.
-    if metric == "euclidean" and backend == "cpu":
+    features = data.shape[1]
+    screen = (
+        backend == "cuda"
+        and metric == "euclidean"
+        and not double
+        and not torch.is_autocast_enabled()
+        and torch.get_float32_matmul_precision() == "highest"
+        and n > k + _EXTRA
+        and 0 < (k + _EXTRA) * features * 8 <= _GATHER_BYTES
+    )
+    if metric == "euclidean" and backend in ("cpu", "cuda"):
         double = True
     dtype = torch.float64 if double else torch.float32
     batch_size, block = _block_sizes(
-        n, data.shape[1], k, batch_size, dtype, metric, device
+        n, features, k, batch_size, dtype, metric, device, screen
     )
     log(
         f"[torchknn] device={device}, dtype={dtype}, queries={batch_size}, references={block}"
@@ -132,10 +237,24 @@ def exact_knn_pytorch_batched(
     distances = torch.empty((n, k), dtype=result_dtype, device="cpu")
     for base in range(0, n, block):
         reference = load_rows(base, base + block)
+        screening = None
+        if screen and len(reference) > k + _EXTRA:
+            center = reference.mean(dim=0)
+            points, norms = _screening_inputs(reference, center)
+            if norms.max() < _MAX_NORM2:
+                screening = (center, points, norms.float())
+            del points, norms
         for start in range(0, n, batch_size):
             end = min(start + batch_size, n)
             batch = reference[start:end] if block == n else load_rows(start, end)
-            values, idx = _batch_neighbors(batch, reference, start - base, k, metric)
+            if screening is None:
+                values, idx = _batch_neighbors(
+                    batch, reference, start - base, k, metric
+                )
+            else:
+                values, idx = _screened_neighbors(
+                    batch, reference, start - base, k, *screening
+                )
             if base:
                 idx += base
                 prev = min(base, k)
@@ -148,7 +267,7 @@ def exact_knn_pytorch_batched(
                 idx = torch.cat((old_idx, idx), dim=1).gather(1, order)
             indices[start:end, : idx.shape[1]] = idx
             distances[start:end, : values.shape[1]] = values
-        del reference
+        del reference, screening
     distances[:, 0] = 0
     return indices.numpy(), distances.float().numpy()
 
