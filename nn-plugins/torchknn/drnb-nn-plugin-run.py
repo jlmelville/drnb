@@ -16,115 +16,81 @@ TORCHKNN_METRICS = {
     "cosine": "cosine",
 }
 
-# Simple type aliases for clarity in type checkers / editors
 ArrayF32 = npt.NDArray[np.float32]
 ArrayI64 = npt.NDArray[np.int64]
 
 
+def _batch_neighbors(
+    x: torch.Tensor, start: int, end: int, k: int, metric: str
+) -> tuple[torch.Tensor, torch.Tensor]:
+    batch = x[start:end]
+    if metric == "cosine":
+        distances = (batch @ x.T).clamp_(-1, 1).neg_().add_(1)
+    else:
+        # The squared-norm identity can lose the entire distance between close
+        # points. cdist also uses that identity by default for larger batches.
+        distances = torch.cdist(
+            batch, x, p=2, compute_mode="donot_use_mm_for_euclid_dist"
+        )
+
+    # Reserve a slot for self even when more than k points coincide.
+    distances[:, start:end].fill_diagonal_(-1)
+    values, indices = distances.topk(k, largest=False, sorted=True)
+    values[:, 0] = 0
+    return indices, values
+
+
 def exact_knn_pytorch_batched(
-    data: ArrayF32,
+    data: np.ndarray,
     k: int,
     batch_size: int,
     device: str | None = None,
     metric: str = "euclidean",
+    *,
+    use_float64: bool = False,
 ) -> tuple[ArrayI64, ArrayF32]:
-    """
-    Compute exact k-nearest neighbors with Euclidean or cosine distance using PyTorch.
-    Note: indices[i, 0] will usually be i (self), but if there are exact duplicates,
-    any of the zero-distance neighbors may appear first.
-
-    Parameters
-    ----------
-    data : (N, D) float32
-        One point per row.
-    k : int
-        Number of neighbors per point, INCLUDING the point itself.
-        So indices[i, 0] == i and distances[i, 0] == 0.
-    batch_size : int
-        Number of query points per batch.
-    device : {'cuda', 'mps', 'cpu', None}
-        If None, auto-detects (MPS > CUDA > CPU).
-
-    Returns
-    -------
-    indices : (N, k) int64
-        Indices of k nearest neighbors for each point.
-    distances : (N, k) float32
-        Distances to those neighbors (Euclidean or cosine distance = 1 - cosine similarity).
-    """
+    """Search all rows in batches. The requested width includes self in column zero."""
     if data.ndim != 2:
         raise ValueError("Input must be a 2D array")
-
-    N = data.shape[0]
-    if not (1 <= k <= N):
-        log(f"[torchknn] k > N: k={k} N={N}, using k={N}")
-        k = N
-
+    n = len(data)
+    if n == 0 or k < 1:
+        raise ValueError("Neighbor search requires data and a positive width")
+    k = min(k, n)
     if batch_size <= 0:
         raise ValueError("batch_size must be greater than 0")
-
     if metric not in TORCHKNN_METRICS:
         raise ValueError(f"Unsupported metric '{metric}' for torchknn")
 
-    # ----- Choose device -----
+    if not isinstance(use_float64, bool):
+        raise ValueError("use_float64 must be a boolean")
+    double = use_float64 or not np.can_cast(data.dtype, np.float32)
     if device is None:
-        if torch.backends.mps.is_available():
+        if not double and torch.backends.mps.is_available():
             device = "mps"
         elif torch.cuda.is_available():
             device = "cuda"
         else:
             device = "cpu"
 
-    log(f"[torchknn] Using device: {device}")
-
-    # Move data to chosen device – all heavy ops will follow it there.
-    x = torch.from_numpy(data.astype(np.float32, copy=False)).to(device)
-
+    backend = torch.device(device).type
+    if backend == "mps" and double:
+        raise ValueError("Use CPU or CUDA for float64 neighbor searches")
+    # The CPU kernel accumulates squared differences in the input dtype.
+    if metric == "euclidean" and backend == "cpu":
+        double = True
+    dtype = torch.float64 if double else torch.float32
+    log(f"[torchknn] Using device: {device}, dtype: {dtype}")
+    x = torch.as_tensor(data, dtype=dtype, device=device)
     if metric == "cosine":
         x = F.normalize(x, p=2, dim=1, eps=1e-12)
-    else:
-        # Precompute ||x_j||^2 for all database points
-        x_norm = (x**2).sum(dim=1)  # (N,)
 
-    all_indices: list[torch.Tensor] = []
-    all_distances: list[torch.Tensor] = []
-
-    for start in range(0, N, batch_size):
-        end = min(start + batch_size, N)
-
-        # Query batch: (B, D) on device
-        batch = x[start:end]
-
-        if metric == "cosine":
-            # Cosine similarity on normalized vectors; highest sim = closest
-            sim = batch @ x.T
-            batch_sim, batch_idx = torch.topk(
-                sim, k=k, dim=1, largest=True, sorted=True
-            )
-            batch_dist = 1.0 - batch_sim.clamp(-1.0, 1.0)
-            all_indices.append(batch_idx.cpu())
-            all_distances.append(batch_dist.cpu())
-        else:
-            # ||q_i||^2 for queries, shape (B, 1)
-            batch_norm = (batch**2).sum(dim=1, keepdim=True)
-
-            # Pairwise squared distances: (B, N)
-            # dist^2(q_i, x_j) = ||q_i||^2 + ||x_j||^2 - 2 <q_i, x_j>
-            dist_sq = batch_norm + x_norm.unsqueeze(0) - 2.0 * (batch @ x.T)
-            dist_sq.clamp_min_(0.0)
-
-            batch_dist_sq, batch_idx = torch.topk(
-                dist_sq, k=k, dim=1, largest=False, sorted=True
-            )
-
-            all_indices.append(batch_idx.cpu())
-            all_distances.append(batch_dist_sq.sqrt_().cpu())
-
-    indices_t = torch.cat(all_indices, dim=0)
-    distances_t = torch.cat(all_distances, dim=0)
-
-    indices: ArrayI64 = indices_t.numpy().astype(np.int64, copy=False)
-    distances: ArrayF32 = distances_t.numpy().astype(np.float32, copy=False)
+    indices = np.empty((n, k), dtype=np.int64)
+    distances = np.empty((n, k), dtype=np.float32)
+    for start in range(0, n, batch_size):
+        end = min(start + batch_size, n)
+        idx, dist = _batch_neighbors(x, start, end, k, metric)
+        indices[start:end] = idx.cpu().numpy()
+        distances[start:end] = dist.cpu().numpy()
     return indices, distances
 
 
@@ -138,17 +104,13 @@ def _handler(req: NNPluginRequest) -> dict:
     metric = req.metric
     n_neighbors = int(req.n_neighbors)
 
-    if "batch_size" not in params:
-        batch_size = 1024
-        log(f"[torchknn] using default batch size: {batch_size}")
-    else:
-        batch_size = int(params["batch_size"])
-
-    if metric not in TORCHKNN_METRICS:
-        raise ValueError(f"Unsupported metric '{metric}' for torchknn")
-
     indices, distances = exact_knn_pytorch_batched(
-        X, k=n_neighbors, batch_size=batch_size, metric=metric
+        X,
+        k=n_neighbors,
+        batch_size=int(params.get("batch_size", 1024)),
+        device=params.get("device"),
+        metric=metric,
+        use_float64=params.get("use_float64", False),
     )
 
     result = save_neighbors_npz(req.output.result_path, indices, distances)  # type: ignore[arg-type]

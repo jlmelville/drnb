@@ -1,0 +1,66 @@
+import runpy
+import unittest
+from pathlib import Path
+
+import numpy as np
+import torch
+
+runner = Path(__file__).resolve().parents[1] / "drnb-nn-plugin-run.py"
+knn = runpy.run_path(str(runner))["exact_knn_pytorch_batched"]
+
+
+class TestTorchKNN(unittest.TestCase):
+    def test_nearby_points_with_large_offsets(self):
+        # More than 25 points also exercises cdist's default matrix-multiply path.
+        for dtype, offset in [(np.float32, 100_000), (np.float64, 1e12)]:
+            x = np.arange(82, dtype=dtype).reshape(41, 2) / 4 + offset
+            x[3:8] = x[2]
+            ref = x.astype(np.float64)
+            truth = np.linalg.norm(ref[:, None] - ref[None, :], axis=2)
+            devices = ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
+            for device in devices:
+                with self.subTest(device=device, dtype=dtype):
+                    idx, dist = knn(x, k=4, batch_size=13, device=device)
+                    self.assertEqual(idx.dtype, np.int64)
+                    self.assertEqual(dist.dtype, np.float32)
+                    np.testing.assert_array_equal(idx[:, 0], np.arange(len(x)))
+                    for row in idx:
+                        self.assertEqual(len(set(row)), 4)
+                    selected = np.take_along_axis(truth, idx, axis=1)
+                    np.testing.assert_allclose(selected, np.sort(truth)[:, :4])
+                    np.testing.assert_allclose(dist, selected, rtol=1e-6)
+
+    def test_wide_euclidean_input(self):
+        # A float32 running sum can lose every term after the first coordinate.
+        x = np.zeros((4, 8192), dtype=np.float32)
+        x[1:, 0] = 10_000
+        x[1, 1:] = 1
+        x[2, 1:] = 0.5
+        idx, dist = knn(x, k=4, batch_size=2, device="cpu")
+        np.testing.assert_array_equal(idx[0], [0, 3, 2, 1])
+        expected = np.linalg.norm(x[idx[0]].astype(np.float64), axis=1)
+        np.testing.assert_allclose(dist[0], expected, rtol=1e-6)
+
+    def test_cosine_self_and_duplicates(self):
+        x = np.array([[0, 0], [1, 0], [1, 0], [-2, 0]], dtype=np.float32)
+        idx, dist = knn(x, k=4, batch_size=3, device="cpu", metric="cosine")
+        np.testing.assert_array_equal(idx[:, 0], np.arange(4))
+        np.testing.assert_allclose(
+            dist, [[0, 1, 1, 1], [0, 0, 1, 2], [0, 0, 1, 2], [0, 1, 2, 2]]
+        )
+        np.testing.assert_array_equal(idx[1:3, -1], [3, 3])
+
+    def test_rank_before_rounding_distances(self):
+        # Distinct Euclidean distances can round to the same float32 result.
+        x = np.array([[0, 0], [10_000, 1], [10_000, 0]], dtype=np.float32)
+        idx, dist = knn(x, k=3, batch_size=2, use_float64=True)
+        np.testing.assert_array_equal(idx[0], [0, 2, 1])
+        np.testing.assert_array_equal(dist[0], [0, 10_000, 10_000])
+
+    def test_invalid_precision(self):
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            knn(np.ones((3, 1)), k=1, batch_size=2, use_float64="false")
+
+    def test_invalid_width(self):
+        with self.assertRaisesRegex(ValueError, "positive"):
+            knn(np.ones((3, 1)), k=0, batch_size=2, device="cpu")
