@@ -1,15 +1,53 @@
 import runpy
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 import torch
 
 runner = Path(__file__).resolve().parents[1] / "drnb-nn-plugin-run.py"
-knn = runpy.run_path(str(runner))["exact_knn_pytorch_batched"]
+plugin = runpy.run_path(str(runner))
+knn = plugin["exact_knn_pytorch_batched"]
 
 
 class TestTorchKNN(unittest.TestCase):
+    def test_cuda_limits_queries_then_references(self):
+        free = 6 * 1024**3
+        with patch("torch.cuda.mem_get_info", return_value=(free, free)):
+            sizes = plugin["_block_sizes"]
+            q, r = sizes(1_000_000, 21, 151, 1024, torch.float64, "euclidean", "cuda")
+            self.assertEqual(r, 1_000_000)
+            self.assertTrue(0 < q < 1024)
+            self.assertLess((21 + q) * r * 8, free)
+            q, r = sizes(120_024, 8192, 151, 256, torch.float64, "euclidean", "cuda")
+            self.assertTrue(0 < r < 120_024)
+            self.assertTrue(0 < q <= 256)
+            self.assertLess(((q + r) * 8192 + q * r) * 8, free)
+            with self.assertRaisesRegex(ValueError, "Insufficient"):
+                sizes(1, free, 1, 1, torch.float64, "euclidean", "cuda")
+
+    def test_merge_short_blocks_and_keep_self(self):
+        # Query and reference boundaries deliberately straddle one another.
+        x = np.array(
+            [[0, 0], [10_000, 1], [0, 0], [10_000, 0], [1, 0], [0, 0], [0, 2]],
+            dtype=np.float32,
+        )
+        for metric in ("euclidean", "cosine"):
+            with self.subTest(metric=metric):
+                args = dict(
+                    k=5, batch_size=3, device="cpu", metric=metric, use_float64=True
+                )
+                _, expected = knn(x, **args)
+                with patch.dict(knn.__globals__, _block_sizes=lambda *args: (3, 2)):
+                    idx, dist = knn(x, **args)
+                np.testing.assert_array_equal(idx[:, 0], np.arange(len(x)))
+                np.testing.assert_allclose(dist, expected)
+                for row in idx:
+                    self.assertEqual(len(set(row)), 5)
+                if metric == "euclidean":
+                    self.assertEqual(idx[1, 1], 3)
+
     def test_nearby_points_with_large_offsets(self):
         # More than 25 points also exercises cdist's default matrix-multiply path.
         for dtype, offset in [(np.float32, 100_000), (np.float64, 1e12)]:
@@ -56,6 +94,9 @@ class TestTorchKNN(unittest.TestCase):
         idx, dist = knn(x, k=3, batch_size=2, use_float64=True)
         np.testing.assert_array_equal(idx[0], [0, 2, 1])
         np.testing.assert_array_equal(dist[0], [0, 10_000, 10_000])
+        with patch.dict(knn.__globals__, _block_sizes=lambda *args: (2, 2)):
+            idx, dist = knn(x, k=2, batch_size=2, use_float64=True)
+        self.assertEqual(idx[0, 1], 2)
 
     def test_invalid_precision(self):
         with self.assertRaisesRegex(ValueError, "boolean"):

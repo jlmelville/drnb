@@ -20,24 +20,58 @@ ArrayF32 = npt.NDArray[np.float32]
 ArrayI64 = npt.NDArray[np.int64]
 
 
-def _batch_neighbors(
-    x: torch.Tensor, start: int, end: int, k: int, metric: str
-) -> tuple[torch.Tensor, torch.Tensor]:
-    batch = x[start:end]
+def _block_sizes(
+    n: int,
+    features: int,
+    k: int,
+    batch_size: int,
+    dtype: torch.dtype,
+    metric: str,
+    device: str,
+) -> tuple[int, int]:
+    """Return query and reference row limits, keeping headroom for CUDA workspaces."""
+    queries = min(n, batch_size)
+    if torch.device(device).type != "cuda":
+        return queries, n
+
+    free, _ = torch.cuda.mem_get_info(device)
+    budget = free * 3 // 4
+    row = max(1, features) * dtype.itemsize
     if metric == "cosine":
-        distances = (batch @ x.T).clamp_(-1, 1).neg_().add_(1)
+        row *= 2  # Normalization temporarily holds the original and normalized block.
+
+    # Prefer a resident database. Otherwise share the budget between a reference
+    # block and the queries, their pairwise distances and top-k candidates.
+    # Each candidate has an int64 index and a distance of at most eight bytes.
+    candidates = 16 * k
+    references = n
+    if n * row + n * dtype.itemsize + candidates > budget:
+        references = min(n, budget // (2 * row))
+    per_query = references * dtype.itemsize + candidates
+    if references < n:
+        # Allow for the previous top-k, concatenation and selection buffers.
+        per_query += row + 5 * candidates
+    queries = min(queries, (budget - references * row) // per_query)
+    if min(queries, references) < 1:
+        raise ValueError("Insufficient free CUDA memory for one query and reference")
+    return queries, references
+
+
+def _batch_neighbors(
+    batch: torch.Tensor, reference: torch.Tensor, offset: int, k: int, metric: str
+) -> tuple[torch.Tensor, torch.Tensor]:
+    if metric == "cosine":
+        distances = (batch @ reference.T).clamp_(-1, 1).neg_().add_(1)
     else:
         # The squared-norm identity can lose the entire distance between close
         # points. cdist also uses that identity by default for larger batches.
         distances = torch.cdist(
-            batch, x, p=2, compute_mode="donot_use_mm_for_euclid_dist"
+            batch, reference, p=2, compute_mode="donot_use_mm_for_euclid_dist"
         )
 
-    # Reserve a slot for self even when more than k points coincide.
-    distances[:, start:end].fill_diagonal_(-1)
-    values, indices = distances.topk(k, largest=False, sorted=True)
-    values[:, 0] = 0
-    return indices, values
+    # Keep self ahead of ties until all reference blocks have been merged.
+    distances.diagonal(offset=offset).fill_(-1)
+    return distances.topk(min(k, len(reference)), largest=False, sorted=True)
 
 
 def exact_knn_pytorch_batched(
@@ -79,19 +113,44 @@ def exact_knn_pytorch_batched(
     if metric == "euclidean" and backend == "cpu":
         double = True
     dtype = torch.float64 if double else torch.float32
-    log(f"[torchknn] Using device: {device}, dtype: {dtype}")
-    x = torch.as_tensor(data, dtype=dtype, device=device)
-    if metric == "cosine":
-        x = F.normalize(x, p=2, dim=1, eps=1e-12)
+    batch_size, block = _block_sizes(
+        n, data.shape[1], k, batch_size, dtype, metric, device
+    )
+    log(
+        f"[torchknn] device={device}, dtype={dtype}, queries={batch_size}, references={block}"
+    )
 
-    indices = np.empty((n, k), dtype=np.int64)
-    distances = np.empty((n, k), dtype=np.float32)
-    for start in range(0, n, batch_size):
-        end = min(start + batch_size, n)
-        idx, dist = _batch_neighbors(x, start, end, k, metric)
-        indices[start:end] = idx.cpu().numpy()
-        distances[start:end] = dist.cpu().numpy()
-    return indices, distances
+    def load_rows(start: int, end: int) -> torch.Tensor:
+        rows = np.ascontiguousarray(data[start:end])
+        x = torch.as_tensor(rows, dtype=dtype, device=device)
+        return F.normalize(x, p=2, dim=1, eps=1e-12) if metric == "cosine" else x
+
+    # Keep the running top-k on the host. Rounding partial distances to the
+    # protocol dtype before the final merge can change the winning indices.
+    indices = torch.empty((n, k), dtype=torch.int64, device="cpu")
+    result_dtype = dtype if block < n else torch.float32
+    distances = torch.empty((n, k), dtype=result_dtype, device="cpu")
+    for base in range(0, n, block):
+        reference = load_rows(base, base + block)
+        for start in range(0, n, batch_size):
+            end = min(start + batch_size, n)
+            batch = reference[start:end] if block == n else load_rows(start, end)
+            values, idx = _batch_neighbors(batch, reference, start - base, k, metric)
+            if base:
+                idx += base
+                prev = min(base, k)
+                old_dist = distances[start:end, :prev].to(device)
+                old_idx = indices[start:end, :prev].to(device)
+                candidates = torch.cat((old_dist, values), dim=1)
+                values, order = candidates.topk(
+                    min(k, candidates.shape[1]), largest=False
+                )
+                idx = torch.cat((old_idx, idx), dim=1).gather(1, order)
+            indices[start:end, : idx.shape[1]] = idx
+            distances[start:end, : values.shape[1]] = values
+        del reference
+    distances[:, 0] = 0
+    return indices.numpy(), distances.float().numpy()
 
 
 def _handler(req: NNPluginRequest) -> dict:
@@ -99,7 +158,9 @@ def _handler(req: NNPluginRequest) -> dict:
     log(f"[torchknn] params={summarize_params(params)}")
 
     x_path = resolve_x_path(req)
-    X = np.load(x_path, allow_pickle=False)
+    # A private mapping gives torch a writable view without copying the host's
+    # complete input or allowing writes to the original feature file.
+    X = np.load(x_path, mmap_mode="c", allow_pickle=False)
 
     metric = req.metric
     n_neighbors = int(req.n_neighbors)

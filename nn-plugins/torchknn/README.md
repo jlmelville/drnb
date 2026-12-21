@@ -38,10 +38,21 @@ accumulation error on wide matrices. The plugin stores distances as float32 afte
 Omit `device` to select MPS for float32 inputs when available, then CUDA, then CPU. You can
 also request `"cpu"`, `"cuda"` or `"mps"` explicitly. Use CPU or CUDA for float64 input.
 
-The complete feature matrix must fit on the device. Each batch also needs a distance matrix
-with up to `batch_size × len(X)` entries. The default batch size is 1,024. For a million
-float32 points on CUDA that matrix alone uses about 3.8 GiB. Reduce `batch_size` to save
-device memory. The total search work remains quadratic in the number of points.
+`batch_size` is the maximum number of queries per batch. At the default of 1,024, a search
+against one million reference points would need about 3.8 GiB just for the float32 distance
+matrix, or 7.6 GiB in double precision.
+
+CUDA searches use a budget of three quarters of the free device memory at startup. The runner
+reduces the query batch when necessary. If the reference matrix itself is too large, it searches
+successive blocks and merges their nearest neighbors before rounding distances. The runner logs
+the selected query and reference counts. Other processes can still use memory after startup.
+Reduce `batch_size` further if the GPU is shared.
+
+The runner memory-maps the input and keeps the selected neighbors in host RAM. Host storage
+for results scales with the number of rows times the requested width. CPU and MPS searches
+use the whole reference matrix. Batching limits temporary storage, but the total search work
+remains quadratic in the number of points. For large, low-dimensional datasets, also time an
+exact CPU k-d tree on representative queries.
 
 ## Test the plugin
 
