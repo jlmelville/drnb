@@ -23,6 +23,50 @@ _EXTRA = 64
 _TILE = 128
 _GATHER_BYTES = 128 * 1024**2
 _MAX_NORM2 = torch.finfo(torch.float32).max / 8
+_BYTE_TILE = 256
+
+
+def _byte_valued(data: np.ndarray) -> bool:
+    """Check stored coordinates exactly, including images saved as float32."""
+    if data.dtype == np.uint8:
+        return True
+    if data.dtype.kind not in "biuf":
+        return False
+    for part in np.nditer(data, flags=["external_loop", "buffered"], buffersize=2**20):
+        if not (part.min() >= 0 and part.max() <= 255):
+            return False
+        if part.dtype.kind == "f" and not np.array_equal(part, np.rint(part)):
+            return False
+    return True
+
+
+def _byte_rows(data: np.ndarray, device: str) -> torch.Tensor:
+    """Pack one reference or query block without a full second host copy."""
+    result = torch.empty(data.shape, dtype=torch.uint8, device=device)
+    step = max(1, _GATHER_BYTES // data.shape[1])
+    for start in range(0, len(data), step):
+        rows = np.ascontiguousarray(data[start : start + step], dtype=np.uint8)
+        result[start : start + step].copy_(torch.from_numpy(rows))
+    return result
+
+
+def _byte_norms(x: torch.Tensor) -> torch.Tensor:
+    norms = torch.zeros(len(x), dtype=torch.float64, device=x.device)
+    for tile in x.split(_BYTE_TILE, dim=1):
+        norms.add_(tile.float().square_().sum(dim=1))
+    return norms
+
+
+def _byte_squared_distances(
+    batch: torch.Tensor, reference: torch.Tensor, norms: torch.Tensor
+) -> torch.Tensor:
+    # Every partial sum is an integer at most 256 * 255**2 < 2**24.
+    # Combine tiles and subtract the common terms only in double precision.
+    squared = norms.expand(len(batch), -1).clone()
+    for start in range(0, reference.shape[1], _BYTE_TILE):
+        cols = slice(start, start + _BYTE_TILE)
+        squared.add_(batch[:, cols].float() @ reference[:, cols].float().T, alpha=-2)
+    return squared.add_(_byte_norms(batch)[:, None])
 
 
 def _block_sizes(
@@ -34,6 +78,7 @@ def _block_sizes(
     metric: str,
     device: str,
     screen: bool = False,
+    packed: bool = False,
 ) -> tuple[int, int]:
     """Return query and reference row limits, keeping headroom for CUDA workspaces."""
     queries = min(n, batch_size)
@@ -43,6 +88,11 @@ def _block_sizes(
     free, _ = torch.cuda.mem_get_info(device)
     budget = free * 3 // 4
     row = max(1, features) * dtype.itemsize
+    pair = dtype.itemsize
+    if packed:
+        # Packed coordinates, one expanded tile and a squared norm per row.
+        row = features + 4 * min(features, _BYTE_TILE) + 8
+        pair = 8 + 4  # Double accumulator and the current float32 product.
     if metric == "cosine":
         row *= 2  # Normalization temporarily holds the original and normalized block.
     if screen:
@@ -59,9 +109,11 @@ def _block_sizes(
     if screen:
         candidates += 32 * (k + _EXTRA + 1)
     references = n
-    if n * row + n * dtype.itemsize + candidates > budget:
+    if n * row + n * pair + candidates > budget:
         references = min(n, budget // (2 * row))
-    per_query = references * dtype.itemsize + candidates
+    per_query = references * pair + candidates
+    if packed:
+        per_query += 4 * min(features, _BYTE_TILE) + 8
     if references < n:
         # Allow for the previous top-k, concatenation and selection buffers.
         per_query += row + 5 * candidates
@@ -158,10 +210,17 @@ def _screened_neighbors(
 
 
 def _batch_neighbors(
-    batch: torch.Tensor, reference: torch.Tensor, offset: int, k: int, metric: str
+    batch: torch.Tensor,
+    reference: torch.Tensor,
+    offset: int,
+    k: int,
+    metric: str,
+    byte_norms: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     if metric == "cosine":
         distances = (batch @ reference.T).clamp_(-1, 1).neg_().add_(1)
+    elif byte_norms is not None:
+        distances = _byte_squared_distances(batch, reference, byte_norms)
     else:
         distances = _direct(batch, reference)
 
@@ -206,12 +265,17 @@ def exact_knn_pytorch_batched(
     if backend == "mps" and double:
         raise ValueError("Use CPU or CUDA for float64 neighbor searches")
     features = data.shape[1]
-    screen = (
+    can_multiply = (
         backend == "cuda"
         and metric == "euclidean"
         and not double
         and not torch.is_autocast_enabled()
         and torch.get_float32_matmul_precision() == "highest"
+    )
+    packed = can_multiply and features > 0 and _byte_valued(data)
+    screen = (
+        can_multiply
+        and not packed
         and n > k + _EXTRA
         and 0 < (k + _EXTRA) * features * 8 <= _GATHER_BYTES
     )
@@ -219,13 +283,16 @@ def exact_knn_pytorch_batched(
         double = True
     dtype = torch.float64 if double else torch.float32
     batch_size, block = _block_sizes(
-        n, features, k, batch_size, dtype, metric, device, screen
+        n, features, k, batch_size, dtype, metric, device, screen, packed
     )
     log(
-        f"[torchknn] device={device}, dtype={dtype}, queries={batch_size}, references={block}"
+        f"[torchknn] device={device}, dtype={dtype}, queries={batch_size}, "
+        f"references={block}, packed={packed}"
     )
 
     def load_rows(start: int, end: int) -> torch.Tensor:
+        if packed:
+            return _byte_rows(data[start:end], device)
         rows = np.ascontiguousarray(data[start:end])
         x = torch.as_tensor(rows, dtype=dtype, device=device)
         return F.normalize(x, p=2, dim=1, eps=1e-12) if metric == "cosine" else x
@@ -237,6 +304,7 @@ def exact_knn_pytorch_batched(
     distances = torch.empty((n, k), dtype=result_dtype, device="cpu")
     for base in range(0, n, block):
         reference = load_rows(base, base + block)
+        byte_norms = _byte_norms(reference) if packed else None
         screening = None
         if screen and len(reference) > k + _EXTRA:
             center = reference.mean(dim=0)
@@ -249,7 +317,7 @@ def exact_knn_pytorch_batched(
             batch = reference[start:end] if block == n else load_rows(start, end)
             if screening is None:
                 values, idx = _batch_neighbors(
-                    batch, reference, start - base, k, metric
+                    batch, reference, start - base, k, metric, byte_norms
                 )
             else:
                 values, idx = _screened_neighbors(
@@ -265,6 +333,11 @@ def exact_knn_pytorch_batched(
                     min(k, candidates.shape[1]), largest=False
                 )
                 idx = torch.cat((old_idx, idx), dim=1).gather(1, order)
+            if packed and base + block >= n:
+                # Rank exact squares across all blocks. Only the final winners
+                # need square roots, and self is now guaranteed to be first.
+                values[:, 0] = 0
+                values.sqrt_()
             indices[start:end, : idx.shape[1]] = idx
             distances[start:end, : values.shape[1]] = values
         del reference, screening

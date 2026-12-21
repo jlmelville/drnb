@@ -22,23 +22,34 @@ neighbors = calculate_neighbors(
 
 ## Distances and ties
 
-- `euclidean` ranks neighbors using direct coordinate differences in float64 on CPU and CUDA.
-  MPS uses float32.
+- `euclidean` ranks neighbors in float64 on CPU and CUDA. MPS uses float32.
 - `cosine` returns one minus the inner product of normalized rows. A zero vector has distance
   one to every other row.
 - Column zero contains the query itself at distance zero, even when multiple rows coincide.
   Other ties can be returned in any order. Use `include_self=False` in `calculate_neighbors`
   to request only other points.
 
-For float32 Euclidean data, CUDA can use matrix multiplication to rule out distant points.
+For Euclidean searches on CUDA, the runner checks whether every input value is an integer
+from 0 through 255. Images saved as float32 qualify because float32 preserves every byte
+value exactly. The check uses the features after preprocessing. A single fractional or
+out-of-range value rules out this optimization. No rounding or rescaling is needed.
+
+For qualifying inputs, the runner stores one byte per coordinate on the GPU. It computes
+dot products and squared norms in tiles of at most 256 coordinates. Each partial sum is
+at most `256 × 255² = 16,646,400`, below the exact integer limit of float32. The runner adds
+these sums in float64 before computing Euclidean distances. Only the working tiles need
+expansion to float32. The saved features and the graph format stay the same.
+
+For other float32 Euclidean data, CUDA can use matrix multiplication to rule out distant points.
 It centers a screening copy and computes conservative lower bounds in small groups of features.
 It then measures the leading candidates directly in double precision on the original coordinates.
 If the first excluded bound could beat the last selected neighbor, it checks every reference in
 that block for the query. Tight clusters can therefore take longer. The extra candidates affect
 speed only.
 
-Float64 Euclidean inputs and `method_kwds={"use_float64": True}` use direct differences for
-every pair. This is also a useful cross-check. Cosine keeps the input precision by default and
+Both optimizations require full float32 matrix precision with autocast disabled. Float64
+Euclidean inputs and `method_kwds={"use_float64": True}` use direct differences for every
+pair. This is also a useful cross-check. Cosine keeps the input precision by default and
 supports the same double-precision option. Distances are stored as float32 after ranking, so
 two different distances may look equal in the result.
 

@@ -30,8 +30,82 @@ class TestTorchKNN(unittest.TestCase):
             self.assertTrue(0 < r < 120_024)
             self.assertTrue(0 < q <= 256)
             self.assertLess(((q + r) * 8192 + q * r) * 8, free)
+            q, r = sizes(
+                17_736,
+                196_608,
+                151,
+                1024,
+                torch.float64,
+                "euclidean",
+                "cuda",
+                packed=True,
+            )
+            self.assertEqual((q, r), (1024, 17_736))
+            self.assertLess(r * 196_608 + q * r * 12, free * 3 // 4)
             with self.assertRaisesRegex(ValueError, "Insufficient"):
                 sizes(1, free, 1, 1, torch.float64, "euclidean", "cuda")
+
+    def test_byte_values_require_exact_match_across_all_chunks(self):
+        eligible = plugin["_byte_valued"]
+        x = np.zeros((1025, 1024), dtype=np.float32, order="F")
+        x[-1, -1] = 255
+        self.assertTrue(eligible(x))
+        self.assertTrue(eligible(x.astype(np.uint8)))
+        for value in (-1, 256, 1 + np.finfo(np.float32).eps, np.nan, np.inf):
+            with self.subTest(value=value):
+                x[-1, -1] = value
+                self.assertFalse(eligible(x))
+
+    def test_byte_tiles_preserve_single_pixel_differences(self):
+        # A full dot product here exceeds the exact integer range of float32.
+        x = np.full((9, 1025), 255, dtype=np.float32)
+        x[1, 256] -= 1
+        x[2, -1] -= 1
+        x[3, :512] -= 2
+        x[4] = 0
+        x[5, 255:257] -= 1
+        x[6:, 1] -= [2, 3, 4]
+        pixels = x.astype(np.int64)
+        truth = ((pixels[:, None] - pixels[None, :]) ** 2).sum(axis=2)
+        for device in ["cpu"] + (["cuda"] if torch.cuda.is_available() else []):
+            with self.subTest(device=device):
+                ref = plugin["_byte_rows"](x, device)
+                norms = plugin["_byte_norms"](ref)
+                squared = plugin["_byte_squared_distances"](ref[1:6], ref, norms)
+                np.testing.assert_array_equal(squared.cpu(), truth[1:6])
+
+    @unittest.skipUnless(torch.cuda.is_available(), "requires CUDA")
+    def test_cuda_byte_dispatch_and_block_merge(self):
+        x = np.full((11, 1025), 255, dtype=np.float32)
+        x[0] = 0
+        x[1, 0] = 254
+        x[7, 0] = 253
+        x[8, -1] = 0
+        x[9, 1] = 254
+        # For query 0, distances differing by one squared unit must be
+        # compared before conversion to float32, including across blocks.
+        x[10] = x[8]
+        x[10, -1] = 1
+        args = dict(k=5, batch_size=4, device="cuda")
+        _, expected = knn(x, **args, use_float64=True)
+        with (
+            patch.dict(knn.__globals__, _block_sizes=lambda *args: (4, 3)),
+            patch(
+                "torch.cdist", side_effect=AssertionError("unexpected direct search")
+            ),
+        ):
+            for data in (x, x.astype(np.uint8)):
+                idx, dist = knn(data, **args)
+                np.testing.assert_array_equal(idx[:, 0], np.arange(len(data)))
+                np.testing.assert_array_equal(dist, expected)
+                np.testing.assert_array_equal(idx[0, 1:3], [8, 10])
+        with patch.dict(knn.__globals__, _byte_rows=self.fail):
+            knn(x, **args, use_float64=True)
+            knn(x, **args, metric="cosine")
+            with patch("torch.get_float32_matmul_precision", return_value="high"):
+                knn(x, **args)
+            x[-1, -1] = 0.5
+            knn(x, **args)
 
     def test_screened_distances_and_uncertain_cutoffs(self):
         # Run the screening kernel on CPU too, so it is tested without CUDA.
