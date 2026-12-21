@@ -66,12 +66,11 @@ protocols for the plugin runner contracts.
 
 ### Optional packages
 
-#### Faiss
+#### Nearest neighbors
 
-With a recent CUDA update to
-12.2, I have finally successfully [built Faiss with GPU support on WSL2 with Ubuntu](https://gist.github.com/jlmelville/9b4f0d91ede13bff18d26759140709f9)
-and a Pascal-era card (GTX 1080). Unfortunately, generating nearest neighbors is a lot slower
-without it.
+For new exact Euclidean and cosine searches, drnb tries a prepared
+[TorchKNN](nn-plugins/torchknn/README.md) runner first. [Faiss](nn-plugins/faiss/README.md)
+is optional. You can reuse saved neighbor graphs without installing either plugin.
 
 #### ncvis
 
@@ -81,13 +80,14 @@ it should not be treated as a required install on every machine.
 ## First embedding
 
 Set [`DRNB_HOME`](docs/environment-variables.md) to an existing directory where drnb can write
-datasets and results. From the repository root, try PCA on scikit-learn's built-in Iris data
-with just the core install.
+datasets and results. To use the same collection on several computers, see
+[Sharing datasets and experiments](docs/shared-data.md).
+
+From the repository root, try PCA on scikit-learn's built-in Iris data with just the core
+install. This example uses a temporary directory for one command.
 
 ```bash
-export DRNB_HOME="$HOME/dev/drnbhome"
-mkdir -p "$DRNB_HOME"
-uv run --locked python - <<'PY'
+DRNB_HOME="$(mktemp -d)" uv run --locked python - <<'PY'
 from sklearn.datasets import load_iris
 from drnb.embed.pipeline import embed
 

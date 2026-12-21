@@ -4,7 +4,7 @@ These are the `DRNB_` environment variables a user can set to change runtime beh
 
 | Variable | Default | What it does / when to set it |
 | --- | --- | --- |
-| `DRNB_HOME` | _required_ | Root directory for datasets and artifacts. Commands fail if unset. Example: `export DRNB_HOME=~/drnb-data`. |
+| `DRNB_HOME` | _required_ | Existing directory for datasets and results, e.g. `export DRNB_HOME=~/drnb-data`. To [share a home](shared-data.md), set the path separately on each computer. |
 | `DRNB_PLUGIN_KEEP_TMP` | `false` | Keep each plugin workspace instead of deleting it after a run. Set to `1` when debugging plugin outputs or inspecting the serialized request/inputs. Useful for debugging. |
 | `DRNB_PLUGIN_SANDBOX_INPUTS` | `false` | Copy inputs into the plugin workspace instead of letting plugins read from data under `DRNB_HOME`. Possibly helpful if you are debugging an embedding method or need to copy everything somewhere else for closer examination. |
 | `DRNB_PLUGINS_ROOT` | `plugins` folder inside the repo (or package) | Override the directory where plugins are discovered and launched. Point this at an external plugins checkout if you keep plugins separate from the main repo. |

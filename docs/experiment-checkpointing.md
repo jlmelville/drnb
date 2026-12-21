@@ -8,8 +8,10 @@ Use a fresh name for a new comparison. Calling `Experiment(name=...)` creates
 an empty experiment even if that directory exists. Running it can replace the
 saved task list and results.
 
-To resume after the first checkpoint, set `DRNB_HOME` to the original home
-and reopen the saved experiment with its printed name.
+To resume after the first checkpoint, set `DRNB_HOME` to the directory containing
+the saved datasets and experiments. On [another computer](shared-data.md), use
+that computer's path to the same folder and wait for sync to finish. Reopen
+the saved experiment with its printed name.
 
 ```python
 from drnb.experiment import read_experiment
