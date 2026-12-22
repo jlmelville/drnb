@@ -6,13 +6,16 @@ from collections.abc import Mapping
 from dataclasses import asdict, is_dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from drnb.eval.factory import create_evaluators
-from drnb.io.dataset import DATA_SUFFIX, TARGET_SUFFIX
+from drnb.io.dataset import DATA_SUFFIX, TARGET_SUFFIX, prepared_input_digest
 from drnb.util import as_action_list
+
+if TYPE_CHECKING:
+    from drnb.embed.context import EmbedContext
 
 EXPERIMENT_FORMAT_VERSION = 2
 RESULT_FORMAT_VERSION = 1
@@ -21,6 +24,34 @@ MANIFEST_JSON = "manifest.json"
 RUN_STATUS_COMPLETED = "completed"
 RUN_STATUS_MISSING = "missing"
 RUN_STATUS_PARTIAL_EVALS = "evals_partial"
+
+
+def matches_prepared_input(
+    ctx: EmbedContext | None,
+    digests: dict[tuple[str, Path, str], str | None] | None = None,
+    *,
+    home: Path | None = None,
+) -> bool | None:
+    """Compare known row identities, sharing metadata reads within one operation.
+
+    Reporting can proceed without live metadata. Computing a new score or fit
+    still requires the stricter input check.
+    """
+    if ctx is None or not ctx.input_digest:
+        return None
+    home = ctx.drnb_home if home is None else home
+    if home is None:
+        return None
+    if digests is None:
+        digests = {}
+    source = (ctx.dataset_name, home, ctx.data_sub_dir)
+    if source not in digests:
+        try:
+            digests[source] = prepared_input_digest(*source)
+        except (OSError, ValueError):
+            digests[source] = None
+    current = digests[source]
+    return current == ctx.input_digest if current else None
 
 
 def now_iso() -> str:

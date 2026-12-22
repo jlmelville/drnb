@@ -129,6 +129,22 @@ you load the array, for example with `exp.result(method, dataset)`.
   A resume with no work leaves an unchanged manifest alone. Changes to the
   dataset or method order are saved even when every task is complete.
 
+### When the input changes
+
+`status()` shows `input changed` when the ordered feature digest saved with a fit
+differs from the one in the dataset's `-pipeline.json`. This takes precedence
+over score progress and pending edits. On resume, `run()` warns and skips a
+completed fit with unchanged settings. If the task needs a new score or refit,
+the mismatch stops that work before it can replace the result. Restore the
+original rows to resume or use a new experiment for the changed dataset.
+
+The comparison uses each fit's source folder, including after a merge.
+If the source is offline, a moved experiment can use a local copy with a
+matching digest. Missing evidence leaves the usual progress visible. You can
+read saved scores offline. For fits with a recorded digest, new calculations
+still require matching input metadata. The check covers prepared features
+and row order. It cannot detect changes to labels or direct edits to data files.
+
 If a saved array is missing, drnb refits the task. When the remaining
 `result.json` identifies the original input, drnb checks the prepared rows
 before replacing the fit. Restore the original data or use a new experiment

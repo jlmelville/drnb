@@ -16,6 +16,7 @@ from drnb.experiment.common import (
     expected_eval_labels,
     expected_eval_labels_from_evaluators,
     json_safe,
+    matches_prepared_input,
     merge_evaluations,
     method_from_manifest,
     method_to_manifest,
@@ -157,6 +158,7 @@ class Experiment:
         """Run and checkpoint each dataset/method pair as it completes.
 
         Appending evaluations reuses matching saved coordinates and scores.
+        A known input change warns on a completed task and blocks new work on it.
         Changing the method or editing earlier evaluations can replace the fit.
         Use a new experiment name to keep the original results.
         """
@@ -169,6 +171,7 @@ class Experiment:
         checkpoint = Checkpoint(exp_dir)
         log.info("Experiment %s writing to %s", self.name, exp_dir)
         checkpointed = False
+        digests = {}
         for method, method_name in self.methods:
             pipeline = None
             method_results = self.results.setdefault(method_name, {})
@@ -182,6 +185,17 @@ class Experiment:
                     existing = existing.for_resume()
                 status, _, _, missing = result_progress(existing, expected_labels)
                 prior_sig = run_record.get("signature") if run_record else None
+                ctx = existing.get("context") if existing else None
+                if matches_prepared_input(ctx, digests) is False:
+                    message = (
+                        f"Prepared input changed for {method_name!r} on {dataset!r}. "
+                        "The saved fit is unchanged. Restore the original dataset "
+                        "or start a new experiment."
+                    )
+                    if status == RUN_STATUS_COMPLETED and prior_sig in compatible:
+                        log.warning(message)
+                        continue
+                    raise ValueError(message)
 
                 if (
                     existing is not None
@@ -220,7 +234,6 @@ class Experiment:
                         )
                     # Only a fit needs the embedding implementation. Its home can
                     # differ from the source of saved coordinates after a merge.
-                    ctx = existing.get("context") if existing else None
                     if ctx is not None and ctx.input_digest is not None:
                         prepared_input_digest(
                             dataset, self.drnb_home, expected=ctx.input_digest

@@ -8,6 +8,7 @@ from drnb.experiment.common import (
     RUN_STATUS_MISSING,
     RUN_STATUS_PARTIAL_EVALS,
     expected_eval_labels,
+    matches_prepared_input,
     recorded_signature,
     results_by_label,
     resume_signatures,
@@ -29,6 +30,7 @@ def status(experiment: Experiment):
 
     methods = [name for _, name in experiment.methods]
     expected_labels = expected_eval_labels(experiment.evaluations)
+    digests = {}
     df = pd.DataFrame(index=experiment.datasets, columns=methods)
     for config, method in experiment.methods:
         requested, compatible = resume_signatures(
@@ -39,10 +41,12 @@ def status(experiment: Experiment):
             # A saved count can match even when the definition of a score changed.
             status_value, completed, expected, _ = result_progress(res, expected_labels)
             record = experiment.run_info.get(method, {}).get(dataset)
-            if (
-                status_value != RUN_STATUS_MISSING
-                and recorded_signature(record, requested) not in compatible
-            ):
+            if res is None or status_value == RUN_STATUS_MISSING:
+                df.loc[dataset, method] = status_value
+                continue
+            if matches_prepared_input(res.get("context"), digests) is False:
+                df.loc[dataset, method] = "input changed"
+            elif recorded_signature(record, requested) not in compatible:
                 df.loc[dataset, method] = "stale"
             elif status_value == RUN_STATUS_PARTIAL_EVALS:
                 df.loc[dataset, method] = (

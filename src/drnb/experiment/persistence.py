@@ -21,6 +21,7 @@ from drnb.experiment.common import (
     eval_from_dict,
     eval_to_dict,
     json_safe,
+    matches_prepared_input,
     safe_component,
 )
 from drnb.io import get_path
@@ -223,6 +224,7 @@ class LazyResult(Mapping[str, Any]):
     def __init__(self, shard_dir: Path, *, drnb_home: Path | str | None = None):
         self.shard_dir = shard_dir
         self.drnb_home = Path(drnb_home) if drnb_home is not None else None
+        self._source_home: Path | None = None
         self._values: dict[str, Any] = {}
         self._complete = False
 
@@ -241,7 +243,16 @@ class LazyResult(Mapping[str, Any]):
     def __getitem__(self, key: str) -> Any:
         if not self._complete and key not in self._values:
             self._values[key] = self._read_entry(self._entries[key])
-        return self._values[key]
+        value = self._values[key]
+        if key == "context" and self._source_home is not None and value is not None:
+            # A moved experiment can use matching local rows. A disconnected
+            # source still takes precedence as soon as it is available again.
+            value.drnb_home = self._source_home
+            if not self._source_home.exists() and matches_prepared_input(
+                value, home=self.drnb_home
+            ):
+                value.drnb_home = self.drnb_home
+        return value
 
     @property
     def _index(self) -> dict:
@@ -298,18 +309,11 @@ class LazyResult(Mapping[str, Any]):
                 if ctx is None:
                     return None
                 ctx.input_digest = entry.get("input_digest")
-                # An implicit home belongs to the opened experiment. A moved
-                # source can fall back to that home only with an input check.
-                if self.drnb_home is not None and (
-                    ctx.drnb_home is None
-                    or ctx.drnb_home == Path(".")
-                    or (
-                        ctx.input_digest is not None
-                        and ctx.drnb_home != self.drnb_home
-                        and not ctx.drnb_home.exists()
-                    )
-                ):
-                    ctx.drnb_home = self.drnb_home
+                if self.drnb_home is not None:
+                    if ctx.drnb_home is None or ctx.drnb_home == Path("."):
+                        ctx.drnb_home = self.drnb_home
+                    elif ctx.input_digest and ctx.drnb_home != self.drnb_home:
+                        self._source_home = ctx.drnb_home
                 return ctx
             case "eval_result":
                 return eval_from_dict(entry["value"])

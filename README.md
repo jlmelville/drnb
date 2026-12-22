@@ -186,12 +186,16 @@ use a new dataset name or refresh all saved graphs, triplets and labels together
 pipeline stages replacements of prepared datasets, so allow space for a second copy during
 the write. Start a new experiment after changing the rows.
 
-For numeric features prepared and embedded with this version, drnb checks the ordered
-features recorded by the data pipeline before adding scores to a saved fit or plotting
-diagnostics from live data. If they differ, you can still read the original scores with
-`exp.to_df()` and plot the saved coordinates with `plot_embedding(result["coords"])`.
-Restore the original input to resume. Older checkpoints, custom feature files and edits
-outside the data pipeline lack this protection.
+For numeric features prepared and embedded with this version, `exp.status()` shows
+`input changed` when the data pipeline records different features or row order.
+Resuming a completed fit warns and keeps the saved result. Restore the original
+input before adding scores or plotting diagnostics from live data. To use the
+changed rows, start a new experiment.
+
+You can still read the original scores with `exp.to_df()` and plot the saved
+coordinates with `plot_embedding(result["coords"])` offline. A `completed` status
+describes the saved work. The check needs both input records and cannot detect
+edits made outside the data pipeline.
 
 Keep older experiments for reference. Before computing new scores or diagnostics
 on saved coordinates, check that the original features and row order still match.
