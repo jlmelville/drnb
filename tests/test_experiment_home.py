@@ -35,6 +35,31 @@ def test_experiment_reads_and_writes_in_explicit_home(monkeypatch, tmp_path, hom
     assert not (default / "experiments").exists()
 
 
+@pytest.mark.parametrize("home_type", [str, Path])
+def test_read_experiment_selects_and_keeps_the_requested_home(
+    tmp_path, monkeypatch, home_type
+):
+    default = tmp_path / "default"
+    other = tmp_path / "other"
+    monkeypatch.setenv("DRNB_HOME", str(default))
+    for home, n in ((default, 5), (other, 8)):
+        (home / "data").mkdir(parents=True)
+        np.save(home / "data/toy-data.npy", np.arange(3 * n).reshape(n, 3))
+        trial = Experiment(name="same", datasets=["toy"], drnb_home=home)
+        trial.add_method("pca")
+        trial.run()
+
+    monkeypatch.chdir(tmp_path)
+    selected = read_experiment("same", drnb_home=home_type("other"))
+    monkeypatch.chdir(default)
+    assert selected.drnb_home == other
+    assert selected.result("pca", "toy")["coords"].shape == (8, 2)
+    assert read_experiment("same").result("pca", "toy")["coords"].shape == (5, 2)
+    selected.save("copy")
+    assert (other / "experiments/copy/manifest.json").exists()
+    assert not (default / "experiments/copy").exists()
+
+
 def test_merged_scores_follow_each_saved_home_without_cached_triplets(
     monkeypatch, tmp_path
 ):

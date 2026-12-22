@@ -641,10 +641,10 @@ class Experiment:
 
 
 def read_experiment(
-    experiment_name: str,
+    experiment_name: str, *, drnb_home: Path | str | None = None
 ) -> Experiment:
-    """Read an experiment from the repository using the v2 manifest/shard format."""
-    manifest = manifest_path(experiment_name, None, create=False)
+    """Reopen a saved experiment in the specified home or the current DRNB_HOME."""
+    manifest = manifest_path(experiment_name, drnb_home, create=False)
     if not manifest.exists():
         raise FileNotFoundError(f"No manifest found for experiment '{experiment_name}'")
     log.info("Reading experiment %s from %s", experiment_name, manifest.parent)

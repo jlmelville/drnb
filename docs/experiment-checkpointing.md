@@ -14,10 +14,8 @@ chains such as `exp.add_method(["pca", "rescale"], name="scaled")`. The optional
 after reopening. To run a callable directly, pass it to `create_pipeline()`
 or `standard_eval()` in `drnb.embed.pipeline`.
 
-To resume after the first checkpoint, set `DRNB_HOME` to the directory containing
-the saved datasets and experiments. On [another computer](shared-data.md), use
-that computer's path to the same folder and wait for sync to finish. Reopen
-the saved experiment with its printed name.
+To resume after the first checkpoint, reopen the experiment by its printed
+name. By default, drnb looks under `experiments/` in your current `DRNB_HOME`.
 
 ```python
 from drnb.experiment import read_experiment
@@ -25,6 +23,13 @@ from drnb.experiment import read_experiment
 experiment = read_experiment("my-comparison")
 experiment.run()
 ```
+
+If you have two collections with an experiment of the same name, specify which
+one to open with `read_experiment("my-comparison", drnb_home="/path/to/collection")`.
+Use the folder containing `experiments/` and `data/`. Subsequent runs and saves
+use that collection even if you change `DRNB_HOME`. On
+[another computer](shared-data.md), use its local path to the same folder
+and wait for sync to finish before resuming.
 
 If a refit stops unexpectedly, reopen the experiment and check its settings
 before resuming. The last published checkpoint may still have the previous
