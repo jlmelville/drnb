@@ -20,12 +20,27 @@ experiment = read_experiment("my-comparison")
 experiment.run()
 ```
 
+If a refit stops unexpectedly, reopen the experiment and check its settings
+before resuming. The last published checkpoint may still have the previous
+settings. Reapply any unsaved changes before calling `run()`. If the new
+checkpoint was published, an unchanged `run()` skips the completed fit.
+
 ## Storage Layout
 
 All files live under `DRNB_HOME/experiments/<name>/`:
 - `manifest.json` – top-level metadata and per-(method,dataset) run info.
-- `results/<method>/<dataset>/result.json` – shard metadata listing stored fields and how to load them.
-- `results/<method>/<dataset>/*.npz` – arrays (e.g., `coords.npz`) stored alongside `result.json`.
+- Each task's `shard` path in the manifest selects either `results/<method>/<dataset>/`
+  or `results-2/<method>/<dataset>/`. Both store `result.json` and the array files.
+
+When replacing a fit, drnb writes to the other directory and switches the
+manifest with a single file replacement. Allow space for a second copy of
+the tasks being replaced together. An interruption can leave both directories
+on disk. Only the manifest determines which one to read. A later replacement
+reuses the inactive directory.
+
+Copy the whole experiment between computers and use a version of drnb that
+recognizes both paths. Earlier readers can reject a `results-2` path. Finish
+writing and syncing on one computer before opening the experiment on another.
 
 If you copy or rename an experiment directory, open it with its new name.
 For example, `archive = read_experiment("archive")` loads results from

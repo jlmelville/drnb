@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import shutil
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -21,6 +20,7 @@ from drnb.experiment.common import (
     recorded_signature,
 )
 from drnb.experiment.persistence import (
+    Checkpoint,
     LazyResult,
     experiment_storage_state,
     load_result_shard,
@@ -256,26 +256,18 @@ def merge_experiments(
     collect_from(exp1, first_pass=True)
     collect_from(exp2, first_pass=False)
 
-    merged._storage_dir(merged_name)
+    checkpoint = Checkpoint(merged._storage_dir(merged_name))
     for method_name, dataset in writes:
-        path = merged._write_result_shard(
+        path = checkpoint.write(
             method_name, dataset, merged.results[method_name][dataset]
         )
         merged.run_info[method_name][dataset]["shard"] = str(path)
     for method_name, dataset, source in copies:
-        dest = shard_dir(
-            merged_name,
-            merged_home,
-            method_name,
-            dataset,
-            merged.run_info[method_name][dataset],
-            create=False,
+        path = checkpoint.copy(method_name, dataset, source)
+        merged.run_info[method_name][dataset]["shard"] = str(path)
+        merged.results[method_name][dataset] = LazyResult(
+            checkpoint.directory / path, drnb_home=merged_home
         )
-        if dest.exists():
-            shutil.rmtree(dest)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(source, dest)
-        merged.results[method_name][dataset] = LazyResult(dest, drnb_home=merged_home)
 
-    merged._write_manifest({})
+    merged._write_manifest({}, checkpoint)
     return merged

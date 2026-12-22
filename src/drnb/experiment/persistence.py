@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from collections.abc import Collection, Iterator, Mapping
 from dataclasses import asdict, is_dataclass
 from functools import cached_property
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Any
 
 import numpy as np
@@ -22,6 +24,10 @@ from drnb.experiment.common import (
     safe_component,
 )
 from drnb.io import get_path
+from drnb.log import log
+
+# A replacement uses the other tree until the manifest points to it.
+_SHARD_ROOTS = ("results", "results-2")
 
 
 def experiment_dir(
@@ -67,8 +73,10 @@ def _check_storage_names(
                 )
 
     check(base, [exp_dir.name])
-    if methods:
-        results = exp_dir / "results"
+    if not methods:
+        return
+    for root in _SHARD_ROOTS:
+        results = exp_dir / root
         check(results, methods)
         for method in methods:
             check(results / safe_component(method), datasets)
@@ -104,14 +112,104 @@ def shard_dir(
     create: bool = True,
 ) -> Path:
     exp_dir = experiment_dir(exp_name, drnb_home, create=create)
+    return _shard_path(exp_dir, method_name, dataset, run_record)
+
+
+def _shard_path(
+    exp_dir: Path,
+    method_name: str,
+    dataset: str,
+    run_record: dict | None,
+    *,
+    alternate: bool = False,
+) -> Path:
     shard_rel = run_record.get("shard") if run_record else None
-    expected = Path("results") / safe_component(method_name) / safe_component(dataset)
-    if shard_rel and Path(shard_rel) != expected:
-        raise ValueError(f"Unexpected shard path {shard_rel!r}, expected {expected}")
-    path = exp_dir / expected
-    if path.resolve() != exp_dir.resolve() / expected:
+    task = Path(safe_component(method_name)) / safe_component(dataset)
+    first, second = (Path(root) / task for root in _SHARD_ROOTS)
+    relative = Path(shard_rel) if shard_rel else first
+    if relative not in (first, second):
+        raise ValueError(f"Unexpected shard path {shard_rel!r} for {task}")
+    if alternate:
+        relative = second if relative == first else first
+    path = exp_dir / relative
+    if path.resolve() != exp_dir.resolve() / relative:
         raise ValueError(f"Shard path follows a symlink: {path}")
     return path
+
+
+class Checkpoint:
+    """Write each changed task once, keeping the published files until commit."""
+
+    def __init__(self, directory: Path):
+        self.directory = directory.absolute()
+        self._replaced: list[Path] = []
+
+    @cached_property
+    def _published(self) -> dict:
+        # A fresh experiment or an overwrite merge can have different run
+        # records from the destination. Only its saved manifest owns the files.
+        try:
+            data = (self.directory / MANIFEST_JSON).read_bytes()
+        except FileNotFoundError:
+            return {}
+        return json.loads(data).get("run_info", {})
+
+    def _destination(self, method: str, dataset: str) -> Path:
+        record = self._published.get(method, {}).get(dataset)
+        path = _shard_path(self.directory, method, dataset, record)
+        if record is not None:
+            self._replaced.append(path)
+            path = _shard_path(self.directory, method, dataset, record, alternate=True)
+        if path.exists():
+            # An interrupted attempt can leave an unpublished directory.
+            shutil.rmtree(path)
+        return path
+
+    def write(self, method: str, dataset: str, result: dict) -> Path:
+        path = self._destination(method, dataset)
+        _write_result_shard(path, result)
+        return path.relative_to(self.directory)
+
+    def copy(self, method: str, dataset: str, source: Path) -> Path:
+        path = self._destination(method, dataset)
+        shutil.copytree(source, path)
+        return path.relative_to(self.directory)
+
+    def discard(self, method: str, dataset: str, record: dict | None) -> None:
+        """Clear the published task and any remnant of an interrupted write."""
+        for alternate in (False, True):
+            self._replaced.append(
+                _shard_path(
+                    self.directory, method, dataset, record, alternate=alternate
+                )
+            )
+
+    def publish(self, manifest: dict, *, updated: bool) -> None:
+        path = self.directory / MANIFEST_JSON
+        payload = json.dumps(manifest, indent=2).encode("utf-8")
+        if (
+            not updated
+            and not self._replaced
+            and path.is_file()
+            and path.read_bytes() == payload
+        ):
+            return
+        with NamedTemporaryFile(
+            dir=self.directory, prefix=".manifest-", delete_on_close=False
+        ) as tmp:
+            tmp.write(payload)
+            tmp.close()
+            os.replace(tmp.name, path)
+
+        # Once published, a cleanup failure cannot undo the commit.
+        for path in self._replaced:
+            try:
+                shutil.rmtree(path)
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                log.warning("Could not remove previous result %s: %s", path, exc)
+        self._replaced.clear()
 
 
 def _array_stat(path: Path) -> dict[str, int]:
@@ -238,18 +336,8 @@ def has_coordinates(result: dict | LazyResult) -> bool:
     return "coords" in result
 
 
-def write_result_shard(
-    exp_name: str,
-    drnb_home: Path | str | None,
-    method_name: str,
-    dataset: str,
-    embed_result: dict,
-    run_record: dict | None,
-) -> Path:
-    shard_dir_path = shard_dir(
-        exp_name, drnb_home, method_name, dataset, run_record, create=True
-    )
-    shard_dir_path.mkdir(parents=True, exist_ok=True)
+def _write_result_shard(shard_dir_path: Path, embed_result: dict) -> None:
+    shard_dir_path.mkdir(parents=True)
 
     entries: dict[str, dict] = {}
     for key, value in embed_result.items():
@@ -285,8 +373,6 @@ def write_result_shard(
     meta = {"version": RESULT_FORMAT_VERSION, "entries": entries}
     with open(shard_dir_path / RESULT_JSON, "w", encoding="utf-8") as f:
         json.dump(meta, f, indent=2)
-    exp_dir = experiment_dir(exp_name, drnb_home, create=True)
-    return shard_dir_path.relative_to(exp_dir)
 
 
 def load_result_shard(shard_dir_path: Path) -> dict:

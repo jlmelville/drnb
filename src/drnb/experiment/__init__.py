@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 from drnb.embed import check_embed_method, get_embedder_name
 from drnb.experiment.common import (
     EXPERIMENT_FORMAT_VERSION,
-    MANIFEST_JSON,
     RUN_STATUS_COMPLETED,
     RUN_STATUS_PARTIAL_EVALS,
     expected_eval_labels,
@@ -26,12 +25,12 @@ from drnb.experiment.common import (
 )
 from drnb.experiment.merge import merge_experiments
 from drnb.experiment.persistence import (
+    Checkpoint,
     LazyResult,
     experiment_dir,
     experiment_storage_state,
     manifest_path,
     shard_dir,
-    write_result_shard,
 )
 from drnb.experiment.report import (
     plot as plot_report,
@@ -43,7 +42,6 @@ from drnb.experiment.report import (
     to_df as to_df_report,
 )
 from drnb.experiment.runner import result_progress, run_missing_evaluations
-from drnb.io import get_path
 from drnb.io.dataset import prepared_input_digest
 from drnb.log import log
 from drnb.util import dts_to_str
@@ -152,19 +150,6 @@ class Experiment:
         )
         return LazyResult(shard_path, drnb_home=self.drnb_home)
 
-    def _write_result_shard(
-        self, method_name: str, dataset: str, embed_result: dict
-    ) -> Path:
-        run_record = self.run_info.get(method_name, {}).get(dataset)
-        return write_result_shard(
-            self.name,
-            self.drnb_home,
-            method_name,
-            dataset,
-            embed_result,
-            run_record,
-        )
-
     def run(self):
         """Run and checkpoint each dataset/method pair as it completes.
 
@@ -177,6 +162,7 @@ class Experiment:
         expected_labels = expected_eval_labels(self.evaluations)
         self._warn_if_existing()
         exp_dir = self._storage_dir(self.name)
+        checkpoint = Checkpoint(exp_dir)
         log.info("Experiment %s writing to %s", self.name, exp_dir)
         checkpointed = False
         for method, method_name in self.methods:
@@ -236,7 +222,7 @@ class Experiment:
                     if isinstance(existing, LazyResult):
                         existing = existing.materialize()
                     embed_result = run_missing_evaluations(
-                        pipeline, dataset, existing, missing, expected_labels
+                        pipeline, dataset, existing.copy(), missing, expected_labels
                     )
                 else:
                     # A changed signature refits in the experiment's home, which
@@ -249,10 +235,7 @@ class Experiment:
                     log.info("Running %s on %s", method_name, dataset)
                     embed_result = pipeline.run(dataset)
 
-                method_results[dataset] = embed_result
-                shard_path = self._write_result_shard(
-                    method_name, dataset, embed_result
-                )
+                shard_path = checkpoint.write(method_name, dataset, embed_result)
                 status_update, completed_update, expected_update, _ = result_progress(
                     embed_result, expected_labels
                 )
@@ -269,12 +252,13 @@ class Experiment:
                     version_info=embed_result.get("version_info"),
                 )
 
-                self._write_manifest(run_info_updates)
+                self._write_manifest(run_info_updates, checkpoint)
+                method_results[dataset] = embed_result
                 checkpointed = True
 
         if not checkpointed:
             # An empty experiment or a change of display order still needs saving.
-            self._write_manifest({})
+            self._write_manifest({}, checkpoint)
 
     def _update_run_info(
         self,
@@ -304,54 +288,46 @@ class Experiment:
             entry["version_info"] = json_safe(version_info)
         run_info_updates[method_name][dataset] = entry
 
-    def _write_manifest(self, run_info_updates: dict):
-        if run_info_updates:
-            for method_name, datasets in run_info_updates.items():
-                if method_name not in self.run_info:
-                    self.run_info[method_name] = {}
-                self.run_info[method_name].update(datasets)
-        # Keep subsequent writes and cleanup in the same home, even after a chdir.
-        self.drnb_home = get_path(self.drnb_home).absolute()
-        exp_dir = experiment_dir(self.name, self.drnb_home, create=True)
+    def _write_manifest(self, run_info_updates: dict, checkpoint: Checkpoint):
+        run_info = self.run_info.copy()
+        for method_name, datasets in run_info_updates.items():
+            run_info[method_name] = run_info.get(method_name, {}) | datasets
+        exp_dir = checkpoint.directory
         manifest = {
             "format_version": EXPERIMENT_FORMAT_VERSION,
-            "name": self.name,
+            "name": exp_dir.name,
             "datasets": self.datasets,
             "methods": [
                 {"name": name, "method": method_to_manifest(method)}
                 for method, name in self.methods
             ],
             "evaluations": json_safe(self.evaluations),
-            "run_info": self.run_info,
+            "run_info": run_info,
         }
-        path = exp_dir / MANIFEST_JSON
-        payload = json.dumps(manifest, indent=2).encode("utf-8")
-        if not run_info_updates and path.is_file() and path.read_bytes() == payload:
-            return
-        path.write_bytes(payload)
+        checkpoint.publish(manifest, updated=bool(run_info_updates))
+        # Keep subsequent writes and cleanup in the same home, even after a chdir.
+        self.drnb_home = exp_dir.parents[1]
+        self.name = exp_dir.name
+        self.run_info = run_info
 
     def clear_task(self, method_name: str, dataset: str):
         """Drop a single shard and run record so the pair will rerun on the next `run`."""
         run_record = self.run_info.get(method_name, {}).get(dataset)
-        shard_dir_path = shard_dir(
-            self.name, self.drnb_home, method_name, dataset, run_record, create=False
-        )
-        experiment_dir(
+        exp_dir = experiment_dir(
             self.name,
             self.drnb_home,
-            create=False,
             methods=[method_name],
             datasets=[dataset],
         )
-        if shard_dir_path.exists():
-            shutil.rmtree(shard_dir_path)
+        checkpoint = Checkpoint(exp_dir)
+        checkpoint.discard(method_name, dataset, run_record)
         if method_name in self.run_info:
             self.run_info[method_name].pop(dataset, None)
         if method_name in self.results:
             self.results[method_name].pop(dataset, None)
             if not self.results[method_name]:
                 self.results.pop(method_name, None)
-        self._write_manifest({})
+        self._write_manifest({}, checkpoint)
 
     def clear_method(self, method_name: str):
         """Drop all shards and run records for a method so every dataset reruns."""
@@ -389,7 +365,7 @@ class Experiment:
         expected_labels = expected_eval_labels(self.evaluations)
         if target != self.name and experiment_storage_state(target, self.drnb_home)[0]:
             raise ValueError(f"Destination experiment already exists: {target}")
-        self._storage_dir(target)
+        checkpoint = Checkpoint(self._storage_dir(target))
         run_info_updates: dict[str, dict[str, dict[str, Any]]] = {}
         copies: list[tuple[LazyResult, Path]] = []
         for method, method_name in self.methods:
@@ -408,14 +384,7 @@ class Experiment:
                             copies.append((result, dest))
                         continue
                     result = result.materialize()
-                shard_path = write_result_shard(
-                    target,
-                    self.drnb_home,
-                    method_name,
-                    dataset,
-                    result,
-                    run_record,
-                )
+                shard_path = checkpoint.write(method_name, dataset, result)
                 status_update, completed_update, expected_update, _ = result_progress(
                     result, expected_labels
                 )
@@ -432,8 +401,7 @@ class Experiment:
                         result.get("version_info") if isinstance(result, dict) else None
                     ),
                 )
-        self.name = target
-        self._write_manifest(run_info_updates)
+        self._write_manifest(run_info_updates, checkpoint)
         for result, dest in copies:
             result.shard_dir = dest
 

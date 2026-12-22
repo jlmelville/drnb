@@ -1,5 +1,6 @@
 import json
 import logging
+import multiprocessing
 import os
 import shutil
 from pathlib import Path
@@ -122,6 +123,118 @@ def test_resume_writes_the_manifest_only_when_needed(tmp_path, monkeypatch):
     reopened.datasets.reverse()
     reopened.run()
     assert read_experiment("trial").datasets == ["two", "one"]
+
+
+def _interrupt_refit():
+    trial = read_experiment("trial")
+    trial.methods = read_experiment("reference").methods
+
+    def interrupt(run_info_updates, checkpoint=None):
+        # Exit without running exception handlers or temporary-file cleanup.
+        shard = run_info_updates["randproj"]["sample"]["shard"]
+        path = Path(os.environ["DRNB_HOME"]) / "experiments/trial" / shard
+        assert (path / "result.json").is_file() and (path / "coords.npz").is_file()
+        os._exit(55)
+
+    trial._write_manifest = interrupt
+    trial.run()
+
+
+def test_interrupted_refit_keeps_the_published_fit(tmp_path, monkeypatch):
+    from drnb.embed.pipeline import EmbedderPipeline
+    from drnb.io.pipeline import create_data_pipeline
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    data = np.random.default_rng(66).normal(size=(64, 9)).astype("float32")
+    create_data_pipeline("npy").run("sample", data)
+
+    def fit(name, seed):
+        exp = Experiment(name=name, datasets=["sample"], evaluations=["gs"])
+        exp.add_method("randproj", params={"random_state": seed})
+        exp.add_method("pca")
+        exp.run()
+        return exp
+
+    original = fit("trial", 11)
+    replacement = fit("reference", 22)
+    assert original.to_df().iloc[0, 0] != replacement.to_df().iloc[0, 0]
+    child = multiprocessing.get_context("spawn").Process(target=_interrupt_refit)
+    child.start()
+    child.join()
+    assert child.exitcode == 55
+
+    def check(expected):
+        saved = read_experiment("trial")
+        assert saved.methods == expected.methods
+        assert saved.status().eq("completed").all().all()
+        assert saved.to_df().equals(expected.to_df())
+        for method in ("randproj", "pca"):
+            np.testing.assert_array_equal(
+                saved.result(method, "sample")["coords"],
+                expected.result(method, "sample")["coords"],
+            )
+
+    check(original)
+    fits = []
+    embed = EmbedderPipeline._embed
+
+    def count(self, *args, **kwargs):
+        fits.append(self.embed_method_name)
+        return embed(self, *args, **kwargs)
+
+    monkeypatch.setattr(EmbedderPipeline, "_embed", count)
+    trial = read_experiment("trial")
+    trial.run()
+    assert not fits
+    trial.methods = replacement.methods
+    trial.run()
+    check(replacement)
+    read_experiment("trial").run()
+    assert fits == ["randproj"]
+
+
+@pytest.mark.parametrize("interruption", ["array", "index"])
+def test_interrupted_save_preserves_both_tasks(tmp_path, monkeypatch, interruption):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    exp = Experiment(name="trial", datasets=["one", "two"])
+    exp.add_method("pca")
+    exp.results = {"pca": {ds: {"coords": np.ones((3, 2))} for ds in exp.datasets}}
+    exp.save()
+    for result in exp.results["pca"].values():
+        result["coords"] *= 2
+
+    # Stop partway through the second task, after the first is fully written.
+    save, dump = np.savez_compressed, json.dump
+
+    def write_array(path, **kwargs):
+        if path.parent.name == "two":
+            path.write_bytes(b"PK")
+            raise OSError("partial array")
+        save(path, **kwargs)
+
+    def write_index(meta, file, **kwargs):
+        if Path(file.name).parent.name == "two":
+            file.write("{")
+            raise OSError("partial index")
+        dump(meta, file, **kwargs)
+
+    with monkeypatch.context() as patch:
+        if interruption == "array":
+            patch.setattr(np, "savez_compressed", write_array)
+        else:
+            patch.setattr(json, "dump", write_index)
+        with pytest.raises(OSError, match=f"partial {interruption}"):
+            exp.save()
+
+    original = read_experiment("trial")
+    for ds in exp.datasets:
+        np.testing.assert_array_equal(original.result("pca", ds)["coords"], 1)
+    exp.save()
+    read_experiment("trial").save("copy")
+    for name in ("trial", "copy"):
+        saved = read_experiment(name)
+        for ds in exp.datasets:
+            np.testing.assert_array_equal(saved.result("pca", ds)["coords"], 2)
 
 
 def test_missing_array_preserves_the_input_check(tmp_path, monkeypatch):
@@ -677,7 +790,9 @@ def test_shard_dir_defaults_when_shard_path_missing(monkeypatch, tmp_path):
         "dummy": {"ds1": {"status": "missing", "signature": "sig", "shard": ""}}
     }
     res = {"coords": np.array([[0.0, 0.0]]), "context": None}
-    shard_rel = exp._write_result_shard("dummy", "ds1", res)
+    exp.results = {"dummy": {"ds1": res}}
+    exp.save()
+    shard_rel = exp.run_info["dummy"]["ds1"]["shard"]
     expected_dir = tmp_path / "experiments" / "exp-shard" / shard_rel
     assert expected_dir.is_dir()
     assert "results" in expected_dir.parts

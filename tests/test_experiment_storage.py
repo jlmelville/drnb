@@ -1,3 +1,7 @@
+import json
+import os
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -35,6 +39,20 @@ def test_shard_path_cannot_follow_a_link_to_another_experiment(tmp_path):
     link.symlink_to(other, target_is_directory=True)
     with pytest.raises(ValueError, match="symlink"):
         shard_dir("exp", tmp_path, "pca", "toy", None)
+
+
+def test_replacement_cannot_follow_a_link_to_another_experiment(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    exp = _save_pca("trial", 1)
+    _save_pca("other", 2)
+    root = tmp_path / "experiments"
+    (root / "trial/results-2").symlink_to(
+        root / "other/results", target_is_directory=True
+    )
+    with pytest.raises(ValueError, match="symlink"):
+        exp.save()
+    np.testing.assert_array_equal(_read_coords("other"), [[2, 1]])
+    np.testing.assert_array_equal(_read_coords("trial"), [[1, 1]])
 
 
 def _save_pca(name, value, *, whiten=False):
@@ -98,6 +116,35 @@ def test_merge_replaces_saved_settings_alongside_results(monkeypatch, tmp_path):
     np.testing.assert_array_equal(saved.result("pca", "toy")["coords"], [[1, 1]])
     np.testing.assert_array_equal(saved.result("other", "toy")["coords"], [[2, 1]])
     saved.run()  # Both fits are complete. No source data is available to refit.
+
+
+def test_failed_manifest_replacement_preserves_merge_destination(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    source = _save_pca("source", 1)
+    previous = _save_pca("dest", 3, whiten=True)
+    empty = Experiment(name="empty")
+    manifest = tmp_path / "experiments/dest/manifest.json"
+    before = manifest.read_bytes()
+
+    def fail_replace(src, dst):
+        assert dst == manifest and Path(src).parent == manifest.parent
+        assert (
+            json.loads(Path(src).read_bytes())["methods"]
+            != json.loads(before)["methods"]
+        )
+        raise OSError("manifest replacement failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", fail_replace)
+        with pytest.raises(OSError, match="manifest replacement failed"):
+            merge_experiments(source, empty, name="dest", overwrite=True)
+
+    assert manifest.read_bytes() == before
+    assert read_experiment("dest").methods == previous.methods
+    np.testing.assert_array_equal(_read_coords("dest"), [[3, 1]])
+    merge_experiments(source, empty, name="dest", overwrite=True)
+    assert read_experiment("dest").methods == source.methods
+    np.testing.assert_array_equal(_read_coords("dest"), [[1, 1]])
 
 
 def test_merge_checks_case_aliases_before_overwriting(monkeypatch, tmp_path):
