@@ -86,6 +86,28 @@ def test_merge_checks_each_target_column_separately(tmp_path, monkeypatch):
     )
 
 
+def test_adding_a_column_preserves_saved_scores_from_a_partial_evaluator(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    first = ("lp", {"n_neighbors": [1, 2], "label_id": "first"})
+    exp = _pairs(tmp_path, "source", evaluations=[first])
+    scores = exp.result("pca", "pairs")["evaluations"]
+    scores.pop()
+    # Repeating the evaluator to fill k=2 also produces a new k=1 result.
+    scores[0].info["note"] = "original"
+    exp.save()
+    pending = read_experiment("source")
+    pending.add_evaluations(("lp", {"n_neighbors": 1, "label_id": "second"}))
+    assert pending.status().iloc[0, 0] == "evals_partial(1/3)"
+    pending.run()
+    saved = read_experiment("source").result("pca", "pairs")["evaluations"]
+    assert saved[0] == scores[0]
+    assert saved[1].label == "lpb-2-col=first"
+    assert saved[2].label == "lpb-1-col=second"
+    assert saved[2].value == 0
+
+
 def test_old_label_headings_use_the_recorded_selector(tmp_path, monkeypatch):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
     for column in ("first", "second"):

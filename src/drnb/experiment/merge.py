@@ -18,6 +18,7 @@ from drnb.experiment.common import (
     now_iso,
     param_signature,
     recorded_signature,
+    resume_signatures,
 )
 from drnb.experiment.persistence import (
     Checkpoint,
@@ -182,9 +183,13 @@ def merge_experiments(
     def collect_from(exp_src: Experiment, *, first_pass: bool):
         for method, method_name in exp_src.methods:
             merged.results.setdefault(method_name, {})
-            requested = param_signature(method, exp_src.evaluations)
+            requested, compatible = resume_signatures(
+                method, exp_src.evaluations, exp_src.run_info.get(method_name, {})
+            )
             combined = param_signature(method, merged.evaluations)
-            donor_request = param_signature(method, exp1.evaluations)
+            donor_request, donor_compatible = resume_signatures(
+                method, exp1.evaluations, exp1.run_info.get(method_name, {})
+            )
             for dataset, res in exp_src.results.get(method_name, {}).items():
                 # Handle a shared task once, before replacing any destination files.
                 if first_pass and dataset in exp2.results.get(method_name, {}):
@@ -208,12 +213,12 @@ def merge_experiments(
                 # Only extend an unchanged task to the union of evaluations.
                 # A pending edit on either side cannot certify an old score.
                 additional = []
-                if not first_pass and signature == requested:
+                if not first_pass and signature in compatible:
                     donor = exp1.run_info.get(method_name, {}).get(dataset)
                     first = exp1.results.get(method_name, {}).get(dataset)
                     if (
                         first is not None
-                        and recorded_signature(donor, donor_request) == donor_request
+                        and recorded_signature(donor, donor_request) in donor_compatible
                     ):
                         additional = _transferable_scores(
                             first,
@@ -245,7 +250,7 @@ def merge_experiments(
                     version_info = materialized.get("version_info")
                 merged.run_info.setdefault(method_name, {})[dataset] = {
                     "status": status,
-                    "signature": combined if signature == requested else signature,
+                    "signature": combined if signature in compatible else signature,
                     "updated_at": now_iso(),
                     "shard": str(shard_rel) if shard_rel else "",
                     "evals_completed": completed,

@@ -693,7 +693,7 @@ def test_resume_and_replot_keep_scores_with_their_input_rows(monkeypatch, tmp_pa
     with pytest.raises(ValueError, match="toy"):
         plot_embedding(old, backend="plotly", color_by=metric)
 
-    # Adding a metric changes the run signature and would overwrite the old fit.
+    # A new score must use the same rows that produced the saved coordinates.
     saved.add_evaluations([("rpc", {"random_state": 42})])
     with pytest.raises(ValueError, match="toy"):
         saved.run()
@@ -716,6 +716,8 @@ def test_resume_and_replot_keep_scores_with_their_input_rows(monkeypatch, tmp_pa
 
 def test_partial_eval_rerun_only_missing(monkeypatch, tmp_path):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/ds1-data.npy", np.zeros((1, 1)))
 
     calls = []
 
@@ -732,15 +734,6 @@ def test_partial_eval_rerun_only_missing(monkeypatch, tmp_path):
 
     def _create_pipeline(**kwargs):
         class DummyPipeline:
-            def __init__(self):
-                self.evaluators = [DummyEvaluator("ev1"), DummyEvaluator("ev2")]
-
-                class Reader:
-                    def read_data(self, dataset):
-                        return np.zeros((1, 1)), None
-
-                self.reader = Reader()
-
             def run(self, dataset):
                 return {
                     "coords": np.array([[0.0, 0.0]]),
@@ -752,19 +745,22 @@ def test_partial_eval_rerun_only_missing(monkeypatch, tmp_path):
 
         return DummyPipeline()
 
-    monkeypatch.setattr("drnb.embed.pipeline.create_pipeline", _create_pipeline)
     monkeypatch.setattr(
-        "drnb.experiment.expected_eval_labels", lambda _: ["ev1", "ev2"]
+        "drnb.experiment.create_evaluators",
+        lambda _: [DummyEvaluator("ev1"), DummyEvaluator("ev2")],
     )
 
     exp = Experiment(name="exp-partial-evals")
     exp.add_method(("dummy", {"params": {}}), name="dummy")
     exp.add_dataset("ds1")
 
-    exp.run()
+    with monkeypatch.context() as installed:
+        installed.setattr("drnb.embed.pipeline.create_pipeline", _create_pipeline)
+        exp.run()
     assert calls == []  # pipeline provided ev1; no extra evals run
 
     calls.clear()
+    # Scoring works even when the original embedding method is unavailable.
     exp.run()
     # Only missing ev2 should be evaluated
     assert calls == ["ev2"]

@@ -8,9 +8,9 @@ from drnb.experiment.common import (
     RUN_STATUS_MISSING,
     RUN_STATUS_PARTIAL_EVALS,
     expected_eval_labels,
-    param_signature,
     recorded_signature,
     results_by_label,
+    resume_signatures,
     short_col,
 )
 from drnb.experiment.persistence import has_coordinates
@@ -31,7 +31,9 @@ def status(experiment: Experiment):
     expected_labels = expected_eval_labels(experiment.evaluations)
     df = pd.DataFrame(index=experiment.datasets, columns=methods)
     for config, method in experiment.methods:
-        requested = param_signature(config, experiment.evaluations)
+        requested, compatible = resume_signatures(
+            config, experiment.evaluations, experiment.run_info.get(method, {})
+        )
         for dataset in experiment.datasets:
             res = experiment.results.get(method, {}).get(dataset)
             # A saved count can match even when the definition of a score changed.
@@ -39,7 +41,7 @@ def status(experiment: Experiment):
             record = experiment.run_info.get(method, {}).get(dataset)
             if (
                 status_value != RUN_STATUS_MISSING
-                and recorded_signature(record, requested) != requested
+                and recorded_signature(record, requested) not in compatible
             ):
                 df.loc[dataset, method] = "stale"
             elif status_value == RUN_STATUS_PARTIAL_EVALS:

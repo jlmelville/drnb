@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from typing import Any
+from pathlib import Path
+
+import numpy as np
 
 from drnb.embed.context import read_features_from_ctx
-from drnb.eval.base import evaluate_embedding
+from drnb.eval.base import EmbeddingEval, evaluate_embedding
 from drnb.experiment.common import (
     RUN_STATUS_COMPLETED,
     RUN_STATUS_MISSING,
@@ -13,6 +15,7 @@ from drnb.experiment.common import (
     merge_eval_results_by_label,
 )
 from drnb.experiment.persistence import LazyResult, has_coordinates
+from drnb.io import read_data
 
 
 def result_progress(
@@ -33,15 +36,17 @@ def result_progress(
 
 
 def run_missing_evaluations(
-    pipeline: Any,
+    evaluators: list[EmbeddingEval],
     dataset: str,
     embed_result: dict,
     missing_labels: set[str],
     expected_labels: list[str],
+    *,
+    drnb_home: Path | str | None,
 ) -> dict:
     filtered_evaluators = [
         ev
-        for ev in pipeline.evaluators
+        for ev in evaluators
         if any(label in missing_labels for label in labels_for_evaluator(ev))
     ]
     if not filtered_evaluators:
@@ -51,9 +56,10 @@ def run_missing_evaluations(
         # Use the recorded source for features and samples, even for older fits.
         x = read_features_from_ctx(ctx)
     else:
-        x = pipeline.reader.read_data(dataset)[0]
+        x = np.asarray(read_data(dataset, drnb_home=drnb_home))
     new_evals = evaluate_embedding(filtered_evaluators, x, embed_result, ctx=ctx)
     existing_evals = embed_result.get("evaluations", [])
-    merged = merge_eval_results_by_label(existing_evals, new_evals, expected_labels)
+    # A multi-output evaluator can return a score that was already saved.
+    merged = merge_eval_results_by_label(new_evals, existing_evals, expected_labels)
     embed_result["evaluations"] = merged
     return embed_result

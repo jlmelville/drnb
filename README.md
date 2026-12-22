@@ -196,8 +196,12 @@ outside the data pipeline lack this protection.
 Keep older experiments for reference. Before computing new scores or diagnostics
 on saved coordinates, check that the original features and row order still match.
 If you cannot establish that, prepare the data again and fit the methods you need
-under a new experiment name. Changing the evaluation list and calling `exp.run()`
-can refit a method and replace its saved result.
+under a new experiment name.
+
+To [add a score to a saved fit](docs/experiment-checkpointing.md#adding-a-score),
+reopen the experiment, call `exp.add_evaluations(...)` and then `exp.run()`.
+With the method and earlier evaluations unchanged, drnb keeps the coordinates
+and existing scores. Editing or removing an evaluation can still trigger a refit.
 
 When merging experiments, keep each fit's source folder available for missing scores
 and diagnostics. Different inputs can produce identical projected coordinates.

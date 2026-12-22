@@ -157,6 +157,28 @@ def param_signature(method: Any, evaluations: list[Any]) -> str:
     return hashlib.sha1(serialized.encode("utf-8")).hexdigest()
 
 
+def resume_signatures(
+    method: Any, evaluations: list[Any], records: dict[str, dict]
+) -> tuple[str, set[str]]:
+    """Return the requested signature and the saved signatures it can extend.
+
+    Each dataset can be at a different checkpoint. Verify the method and every
+    earlier evaluation together, since the manifest can contain pending edits.
+    Check shorter lists only when needed, once per method across datasets.
+    """
+    requested = param_signature(method, evaluations)
+    compatible = {requested}
+    pending = {entry.get("signature") for entry in records.values()} - {requested, None}
+    for length in reversed(range(len(evaluations))):
+        if not pending:
+            break
+        prior = param_signature(method, evaluations[:length])
+        if prior in pending:
+            compatible.add(prior)
+            pending.remove(prior)
+    return requested, compatible
+
+
 def recorded_signature(record: dict | None, requested: str) -> str | None:
     """Only a newly supplied result takes its signature from current settings.
 

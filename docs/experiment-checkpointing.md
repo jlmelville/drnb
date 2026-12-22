@@ -25,6 +25,33 @@ before resuming. The last published checkpoint may still have the previous
 settings. Reapply any unsaved changes before calling `run()`. If the new
 checkpoint was published, an unchanged `run()` skips the completed fit.
 
+## Adding a score
+
+For a comparison that already has a global score, append a triplet evaluation
+and run the experiment again.
+
+```python
+from drnb.experiment import read_experiment
+
+exp = read_experiment("my-comparison")
+exp.add_evaluations(("rte", {"random_state": 42}))
+print(exp.status())
+exp.run()
+scores = exp.to_df()
+```
+
+An intact fit with one of the two scores shows `evals_partial(1/2)`. The run
+uses the saved coordinates and reads the original input for the new score.
+It keeps existing scores and the recorded embedding versions. The embedding
+plugin need only be installed for tasks that require a fit. To keep a separate
+one-score experiment, call `exp.save("with-triplets")` before `exp.run()`.
+
+Keep the method and the earlier evaluations unchanged, including their order,
+seeds and label columns. A `stale` task can refit on the next run. Restore the
+original settings or use a new name if you need to keep the previous result.
+An older checkpoint can describe the requested settings even when an older
+implementation used different defaults. New scores describe the saved fit.
+
 ## Storage Layout
 
 All files live under `DRNB_HOME/experiments/<name>/`:
@@ -82,11 +109,15 @@ you load the array, for example with `exp.result(method, dataset)`.
 
 ## Runtime Behavior
 
-- `Experiment.run()` processes each `(method, dataset)`:
-  - If no coords: run pipeline (coords + all evals), write shard, update manifest.
-  - If signature mismatches: rerun full pipeline and overwrite shard.
-  - If coords present, signature matches, and some evals are missing: reuse coords and run only the missing evals; merge into shard.
-  - If signature matches and all evals present: skip.
+- `Experiment.run()` checks each method and dataset separately. A saved signature
+  must match the method and either the full evaluation list or an unchanged
+  starting sequence of that list, which can be empty.
+  - A matching task with all scores present is skipped.
+  - A matching fit with missing scores runs only evaluators needed to fill the
+    gaps. A multi-output evaluator can return an existing score again. The
+    saved value and metadata take precedence.
+  - Missing coordinates or an incompatible or absent signature require a full
+    run, including the embedding.
 - Status values:
   - `missing`: no coords stored.
   - `evals_partial`: coords present, some evals missing (counts recorded).

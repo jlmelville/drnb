@@ -8,11 +8,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from drnb.embed import check_embed_method, get_embedder_name
+from drnb.eval.factory import create_evaluators
 from drnb.experiment.common import (
     EXPERIMENT_FORMAT_VERSION,
     RUN_STATUS_COMPLETED,
-    RUN_STATUS_PARTIAL_EVALS,
+    RUN_STATUS_MISSING,
     expected_eval_labels,
+    expected_eval_labels_from_evaluators,
     json_safe,
     merge_evaluations,
     method_from_manifest,
@@ -21,6 +23,7 @@ from drnb.experiment.common import (
     now_iso,
     param_signature,
     recorded_signature,
+    resume_signatures,
     short_col,
 )
 from drnb.experiment.merge import merge_experiments
@@ -119,7 +122,7 @@ class Experiment:
         self.datasets.append(dataset)
 
     def add_evaluations(self, evaluations: Any | list[Any]):
-        """Add one or more evaluation metrics (deduped by equality)."""
+        """Append distinct evaluations. The next run can score saved fits in place."""
         normalized = normalize_evaluations(evaluations)
         self.evaluations = merge_evaluations(self.evaluations, normalized)
 
@@ -153,13 +156,14 @@ class Experiment:
     def run(self):
         """Run and checkpoint each dataset/method pair as it completes.
 
-        A matching run can reuse saved coordinates for missing scores. Changing
-        method settings or the evaluation list can refit and replace a result.
+        Appending evaluations reuses matching saved coordinates and scores.
+        Changing the method or editing earlier evaluations can replace the fit.
         Use a new experiment name to keep the original results.
         """
         self.name = ensure_experiment_name(self.name)
         self._ensure_unique()
-        expected_labels = expected_eval_labels(self.evaluations)
+        evaluators = create_evaluators(self.evaluations)
+        expected_labels = expected_eval_labels_from_evaluators(evaluators)
         self._warn_if_existing()
         exp_dir = self._storage_dir(self.name)
         checkpoint = Checkpoint(exp_dir)
@@ -168,7 +172,9 @@ class Experiment:
         for method, method_name in self.methods:
             pipeline = None
             method_results = self.results.setdefault(method_name, {})
-            signature = param_signature(method, self.evaluations)
+            signature, compatible = resume_signatures(
+                method, self.evaluations, self.run_info.get(method_name, {})
+            )
             for dataset in self.datasets:
                 run_record = self.run_info.get(method_name, {}).get(dataset)
                 existing = method_results.get(dataset)
@@ -177,44 +183,20 @@ class Experiment:
                 status, _, _, missing = result_progress(existing, expected_labels)
                 prior_sig = run_record.get("signature") if run_record else None
 
-                if status == RUN_STATUS_COMPLETED and prior_sig == signature:
-                    log.info(
-                        "Skipping %s on %s (already completed)",
-                        method_name,
-                        dataset,
-                    )
-                    continue
-
-                if prior_sig is not None and prior_sig != signature:
-                    log.info(
-                        "Rerunning %s on %s due to signature mismatch (prior=%s current=%s)",
-                        method_name,
-                        dataset,
-                        prior_sig,
-                        signature,
-                    )
-
-                if pipeline is None:
-                    from drnb.embed.pipeline import create_pipeline
-
-                    pipeline = create_pipeline(
-                        method=method,
-                        data_config={"drnb_home": Path(self.drnb_home)}
-                        if self.drnb_home is not None
-                        else None,
-                        eval_metrics=self.evaluations,
-                        plot=False,
-                        verbose=self.verbose,
-                    )
-
                 if (
-                    status == RUN_STATUS_PARTIAL_EVALS
-                    and prior_sig == signature
-                    and existing
-                    and missing
+                    existing is not None
+                    and status != RUN_STATUS_MISSING
+                    and prior_sig in compatible
                 ):
+                    if status == RUN_STATUS_COMPLETED:
+                        log.info(
+                            "Skipping %s on %s (already completed)",
+                            method_name,
+                            dataset,
+                        )
+                        continue
                     log.info(
-                        "Reusing coords for %s on %s; computing %d missing evaluations",
+                        "Reusing coordinates for %s on %s to compute %d missing scores",
                         method_name,
                         dataset,
                         len(missing),
@@ -222,15 +204,38 @@ class Experiment:
                     if isinstance(existing, LazyResult):
                         existing = existing.materialize()
                     embed_result = run_missing_evaluations(
-                        pipeline, dataset, existing.copy(), missing, expected_labels
+                        evaluators,
+                        dataset,
+                        existing.copy(),
+                        missing,
+                        expected_labels,
+                        drnb_home=self.drnb_home,
                     )
                 else:
-                    # A changed signature refits in the experiment's home, which
-                    # can differ from the original source after a merge.
+                    if prior_sig is not None and prior_sig not in compatible:
+                        log.info(
+                            "Rerunning %s on %s due to changed settings",
+                            method_name,
+                            dataset,
+                        )
+                    # Only a fit needs the embedding implementation. Its home can
+                    # differ from the source of saved coordinates after a merge.
                     ctx = existing.get("context") if existing else None
                     if ctx is not None and ctx.input_digest is not None:
                         prepared_input_digest(
                             dataset, self.drnb_home, expected=ctx.input_digest
+                        )
+                    if pipeline is None:
+                        from drnb.embed.pipeline import create_pipeline
+
+                        pipeline = create_pipeline(
+                            method=method,
+                            data_config={"drnb_home": Path(self.drnb_home)}
+                            if self.drnb_home is not None
+                            else None,
+                            eval_metrics=self.evaluations,
+                            plot=False,
+                            verbose=self.verbose,
                         )
                     log.info("Running %s on %s", method_name, dataset)
                     embed_result = pipeline.run(dataset)
