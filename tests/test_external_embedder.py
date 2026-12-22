@@ -142,3 +142,40 @@ def test_reordered_features_never_use_the_default_graph(tmp_path, suffix):
     assert Path(request.input.x_path) == expected
     np.testing.assert_array_equal(np.load(expected), selected, strict=True)
     assert not request.options.use_precomputed_knn
+
+
+def test_embedding_plugin_cannot_receive_legacy_annoy_distances(tmp_path):
+    x = np.eye(3)
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", x)
+    ctx = EmbedContext("toy", "demo", drnb_home=tmp_path)
+    workspace = PluginWorkspace(tmp_path / "work", True, "demo")
+    workspace.path.mkdir()
+
+    def inputs():
+        request, _ = ExternalEmbedder(method="demo").build_plugin_workspace(
+            workspace=workspace,
+            x=x,
+            params={"metric": "cosine"},
+            ctx=ctx,
+            use_knn=True,
+            use_sandbox=False,
+            keep_tmp=False,
+        )
+        return request.input.neighbors
+
+    folder = tmp_path / "nn"
+    folder.mkdir()
+    idx = np.array([[0, 1, 2], [1, 2, 0], [2, 0, 1]])
+    dist = np.array([[0.0, 1.0, 1.0]] * 3)
+    np.save(folder / "toy.3.cosine.approximate.annoy.idx.npy", idx)
+    np.save(folder / "toy.3.cosine.approximate.annoy.dist.npy", np.sqrt(2 * dist))
+    assert inputs() == PluginNeighbors()
+
+    # Plugins prefer the widest available pair, so leave the old pair in place.
+    np.save(folder / "toy.2.cosine.approximate.annoy-v2.idx.npy", idx[:, :2])
+    np.save(folder / "toy.2.cosine.approximate.annoy-v2.dist.npy", dist[:, :2])
+    pair = inputs()
+    assert pair.idx_path and pair.dist_path
+    np.testing.assert_array_equal(np.load(pair.idx_path), idx[:, :2])
+    np.testing.assert_array_equal(np.load(pair.dist_path), dist[:, :2])

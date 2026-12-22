@@ -55,6 +55,49 @@ It reads `output.response_path` and loads the result arrays from the returned `r
 The cache records the backend that produced the result. The brute-force `pynndescentbf`
 backend is exact. The graph search `pynndescent` is approximate.
 
+## Annoy cosine caches
+
+For `metric="cosine"`, Annoy searches by angular distance. The runner squares that
+distance and divides by two to return cosine distance. The order of neighbors is
+unchanged for a given search. The host requires `"distance_metric": "cosine"` in
+the Annoy response when requesting these distances, so an older runner cannot
+populate the corrected cache.
+
+- Older `*.cosine.approximate.annoy.*` files can supply neighbor IDs alone.
+  Their distances are ignored, including when passing files to embedding plugins.
+- New pairs use `*.cosine.approximate.annoy-v2.idx.npy` and the matching
+  `.dist.npy` file. The same distinction applies to CSV, NPZ and pickle.
+  Request `method="annoy"` as before. Keep the old files intact.
+
+Update each checkout, including WSL, and restart Python or the notebook kernel.
+Check `DRNB_NN_PLUGINS_ROOT` and any custom runner in `plugins.toml`. In WSL,
+use the Linux environment and [check the mounted data path](shared-data.md#set-the-path).
+For an explicit search, drnb launches the bundled runner with `uv run --locked`.
+
+To rebuild a missing pair, use the same prepared rows in the same order and the
+original search settings. This example uses a private copy of the dataset in
+`DRNB_HOME` and the default Annoy settings. The width includes the self column.
+
+```python
+from drnb.io import read_data
+from drnb.neighbors.compute import get_neighbors
+
+x = read_data("sample", as_numpy=True)
+graph = get_neighbors("sample", 15, metric="cosine", method="annoy", data=x)
+cached = get_neighbors("sample", 15, metric="cosine", method="annoy")
+print(cached.info.dist_path)
+```
+
+A sufficiently wide corrected graph can already answer the request.
+`cache=False` disables writes but still allows reads. For a shared graph,
+let both files finish syncing before another machine reads them.
+
+If an embedding used the old distances, refit it in a new experiment and rerun
+its scores. Resuming a completed experiment can reuse the original coordinates.
+If only a diagnostic used the distances, regenerate that diagnostic. An ID-only
+score on unchanged coordinates and identical neighbor IDs is unaffected by the
+unit change. No rebuild is needed for Euclidean graphs.
+
 ## Sample request (zero-copy)
 
   {

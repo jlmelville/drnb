@@ -172,6 +172,10 @@ the original data before reusing a fit.
 Neighbor graphs can be saved as NPY, NPZ, pickle or CSV. Include `"npy"` in
 `file_types` for embedding plugins that read the graph directly.
 
+Older Annoy cosine graphs contain angular distances. Update drnb and its Annoy runner
+on each machine before rebuilding these graphs. See [Annoy cosine caches](docs/nn-plugin-protocol.md#annoy-cosine-caches)
+for the file names and when to rerun an experiment.
+
 Use the stored spelling of dataset, experiment and method names. On a case-insensitive
 volume, names like `RP` and `rp` would write to the same directory. If an old experiment
 has conflicting names, keep the original folder intact and rerun the comparison under

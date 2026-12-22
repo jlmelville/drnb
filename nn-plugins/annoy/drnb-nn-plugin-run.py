@@ -70,7 +70,14 @@ def _handler(req: NNPluginRequest) -> dict:
             delayed(getnns)(i) for i in range(X.shape[0])
         )
 
+    if metric == "cosine":
+        # Annoy returns the Euclidean distance between unit vectors.
+        np.square(distances, out=distances)
+        distances *= 0.5
+
     result = save_neighbors_npz(req.output.result_path, indices, distances)  # type: ignore[arg-type]
+    # Let the host distinguish these values from older runners' angular output.
+    result["distance_metric"] = metric
     return result
 
 

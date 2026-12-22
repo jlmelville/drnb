@@ -289,3 +289,39 @@ def test_overlap_curve_defaults_to_supplied_neighbor_width():
     curve = create_overlap_curve(raw_idx, scores, components=[1])
     # The last row shares only self. The other three match both neighbors.
     assert curve["overlap_big_big"].tolist() == [7 / 8]
+
+
+@pytest.mark.parametrize("fmt", ["npy", "npz", "pkl", "csv"])
+def test_old_annoy_cosine_cache_is_only_a_source_of_ids(tmp_path, fmt):
+    # The unversioned files store angular distances. The IDs are still valid.
+    name = "toy.v1"
+    idx = np.array([[0, 1, 2], [1, 0, 2], [2, 1, 0]])
+    cosine = np.array([[0, 0.5, 1.5], [0, 0.5, 1], [0, 1, 1.5]])
+    legacy = tmp_path / "toy.v1.3.cosine.approximate.annoy.idx.npy"
+    np.save(legacy, idx)
+    np.save(nbrinfo.idx_to_dist(legacy), np.sqrt(2 * cosine))
+    before = {p: p.read_bytes() for p in tmp_path.iterdir()}
+
+    def read(**options):
+        return nbrinfo.read_neighbors(
+            tmp_path, name, n_neighbors=2, metric="cosine", **options
+        )
+
+    ids = read(method="annoy", require_distance=False)
+    assert ids and ids.dist is None
+    np.testing.assert_array_equal(ids.idx, idx[:, :2])
+    assert read(method="annoy") is None
+    assert read(exact=False) is None
+
+    info = nbrinfo.NbrInfo(name, 3, "cosine", False, "annoy", True, None, None)
+    corrected = nbrinfo.NearestNeighbors(idx, info, cosine)
+    nbrinfo.write_neighbors(tmp_path, corrected, file_types=[fmt])
+    for path, contents in before.items():
+        assert path.read_bytes() == contents
+    # Even an ID-only read should use the corrected pair once available.
+    ids = read(method="annoy", require_distance=False)
+    assert ids and ids.info and ids.info.idx_path != legacy
+    for graph in (read(method="annoy"), read(exact=False)):
+        assert graph and graph.info and graph.info.method == "annoy"
+        np.testing.assert_array_equal(graph.idx, idx[:, :2])
+        np.testing.assert_array_equal(graph.dist, cosine[:, :2])

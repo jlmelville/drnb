@@ -25,6 +25,10 @@ __all__ = [
 # Prefer directly reusable NumPy files when the same graph has several exports.
 _FORMATS = ("npy", "pkl", "npz", "csv")
 
+# Keep corrected pairs separate from old angular distances, including for
+# embedding plugins that open both files directly.
+_ANNOY_COSINE = "annoy-v2"
+
 
 @dataclass
 class NbrInfo:
@@ -50,12 +54,15 @@ class NbrInfo:
         return nn_suffix(self.dist_path) if self.dist_path else self._suffix("dist")
 
     def _suffix(self, nn_component: str) -> str:
+        method = self.method
+        if method == "annoy" and self.metric == "cosine":
+            method = _ANNOY_COSINE
         return "." + ".".join(
             [
                 str(self.n_nbrs),
                 self.metric,
                 self.neighbor_type,
-                self.method,
+                method,
                 nn_component,
             ]
         )
@@ -154,15 +161,23 @@ def nbr_info_from_path(path: Path) -> NbrInfo | None:
         return None
     method = items[4]
     dist_path = idx_to_dist(path)
+    if not dist_path.exists():
+        dist_path = None
+    if metric == "cosine":
+        if method == _ANNOY_COSINE:
+            method = "annoy"
+        elif method == "annoy":
+            # An angular graph can still answer an index-only request.
+            dist_path = None
     return NbrInfo(
         name=name,
         n_nbrs=n_nbrs,
         metric=metric,
         exact=exact,
         method=method,
-        has_distances=dist_path.exists(),
+        has_distances=dist_path is not None,
         idx_path=path,
-        dist_path=dist_path if dist_path.exists() else None,
+        dist_path=dist_path,
     )
 
 
@@ -227,6 +242,8 @@ def find_candidate_neighbors_info(
         return (
             prefer_npy and suffix != ".npy",
             not info.exact,
+            # Use the same IDs as distance consumers when a corrected pair exists.
+            metric == "cosine" and info.method == "annoy" and not info.has_distances,
             -info.n_nbrs if n_neighbors is None else info.n_nbrs,
             _FORMATS.index(suffix[1:]),
         )

@@ -164,7 +164,7 @@ jobs:
           - name: annoy
             workspace: nn-plugins/annoy
             python: "3.13.14"
-            kind: nearest-neighbor
+            kind: host
           - name: hnsw
             workspace: nn-plugins/hnsw
             python: "3.13.14"
@@ -219,11 +219,6 @@ jobs:
         if: matrix.kind == 'embedder'
         working-directory: ${{ matrix.workspace }}
         run: uv run --locked python drnb-plugin-run.py --help
-
-      - name: Nearest-neighbor runner import smoke
-        if: matrix.kind == 'nearest-neighbor'
-        working-directory: ${{ matrix.workspace }}
-        run: uv run --locked python drnb-nn-plugin-run.py --help
 
       - name: Check Annoy neighbor counts
         if: matrix.name == 'annoy'

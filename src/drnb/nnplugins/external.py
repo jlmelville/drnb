@@ -215,6 +215,19 @@ def _decode_result(
     if not response.get("ok", False):
         workspace.fail(f"plugin error: {response.get('message', 'unknown')}")
 
+    # A custom runner can lag behind the host. Never cache its angular output
+    # under the filename reserved for corrected cosine distances.
+    if (
+        return_distance
+        and request.method == "annoy"
+        and request.metric == "cosine"
+        and response.get("distance_metric") != "cosine"
+    ):
+        workspace.fail(
+            "Update the Annoy runner to return verified cosine distances. "
+            "Check DRNB_NN_PLUGINS_ROOT and plugins.toml."
+        )
+
     npz_path = response["result_npz"]
     with np.load(npz_path, allow_pickle=False) as z:
         idx = z["idx"].astype(np.int32, copy=False)

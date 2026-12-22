@@ -176,3 +176,22 @@ def test_plugin_logs_can_be_suppressed(tmp_path, caplog):
     assert not any("launching:" in record.getMessage() for record in caplog.records)
     assert not any(record.name.endswith(".stdout") for record in caplog.records)
     assert not any(record.name.endswith(".stderr") for record in caplog.records)
+
+
+def test_old_annoy_runner_cannot_publish_angular_distances(tmp_path, monkeypatch):
+    from drnb.neighbors import compute
+
+    # An old runner reports success without confirming the distance units.
+    spec = _success_spec(tmp_path)
+    monkeypatch.setattr(compute, "_lookup_nn_plugin", lambda method: spec)
+    with pytest.raises(ValueError, match="Annoy.*cosine"):
+        compute.get_neighbors(
+            "toy",
+            n_neighbors=2,
+            data=np.eye(3),
+            metric="cosine",
+            method="annoy",
+            drnb_home=tmp_path,
+            quiet_plugin_failures=True,
+        )
+    assert not (tmp_path / "nn").exists()

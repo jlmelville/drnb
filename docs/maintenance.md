@@ -256,15 +256,15 @@ currently guarantee on hosted Ubuntu runners:
   `nn-plugin-sdks/drnb-nn-plugin-sdk-313`.
 - Selected lightweight plugin checks for `plugins/pacmap`, `plugins/trimap`, `plugins/tsne`,
   `plugins/umato`, `nn-plugins/annoy`, and `nn-plugins/hnsw`.
-- Plugin checks run `uv lock --check` and `uv sync --locked`. HNSW, PaCMAP, TriMap and t-SNE run
-  through the host on small synthetic arrays. The other selected runners exercise
-  `--help`. The PaCMAP workspace also runs its focused pytest suite.
+- Plugin checks run `uv lock --check` and `uv sync --locked`. Annoy, HNSW, PaCMAP, TriMap and t-SNE
+  run through the host on small synthetic arrays. Annoy also checks distinct neighbor
+  counts. UMATO exercises `--help` and PaCMAP runs its focused pytest suite.
 - The root job runs Bash syntax checks and ShellCheck on the installer. Pytest exercises the
   installer with a stand-in for uv and copies of the plugin manifests.
 
 To run the host checks locally from the repository root, use
-`UV_LOCKED=1 uv run --locked pytest integration`. This can install HNSW, PaCMAP, TriMap and t-SNE in
-their own environments. The default root suite does not run these tests.
+`UV_LOCKED=1 uv run --locked pytest integration`. This can install Annoy, HNSW, PaCMAP, TriMap
+and t-SNE in their own environments. The default root suite does not run these tests.
 
 To include a separate PyMDE check, run
 `UV_LOCKED=1 uv run --locked pytest integration/manual_pymde.py`. This can
