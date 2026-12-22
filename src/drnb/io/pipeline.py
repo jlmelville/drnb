@@ -57,10 +57,10 @@ def _prepare_target(
     target: np.ndarray | pd.DataFrame | pd.Series | None,
     dropna_index: np.ndarray,
     target_cols: list[str] | None,
-) -> pd.DataFrame | None:
-    """Match the original feature rows before filtering or exporting either table."""
+) -> tuple[pd.DataFrame | None, int | None]:
+    """Return the export table and the target count before adding index columns."""
     if target is None:
-        return None
+        return None, None
     if len(target) != len(dropna_index):
         raise ValueError(
             f"Expected one target per feature row, got {len(dropna_index)} "
@@ -76,8 +76,9 @@ def _prepare_target(
         if missing:
             raise ValueError(f"Missing target columns: {missing}")
         target = target[target_cols]
+    n_target_cols = target.shape[1]
     # Feather needs string column names and the original index as columns.
-    return target.iloc[dropna_index].rename(columns=str).reset_index()
+    return target.iloc[dropna_index].rename(columns=str).reset_index(), n_target_cols
 
 
 @dataclass
@@ -160,7 +161,7 @@ class DatasetPipeline:
         data = self.filter_data_columns(data, data_cols)
 
         data, dropna_index, n_na_rows = self.dropna(data)
-        target = _prepare_target(target, dropna_index, target_cols)
+        target, n_target_cols = _prepare_target(target, dropna_index, target_cols)
 
         # as this is potentially memory intensive, it won't be done by default
         # a value of None means "don't know", not "zero duplicates"
@@ -202,6 +203,7 @@ class DatasetPipeline:
                 ),
                 data_output_paths=published(data_output_paths),
                 target_shape=target_shape,
+                n_target_cols=n_target_cols,
                 target_output_paths=published(target_output_paths),
                 started_on=started_on,
                 created_on=created_on,
@@ -439,7 +441,7 @@ class DatasetPipeline:
     ) -> tuple[tuple[int, int] | None, list[str]]:
         """Process the target data, if any. Return the shape of the target data and the
         paths to the exported target files."""
-        prepared = _prepare_target(target, dropna_index, target_cols)
+        prepared, _ = _prepare_target(target, dropna_index, target_cols)
         return self._write_target(prepared, name, target_palette)
 
     def _write_target(
@@ -599,6 +601,7 @@ class DatasetPipelineResult:
     target_cols: list[str] | None = field(default_factory=list)
     input_digest: str | None = None
     csv_format: dict[str, dict] = field(default_factory=dict)
+    n_target_cols: int | None = None
 
 
 def create_data_pipeline(

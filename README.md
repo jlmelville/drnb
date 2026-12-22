@@ -158,10 +158,20 @@ Feather tables for labels. Use `create_default_pipeline(csv=True)` to also write
 of all four. Existing CSV files remain readable. Preparing a dataset without CSV leaves any
 older CSV copies untouched.
 
+`drnb.io.dataset.list_available_datasets(with_target=True)` lists datasets
+with matching target files. It preserves dots in names, recognizes compressed
+pickles (`.pkl.gz` and `.pkl.bz2`) and lists each dataset once across formats.
+
 Supply one target row per original feature row. The pipeline checks the row count and
 requested target columns before export. When it drops rows with missing features, it drops
 the corresponding targets by position. Use Feather for mixed labels and row IDs. The NPY
 writer rejects object arrays because reading them would require pickle.
+
+`get_dataset_info()` and `get_available_dataset_info()` report the number of
+selected target columns as `n_target_cols`. The saved `target_shape` includes
+the original index columns so you can still identify each row. For older
+records, the count is missing when the stored shape alone cannot distinguish
+labels from index columns.
 
 Keep a prepared CSV dataset with its `-pipeline.json` file. It records whether
 the CSV includes a header and the numeric feature type. For older or standalone

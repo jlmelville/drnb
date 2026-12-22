@@ -5,9 +5,11 @@ import numpy as np
 import pandas as pd
 
 from drnb.io import (
+    DATA_EXTENSIONS,
     FileExporter,
     find_data_file,
     get_drnb_home,
+    get_path,
     log,
     read_data,
     read_json,
@@ -293,7 +295,7 @@ def get_dataset_info(
 
     - n_items: the number of items in the dataset
     - n_dim: the number of dimensions in the dataset
-    - n_target_cols: the number of target columns in the dataset
+    - n_target_cols: selected target columns excluding exported index levels, if known
     - n_na_rows: the number of rows with missing values
     - scale: the scaling method used
     - dim_red: the dimensionality reduction method used
@@ -337,10 +339,16 @@ def _dataset_info_row(
 
     config = pipeline["pipeline"]
     shape = pipeline.get("data_shape", (0, 0))
+    n_target_cols = pipeline.get("n_target_cols")
     target_shape = pipeline.get("target_shape")
-    n_target_cols = None
-    if target_shape:
-        n_target_cols = 1 if len(target_shape) == 1 else target_shape[1]
+    if n_target_cols is None and target_shape:
+        # Older tables can include one or more index columns. Their width
+        # alone cannot tell us how many targets were supplied.
+        selected = pipeline.get("target_cols")
+        if isinstance(selected, list):
+            n_target_cols = len(selected)
+        elif len(target_shape) == 1:
+            n_target_cols = 1
 
     # Current pipelines store an action name or a [name, options] pair.
     scale = config.get("scale_action")
@@ -366,43 +374,37 @@ def _dataset_info_row(
 
 
 def list_available_datasets(
-    drnb_home: Path | None = None,
+    drnb_home: Path | str | None = None,
     sub_dir: str | None = "data",
     with_target: bool = False,
 ) -> list[str]:
-    """List the available datasets in the data repository specified by drnb_home and
-    the optional sub_dir. If sub_dir is None, the default is "data". If with_target is
-    True, only datasets with a corresponding target file are returned."""
+    """List datasets in supported formats without opening the files.
 
-    if drnb_home is None:
-        drnb_home = get_drnb_home()
-    data_path = drnb_home
-    if sub_dir is not None:
-        data_path = drnb_home / sub_dir
+    Search data/ by default or the repository root with sub_dir=None.
+    Set with_target to require a matching target file.
+    """
+    try:
+        folder = get_path(drnb_home, sub_dir)
+    except FileNotFoundError:
+        return []
 
-    data_suffix = "-data"
-    datasets = {
-        x.stem[: -len(data_suffix)]
-        for x in Path.glob(data_path, "*")
-        if x.stem.endswith(data_suffix)
-    }
-
+    names: dict[str, set[str]] = {DATA_SUFFIX: set()}
     if with_target:
-        target_suffix = "-target"
-        # chop off the "-target" bit
-        target_stems = {
-            t.stem[: -len(target_suffix)]
-            for t in Path.glob(data_path, "*")
-            if t.stem.endswith(target_suffix)
-        }
-        # only keep items in datasets and t_stems
-        datasets &= target_stems
-
+        names[TARGET_SUFFIX] = set()
+    for path in folder.iterdir():
+        # Keep dots in both the dataset name and extensions such as pkl.gz.
+        name, _, tail = path.name.rpartition("-")
+        kind, _, extension = tail.partition(".")
+        if name and kind in names and extension in DATA_EXTENSIONS and path.is_file():
+            names[kind].add(name)
+    datasets = names[DATA_SUFFIX]
+    if with_target:
+        datasets &= names[TARGET_SUFFIX]
     return sorted(datasets)
 
 
 def get_available_dataset_info(
-    drnb_home: Path | None = None, sub_dir: str | None = "data"
+    drnb_home: Path | str | None = None, sub_dir: str | None = "data"
 ) -> pd.DataFrame:
     """Get the dataset information for the available datasets in the data repository,
     specified by drnb_home and the optional sub_dir. The data is returned as a DataFrame
@@ -411,7 +413,7 @@ def get_available_dataset_info(
     - name: the dataset name
     - n_items: the number of items in the dataset
     - n_dim: the number of dimensions in the dataset
-    - n_target_cols: the number of target columns in the dataset
+    - n_target_cols: selected target columns excluding exported index levels, if known
     - n_na_rows: the number of rows with missing values
     - scale: the scaling method used
     - dim_red: the dimensionality reduction method used

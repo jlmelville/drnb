@@ -90,7 +90,7 @@ def ensure_suffix(
 ) -> str:
     """Ensure that the suffix is a string starting with a hyphen or period. If suffix is
     None, return default_suffix. If suffix is an empty string, return it. If suffix is a
-    list of strings, return the concatenation of the strings with a hyphen between them.
+    list of strings, join the normalized parts, skipping empty strings.
     If suffix is a string that does not start with a hyphen or period, add a hyphen to
     the beginning of the string."""
     if default_suffix is None:
@@ -100,7 +100,7 @@ def ensure_suffix(
     if suffix == "":
         return suffix
     if isinstance(suffix, (list, tuple)):
-        return "".join(s if s[0] in (".", "-", "_") else f"-{s}" for s in suffix)
+        return "".join(ensure_suffix(part) for part in suffix)
     if suffix[0] not in (".", "-", "_"):
         suffix = f"-{suffix}"
     return suffix
@@ -421,6 +421,7 @@ _DATA_READERS = (
     (read_pickle, tuple(get_pkl_ext(c).removeprefix(".") for c in _PICKLE_READ_ORDER)),
     (read_pandas_csv, ("csv",)),
 )
+DATA_EXTENSIONS = tuple(ext for _, extensions in _DATA_READERS for ext in extensions)
 
 
 def find_data_file(
@@ -436,15 +437,14 @@ def find_data_file(
     Stop before any format that an upcoming export will refresh.
     """
     try:
-        for _, extensions in _DATA_READERS:
-            for ext in extensions:
-                if ext in before:
-                    return None
-                path = get_data_file_path(
-                    name, ext, suffix, drnb_home, sub_dir, create_sub_dir=False
-                )
-                if path.exists():
-                    return path
+        for ext in DATA_EXTENSIONS:
+            if ext in before:
+                return None
+            path = get_data_file_path(
+                name, ext, suffix, drnb_home, sub_dir, create_sub_dir=False
+            )
+            if path.exists():
+                return path
     except FileNotFoundError:
         # The directory does not exist yet.
         return None

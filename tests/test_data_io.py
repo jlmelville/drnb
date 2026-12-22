@@ -10,11 +10,16 @@ from drnb.io import (
     read_parquet,
     write_csv,
     write_feather,
+    write_json,
     write_npy,
     write_parquet,
+    write_pickle,
 )
 from drnb.io.dataset import (
     get_available_dataset_info,
+    get_dataset_info,
+    list_available_datasets,
+    read_data_pipeline,
     read_dataset,
     read_target,
     require_labeled_datasets,
@@ -345,6 +350,84 @@ def test_dataset_listing_uses_selected_folder_and_handles_no_target(
     row = info.loc["toy"]
     assert (row.n_items, row.n_dim, row.n_duplicates, row.scale) == (3, 2, 1, "center")
     assert pd.isna(row.n_target_cols)
+
+
+def test_listing_matches_compressed_data_and_targets_by_full_name(tmp_path):
+    rows = np.arange(6).reshape(3, 2)
+    labels = np.array([1, 0, 1])
+    folder = tmp_path / "samples"
+    write_pickle(rows, "set.v2", "data", tmp_path, "samples", compression="gzip")
+    write_pickle(rows, "set", "data", tmp_path, "samples", compression="bz2")
+    write_pickle(labels, "set.v2", "target", tmp_path, "samples", compression="bz2")
+    write_npy(rows, "set.v2.extra", "data", tmp_path, "samples")
+    write_csv(rows, "set.v2.extra", "data", tmp_path, "samples")
+    write_pickle(
+        labels, "set.v2.extra", "target", tmp_path, "samples", compression="gzip"
+    )
+    (folder / "set-target.txt").touch()
+    (folder / "backup-data.tmp").touch()
+    (folder / "other-data.pkl.gz.bak").touch()
+    (folder / "folder-data.npy").mkdir()
+    for home in (tmp_path, str(tmp_path)):
+        assert list_available_datasets(home, "samples") == [
+            "set",
+            "set.v2",
+            "set.v2.extra",
+        ]
+        assert list_available_datasets(home, "samples", with_target=True) == [
+            "set.v2",
+            "set.v2.extra",
+        ]
+        data, target = read_dataset("set.v2", home, "samples")
+        np.testing.assert_array_equal(data, rows)
+        np.testing.assert_array_equal(target, labels)
+
+
+def test_empty_suffix_parts_do_not_hide_dotted_dataset(tmp_path):
+    rows = np.arange(6).reshape(3, 2)
+    write_npy(rows, "v.1", ["", "data", ""], tmp_path, "data")
+    assert list_available_datasets(tmp_path) == ["v.1"]
+    np.testing.assert_array_equal(read_data("v.1", drnb_home=tmp_path), rows)
+
+
+@pytest.mark.parametrize("selection", [None, ["index"], []])
+def test_target_count_excludes_exported_index_levels(tmp_path, selection):
+    rows = np.array([[0.0], [np.nan], [2.0]])
+    labels = pd.DataFrame(
+        {"index": [3, 4, 5], "class": ["a", "b", "c"]},
+        index=pd.MultiIndex.from_tuples([(4, 1), (4, 1), (9, 2)], names=["site", "id"]),
+    )
+    pipeline = create_data_pipeline("npy", target_export="feather", drnb_home=tmp_path)
+    pipeline.run("toy.v1", rows, target=labels, target_cols=selection)
+    selected = labels if selection is None else labels[selection]
+    expected = selected.iloc[[0, 2]].reset_index()
+    target = read_target("toy.v1", drnb_home=tmp_path)
+    assert isinstance(target, pd.DataFrame)
+    pd.testing.assert_frame_equal(target, expected)
+    record = read_data_pipeline("toy.v1", tmp_path)
+    assert record["target_shape"] == list(expected.shape)
+    assert record["n_target_cols"] == selected.shape[1]
+    info = get_available_dataset_info(str(tmp_path))
+    assert info.loc["toy.v1", "n_target_cols"] == selected.shape[1]
+
+
+def test_legacy_target_count_uses_only_known_columns(tmp_path):
+    for name, shape, cols in [
+        ("selected", [3, 3], ["a", "b"]),
+        ("vector", [3], None),
+        ("unknown", [3, 3], None),
+    ]:
+        record = {
+            "pipeline": {},
+            "data_shape": [3, 1],
+            "target_shape": shape,
+            "target_cols": cols,
+        }
+        write_json(record, name, "pipeline", tmp_path, "data")
+    info = get_dataset_info(["selected", "vector", "unknown"], tmp_path)
+    assert info.loc["selected", "n_target_cols"] == 2
+    assert info.loc["vector", "n_target_cols"] == 1
+    assert pd.isna(info.loc["unknown", "n_target_cols"])
 
 
 def test_category_codes_stay_aligned_with_their_samples():
