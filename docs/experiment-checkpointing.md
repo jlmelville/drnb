@@ -52,6 +52,29 @@ original settings or use a new name if you need to keep the previous result.
 An older checkpoint can describe the requested settings even when an older
 implementation used different defaults. New scores describe the saved fit.
 
+### Comparing triplet scores
+
+By default, random triplet accuracy (`rte`) and random pair correlation (`rpc`) use
+the same sampled pairs across methods and plot replays when the rows,
+sampling settings and available triplet files stay the same.
+
+| `random_state` | Saved triplets eligible for reuse | If no sample is available |
+| --- | --- | --- |
+| Omitted or `"auto"` | Any seed, including the default data pipeline's 1337 | Draw with seed 42 |
+| An integer, including 0 | Only that seed | Draw with that seed |
+| `None` | Any seed | Draw a fresh sample |
+
+To draw fresh pairs even with a cache, use
+`("rte", {"random_state": None, "use_precomputed_triplets": False})`.
+Matching RTE and RPC requests share one draw within a pipeline run.
+Resuming a completed task keeps its saved scores.
+
+Older uncached scores computed without a seed used fresh draws. Reopening
+the experiment cannot recover those pairs. To compare saved layouts on
+identical pairs, score each set of coordinates separately on the original
+rows with the same explicit seed and `use_precomputed_triplets=False`.
+Keep the old scores for reference.
+
 ## Storage Layout
 
 All files live under `DRNB_HOME/experiments/<name>/`:

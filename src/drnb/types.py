@@ -1,6 +1,6 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -14,6 +14,8 @@ DataSet = tuple[np.ndarray | pd.DataFrame, pd.DataFrame | np.ndarray]
 DistanceFunc = Callable[[np.ndarray, np.ndarray], np.float32]
 EmbedResult = tuple | dict | np.ndarray
 EmbeddingInput = EmbedResult | Mapping[str, Any]
+TripletRandomState = int | None | Literal["auto"]
+DEFAULT_TRIPLET_STATE: TripletRandomState = "auto"
 
 
 @dataclass

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from drnb.types import ActionConfig
+from drnb.types import DEFAULT_TRIPLET_STATE, ActionConfig, TripletRandomState
 
 ColorByBuilder = Callable[..., Any]
 ColorByLike = ActionConfig | Callable[..., Any]
@@ -108,7 +108,7 @@ def color_by_rte(
     normalize: bool = True,
     color_scale: dict | None = None,
     metric: str = "euclidean",
-    random_state: int | None = None,
+    random_state: TripletRandomState = DEFAULT_TRIPLET_STATE,
 ):
     from drnb.plot.scale.rte import ColorByRte
 

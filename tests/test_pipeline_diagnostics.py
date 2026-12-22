@@ -53,23 +53,19 @@ def test_pipeline_scores_colors_and_bars_agree_with_the_plotted_pairs(
             _, colors, hist, scatter = [
                 plt.figure(i).axes[0] for i in sorted(set(plt.get_fignums()) - existing)
             ]
-        # The scatterplot gives us every pair, even without a seed or input cache.
+        # The scatterplot exposes the actual distances, including on a later replay.
         points = np.asarray(scatter.collections[0].get_offsets())
-        if cached:
-            idx = np.random.default_rng(341).choice(len(data), (len(data), 5, 2))
-            for j, values in enumerate((data, result["coords"])):
-                expected = cdist(values, values)[
-                    np.arange(len(data))[:, None, None], idx
-                ]
-                np.testing.assert_allclose(points[:, j], expected.ravel(), rtol=1e-6)
+        seed = 341 if cached else 42
+        idx = np.random.default_rng(seed).choice(len(data), (len(data), 5, 2))
+        for j, values in enumerate((data, result["coords"])):
+            expected = cdist(values, values)[np.arange(len(data))[:, None, None], idx]
+            np.testing.assert_allclose(points[:, j], expected.ravel(), rtol=1e-6)
         pairs = points.reshape(len(data), 5, 2, 2)
         closer = pairs[:, :, 0, :] < pairs[:, :, 1, :]
         counts = (closer[:, :, 0] == closer[:, :, 1]).sum(axis=1)
-        # An uncached replay draws a new sample, independent of the original fit.
-        if cached or not replay:
-            rte, rpc = result["evaluations"]
-            assert rte.value == pytest.approx(np.mean(counts / 5))
-            assert rpc.value == pytest.approx(np.corrcoef(points.T)[0, 1], abs=1e-6)
+        rte, rpc = result["evaluations"]
+        assert rte.value == pytest.approx(np.mean(counts / 5))
+        assert rpc.value == pytest.approx(np.corrcoef(points.T)[0, 1], abs=1e-6)
         collection = colors.collections[0]
         assert isinstance(collection, PathCollection)
         np.testing.assert_allclose(

@@ -8,6 +8,7 @@ from drnb.embed.context import EmbedContext
 from drnb.eval._triplets import TripletSample
 from drnb.eval.rte import RandomTripletEval
 from drnb.plot.scale import ColorScale
+from drnb.types import DEFAULT_TRIPLET_STATE, TripletRandomState
 
 
 @dataclass
@@ -22,8 +23,8 @@ class ColorByRte:
             triplets (default True).
         metric: The metric to use when calculating the random triplet accuracy (default
             "euclidean").
-        random_state: The random state to use when calculating the random triplet
-            accuracy (default None).
+        random_state: "auto" reuses saved triplets or draws with seed 42.
+            An integer selects that seed. None draws fresh pairs on a cache miss.
     """
 
     needs_features = False
@@ -31,7 +32,7 @@ class ColorByRte:
     scale: ColorScale = field(default_factory=ColorScale)
     normalize: bool = True
     metric: str = "euclidean"
-    random_state: int | None = None
+    random_state: TripletRandomState = DEFAULT_TRIPLET_STATE
     _sample: TripletSample | None = field(
         default=None, kw_only=True, repr=False, compare=False
     )

@@ -11,6 +11,7 @@ from drnb.eval._triplets import (
     triplet_label,
 )
 from drnb.eval.base import EvalResult
+from drnb.types import DEFAULT_TRIPLET_STATE, TripletRandomState
 
 
 def _pair_correlation(original: np.ndarray, embedded: np.ndarray) -> float:
@@ -21,7 +22,7 @@ def random_pair_correl_eval(
     X: np.ndarray,
     X_new: np.ndarray,
     triplets: np.ndarray | None = None,
-    random_state: int | None = None,
+    random_state: TripletRandomState = DEFAULT_TRIPLET_STATE,
     n_triplets_per_point: int = 5,
     return_triplets: bool = False,
     X_dist: np.ndarray | None = None,
@@ -32,7 +33,8 @@ def random_pair_correl_eval(
     using random triplets. Return the Pearson correlation coefficient. If
     return_triplets is True, also return the triplets and the distances in the original
     embedding. Use metric for X and Euclidean distance for X_new. Supply triplets
-    or their seed with precomputed distances."""
+    or their explicit seed with precomputed distances. Without triplets, "auto"
+    uses seed 42 and None draws fresh pairs."""
     X_dist, Xnew_dist, triplets = triplet_distances(
         X,
         X_new,
@@ -54,7 +56,7 @@ def random_pairv(
     X: np.ndarray,
     X_new: np.ndarray,
     triplets: np.ndarray | None = None,
-    random_state: int | None = None,
+    random_state: TripletRandomState = DEFAULT_TRIPLET_STATE,
     n_triplets_per_point: int = 5,
     X_dist: np.ndarray | None = None,
     metric: str = "euclidean",
@@ -62,7 +64,8 @@ def random_pairv(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Calculate the distances in the original and new embeddings using random triplets.
     Use metric for X and Euclidean distance for X_new. Supply triplets or their
-    seed with precomputed distances."""
+    explicit seed with precomputed distances. Without triplets, "auto" uses
+    seed 42 and None draws fresh pairs."""
     X_dist, Xnew_dist, _ = triplet_distances(
         X,
         X_new,
@@ -83,7 +86,8 @@ class RandomPairCorrelEval(TripletEval):
     coefficient between the distances in the original and new embeddings.
 
     Attributes:
-    random_state: int - random seed
+    random_state: "auto" reuses saved pairs or draws with seed 42.
+        An integer selects that seed. None draws fresh pairs on a cache miss.
     n_triplets_per_point: int - number of triplets per point
     use_precomputed_triplets: bool - reuse input pairs and distances.
         Embedding distances always use the supplied coordinates.

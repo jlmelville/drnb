@@ -118,8 +118,8 @@ def plot_recipe(
     Extras always use Matplotlib. Supply a grid of axes in row-major order
     for a static recipe, or use show=True for immediate standalone display.
 
-    Matching diagnostics share one sample within this call. To compare
-    different calls, use saved triplets or specify the same random_state.
+    Matching triplet diagnostics share one sample within this call. The
+    default uses saved pairs when available and repeats uncached draws.
     """
     from drnb.plot.color_helpers import get_ctx_from_embed_result, plot_inputs
     from drnb.plot.factory import create_plotters

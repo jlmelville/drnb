@@ -11,7 +11,7 @@ from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.eval.rpc import RandomPairCorrelEval
 from drnb.plot.util import plot_axes
-from drnb.types import EmbedResult
+from drnb.types import DEFAULT_TRIPLET_STATE, EmbedResult, TripletRandomState
 
 
 @dataclass
@@ -22,8 +22,8 @@ class RandomPairDistanceScatterplot:
         n_triplets_per_point: The number of triplets to consider per point (default 5).
         metric: The metric to use when calculating the random pair distances (default
             "euclidean").
-        random_state: The random state to use when calculating the random pair distances
-            (default None).
+        random_state: "auto" reuses saved pairs or draws with seed 42.
+            An integer selects that seed. None draws fresh pairs on a cache miss.
         cex: The size of the points in the scatterplot (default 1).
         alpha_scale: The alpha value to use for the points in the scatterplot (default
             0.5).
@@ -32,7 +32,7 @@ class RandomPairDistanceScatterplot:
 
     n_triplets_per_point: int = 5
     metric: str = "euclidean"
-    random_state: int | None = None
+    random_state: TripletRandomState = DEFAULT_TRIPLET_STATE
     cex: int = 1
     alpha_scale: float = 0.5
     show_isotonic: bool = False

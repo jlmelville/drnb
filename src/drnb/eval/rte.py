@@ -11,6 +11,7 @@ from drnb.eval._triplets import (
     triplet_label,
 )
 from drnb.eval.base import EvalResult
+from drnb.types import DEFAULT_TRIPLET_STATE, TripletRandomState
 
 
 @dataclass
@@ -21,7 +22,8 @@ class RandomTripletEval(TripletEval):
     second in both spaces. A tie makes that strict comparison false.
 
     Attributes:
-        random_state: Random seed for sampling triplets.
+        random_state: "auto" reuses saved triplets or draws with seed 42.
+            An integer selects that seed. None draws fresh pairs on a cache miss.
         n_triplets_per_point: Number of triplets to sample per point.
         use_precomputed_triplets: Reuse the input sample and its distances.
             Embedding distances always use the supplied coordinates.
@@ -65,7 +67,7 @@ def random_triplet_evalv(
     X: np.ndarray,
     X_new: np.ndarray,
     triplets: np.ndarray | None = None,
-    random_state: int | None = None,
+    random_state: TripletRandomState = DEFAULT_TRIPLET_STATE,
     n_triplets_per_point: int = 5,
     return_triplets: bool = False,
     X_dist: np.ndarray | None = None,
@@ -77,7 +79,8 @@ def random_triplet_evalv(
 
     Both spaces use the same ordered pairs and strict less-than comparison.
     Use metric for X and Euclidean distance for X_new. Supply triplets or their
-    seed with precomputed distances.
+    explicit seed with precomputed distances. Without triplets, "auto" uses
+    seed 42 and None draws fresh pairs.
     With return_triplets, also return input distances and the sample width.
     """
     X_dist, Xnew_dist, triplets = triplet_distances(
@@ -101,7 +104,7 @@ def random_triplet_eval(
     X: np.ndarray,
     X_new: np.ndarray,
     triplets: np.ndarray | None = None,
-    random_state: int | None = None,
+    random_state: TripletRandomState = DEFAULT_TRIPLET_STATE,
     n_triplets_per_point: int = 5,
     return_triplets: bool = False,
     X_dist: np.ndarray | None = None,
@@ -112,7 +115,8 @@ def random_triplet_eval(
     """Average the per-anchor scores from random_triplet_evalv.
 
     Use metric for X and Euclidean distance for X_new. Supply triplets or their
-    seed with precomputed distances.
+    explicit seed with precomputed distances. Without triplets, "auto" uses
+    seed 42 and None draws fresh pairs.
     With return_triplets, also return input distances and the sample width.
     """
     res = random_triplet_evalv(

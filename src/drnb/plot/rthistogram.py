@@ -10,7 +10,7 @@ from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.eval.rte import RandomTripletEval
 from drnb.plot.util import plot_axes, preservation_bins
-from drnb.types import EmbedResult
+from drnb.types import DEFAULT_TRIPLET_STATE, EmbedResult, TripletRandomState
 
 
 @dataclass
@@ -22,14 +22,14 @@ class RandomTripletHistogram:
         normalize: Whether to normalize the random triplet accuracy (default True).
         metric: The metric to use when calculating the random triplet accuracy (default
             "euclidean").
-        random_state: The random state to use when calculating the random triplet
-            accuracy (default None).
+        random_state: "auto" reuses saved triplets or draws with seed 42.
+            An integer selects that seed. None draws fresh pairs on a cache miss.
     """
 
     n_triplets_per_point: int = 5
     normalize: bool = True
     metric: str = "euclidean"
-    random_state: int | None = None
+    random_state: TripletRandomState = DEFAULT_TRIPLET_STATE
     show: bool = True
 
     def rte(self) -> RandomTripletEval:

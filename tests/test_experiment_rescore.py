@@ -7,6 +7,7 @@ import pytest
 
 from drnb.embed.pipeline import EmbedderPipeline
 from drnb.eval.globalscore import GlobalScore
+from drnb.eval.rpc import random_pair_correl_eval
 from drnb.eval.rte import RandomTripletEval, random_triplet_eval
 from drnb.experiment import Experiment, merge_experiments, read_experiment
 from drnb.io.pipeline import create_data_pipeline
@@ -72,6 +73,27 @@ def test_add_score_on_reopen(rows, tmp_path, monkeypatch, route):
     )
     if route == "save-as":
         assert read_experiment("original").to_df().shape == (1, 1)
+
+
+def test_uncached_pairs_match_across_methods_and_later_scores(rows):
+    exp = Experiment(name="comparison", datasets=["toy"], evaluations=["rte"])
+    exp.add_method("pca")
+    exp.add_method("randproj", params={"random_state": 11})
+    exp.run()
+    saved = read_experiment("comparison")
+    saved.add_evaluations("rpc")
+    saved.run()
+
+    pairs = np.random.default_rng(42).choice(len(rows), (len(rows), 5, 2))
+    for method in ("pca", "randproj"):
+        coords = exp.result(method, "toy")["coords"]
+        rte, rpc = saved.result(method, "toy")["evaluations"]
+        assert rte.value == pytest.approx(
+            random_triplet_eval(rows, coords, triplets=pairs)
+        )
+        assert rpc.value == pytest.approx(
+            random_pair_correl_eval(rows, coords, triplets=pairs)
+        )
 
 
 def test_pending_seed_edit_cannot_inherit_a_score_with_the_same_label(rows):

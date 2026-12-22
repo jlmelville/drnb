@@ -271,8 +271,8 @@ class EmbedderPipeline:
     def run(self, dataset_name: str, verbose: bool | None = None) -> dict:
         """Run once and return the embedding result.
 
-        Matching triplet evaluations, colors and plots share one sample within
-        each run. Supply a random_state or a saved sample to reproduce it later.
+        Matching triplet evaluations, colors and plots share one sample.
+        By default they reuse saved pairs or draw repeatable pairs on a miss.
         """
         if verbose is None:
             verbose = self.verbose

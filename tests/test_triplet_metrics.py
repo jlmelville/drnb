@@ -4,8 +4,8 @@ from numpy.testing import assert_array_equal
 
 from drnb.embed.context import EmbedContext
 from drnb.embed.pipeline import EmbedPipelineExporter
-from drnb.eval.rpc import RandomPairCorrelEval, random_pair_correl_eval
-from drnb.eval.rte import RandomTripletEval, random_triplet_eval
+from drnb.eval.rpc import RandomPairCorrelEval, random_pair_correl_eval, random_pairv
+from drnb.eval.rte import RandomTripletEval, random_triplet_eval, random_triplet_evalv
 from drnb.triplets import TripletsRequest, find_precomputed_triplets, write_triplets
 
 X = np.array([[0.0], [1.0], [3.0]])
@@ -74,6 +74,60 @@ def test_explicit_seed_skips_other_samples(ctx, evaluator):
     write_triplets(IDX, "toy", 1, 42, dist=distances(X, IDX))
     metric = evaluator(random_state=19, n_triplets_per_point=1)
     assert_array_equal(metric.evaluatev(X, Y, ctx), metric.evaluatev(X, Y))
+
+
+@pytest.mark.parametrize("evaluator", [RandomTripletEval, RandomPairCorrelEval])
+def test_seed_for_an_uncached_draw_does_not_filter_saved_triplets(ctx, evaluator):
+    data = np.arange(20.0)[:, None]
+    shape = (len(data), 5, 2)
+    expected = np.random.default_rng(42).choice(len(data), shape)
+    assert_array_equal(evaluator().input_sample(data, ctx).indices, expected)
+
+    # A stored sample can differ from what its seed would draw today.
+    saved = np.roll(expected, 1, axis=0)
+    write_triplets(saved, "toy", 5, 1337)
+    write_triplets(saved[::-1], "toy", 5, 42)
+    assert_array_equal(evaluator().input_sample(data, ctx).indices, saved)
+    assert_array_equal(
+        evaluator(random_state=None).input_sample(data, ctx).indices, saved
+    )
+    assert_array_equal(
+        evaluator(random_state=42).input_sample(data, ctx).indices, saved[::-1]
+    )
+    assert_array_equal(
+        evaluator(random_state=0).input_sample(data, ctx).indices,
+        np.random.default_rng(0).choice(len(data), shape),
+    )
+    uncached = evaluator(use_precomputed_triplets=False)
+    assert_array_equal(uncached.input_sample(data, ctx).indices, expected)
+    fresh = evaluator(random_state=None, use_precomputed_triplets=False)
+    assert not np.array_equal(
+        fresh.input_sample(data, ctx).indices, fresh.input_sample(data, ctx).indices
+    )
+
+
+def test_standalone_scores_use_the_same_default_pairs_and_allow_fresh_draws():
+    data = np.arange(20.0)[:, None]
+    coords = np.roll(data, 3, axis=0)
+    expected = np.random.default_rng(42).choice(len(data), (len(data), 5, 2))
+    result = random_pair_correl_eval(data, coords, return_triplets=True)
+    assert isinstance(result, tuple)
+    _, idx, original = result
+    assert_array_equal(idx, expected)
+    assert_array_equal(original, distances(data, expected))
+    assert_array_equal(
+        random_pairv(data, coords),
+        (original.ravel(), distances(coords, expected).ravel()),
+    )
+    for score in (random_triplet_eval, random_triplet_evalv):
+        result = score(data, coords, return_triplets=True)
+        assert isinstance(result, tuple)
+        assert_array_equal(result[1], original)
+    fresh = random_pair_correl_eval(
+        data, coords, random_state=None, return_triplets=True
+    )
+    assert isinstance(fresh, tuple)
+    assert not np.array_equal(fresh[1], idx)
 
 
 @pytest.mark.parametrize("normalize", [True, False])

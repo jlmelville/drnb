@@ -11,7 +11,7 @@ import drnb.io.dataset as dataio
 from drnb.neighbors.compute import get_neighbors
 from drnb.neighbors.nbrinfo import NearestNeighbors
 from drnb.neighbors.store import read_neighbors
-from drnb.types import DataSet
+from drnb.types import DataSet, TripletRandomState
 
 if TYPE_CHECKING:
     from drnb.eval._triplets import TripletDistances
@@ -24,7 +24,7 @@ class Diagnostics:
     data: np.ndarray | None
     coords: np.ndarray
     loaded_features: np.ndarray | None = None
-    triplets: dict[tuple[str, int, int | None, bool], TripletDistances] = field(
+    triplets: dict[tuple[str, int, TripletRandomState, bool], TripletDistances] = field(
         default_factory=dict
     )
     overlaps: dict[tuple[str, bool, bool], dict[int, np.ndarray]] = field(

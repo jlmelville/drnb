@@ -14,8 +14,14 @@ from drnb.triplets import (
     get_triplets,
     validate_triplets,
 )
+from drnb.types import DEFAULT_TRIPLET_STATE, TripletRandomState
 
 EMBEDDING_METRIC = "euclidean"
+
+
+def _explicit_seed(random_state: TripletRandomState) -> int | None:
+    """Only an explicit seed selects a particular saved sample."""
+    return None if random_state == "auto" else random_state
 
 
 def triplet_label(name: str, count: int, metric: str) -> str:
@@ -50,7 +56,7 @@ def triplet_distances(
     X_new: np.ndarray,
     *,
     triplets: np.ndarray | None,
-    random_state: int | None,
+    random_state: TripletRandomState,
     n_triplets_per_point: int,
     X_dist: np.ndarray | None,
     metric: str,
@@ -59,7 +65,7 @@ def triplet_distances(
     """Use metric in the input and Euclidean distance in the embedding."""
     if (
         triplets is None
-        and random_state is None
+        and _explicit_seed(random_state) is None
         and (X_dist is not None or Xnew_dist is not None)
     ):
         raise ValueError("Supply triplets or a seed with precomputed distances")
@@ -74,11 +80,15 @@ def _input_sample(
     X: np.ndarray,
     indices: np.ndarray | None,
     distances: np.ndarray | None,
-    seed: int | None,
+    seed: TripletRandomState,
     count: int,
     metric: str,
 ) -> "TripletSample":
     if indices is None:
+        # Apply the repeatable default only after cache selection. Explicit
+        # None still asks NumPy for a fresh draw.
+        if seed == "auto":
+            seed = 42
         indices = get_triplets(X, seed=seed, n_triplets_per_point=count)
     else:
         validate_triplets(indices, len(X))
@@ -132,7 +142,7 @@ class TripletSample:
 class TripletEval(EmbeddingEval):
     """Select one sample and compute its distances for compatible diagnostics."""
 
-    random_state: int | None = None
+    random_state: TripletRandomState = DEFAULT_TRIPLET_STATE
     n_triplets_per_point: int = 5
     use_precomputed_triplets: bool = True
     metric: str = "euclidean"
@@ -144,7 +154,7 @@ class TripletEval(EmbeddingEval):
             "name": "triplets",
             "n_triplets_per_point": self.n_triplets_per_point,
             "metric": self.metric,
-            "random_state": self.random_state,
+            "random_state": _explicit_seed(self.random_state),
         }
 
     def input_sample(
@@ -155,7 +165,7 @@ class TripletEval(EmbeddingEval):
             ctx if self.use_precomputed_triplets else None,
             self.n_triplets_per_point,
             self.metric,
-            self.random_state,
+            _explicit_seed(self.random_state),
         )
         if X is None:
             if idx is not None and original is not None:
