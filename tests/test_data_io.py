@@ -96,6 +96,26 @@ def test_embedding_name_conflict_leaves_extra_scores_with_their_coordinates(tmp_
     np.testing.assert_array_equal(np.load(folder / "toy-scores.npy"), rows[::-1, 0])
 
 
+@pytest.mark.parametrize(("verbose", "override"), [(False, True), (True, False)])
+def test_pipeline_verbosity_override_lasts_one_run(tmp_path, caplog, verbose, override):
+    pipeline = create_data_pipeline("npy", drnb_home=tmp_path, verbose=verbose)
+    rows = np.arange(12, dtype=float).reshape(4, 3)
+    caplog.set_level("INFO", logger="drnb")
+
+    def logged_info():
+        return any(
+            record.name == "drnb" and record.levelname == "INFO"
+            for record in caplog.records
+        )
+
+    caplog.clear()
+    pipeline.run("override", rows, verbose=override)
+    assert logged_info() is override
+    caplog.clear()
+    pipeline.run("inherited", rows)
+    assert logged_info() is verbose
+
+
 @pytest.mark.parametrize("options", [{}, {"csv": False}, {"csv": True}])
 def test_default_pipeline_adds_csv_only_on_request(tmp_path, options):
     pipeline = create_default_pipeline(drnb_home=tmp_path, verbose=False, **options)

@@ -111,9 +111,12 @@ class DatasetPipeline:
         target_palette=None,
         url=None,
         tags=None,
-        verbose=False,
+        verbose: bool | None = None,
     ):
         """Run the data pipeline on the given data. Return the pipeline result.
+
+        Omit verbose to inherit the pipeline setting. Pass True or False to
+        override it for this run only.
 
         Supply one target row per original feature row. Missing feature rows
         and their targets are dropped by position, even with repeated indices.
@@ -123,6 +126,8 @@ class DatasetPipeline:
         When replacing rows, refresh all saved graphs, triplets and labels.
         Unchanged features can still acquire additional caches independently.
         """
+        if verbose is None:
+            verbose = self.verbose
         with log_verbosity(verbose):
             return self._run(
                 name,
