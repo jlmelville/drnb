@@ -136,9 +136,7 @@ def _spacemap_nbrs(
             j = knn_j[edge]
             dij2 = rdist(Yi, Y[j])
 
-            wij = math.exp(-pow(dij2, twoddof))
-
-            grad_coeff = -4.0 * math.log(wij) / (0.001 + dof * dij2)
+            grad_coeff = 4.0 * pow(dij2, twoddof) / (0.001 + dof * dij2)
             for d in range(ndim):
                 grads[i, d] = grads[i, d] + clip(grad_coeff * (Yi[d] - Y[j, d]))
 
@@ -161,11 +159,10 @@ def _spacemap_non_nbrs(
             if i == j:
                 continue
             dij2 = rdist(Yi, Y[j])
-            wij = math.exp(-pow(dij2, twoddof))
+            log_wij = -pow(dij2, twoddof)
+            wij = math.exp(log_wij)
 
-            grad_coeff = (4.0 * math.log(wij) * wij) / (
-                0.001 + dof * dij2 * (1.0 - wij)
-            )
+            grad_coeff = (4.0 * log_wij * wij) / (0.001 + dof * dij2 * (1.0 - wij))
             for d in range(ndim):
                 grads[i, d] = grads[i, d] + clip(grad_coeff * (Yi[d] - Y[j, d]))
 
