@@ -116,6 +116,11 @@ dimensions. Earlier versions could record these options while fitting with
 the defaults. To check an affected comparison, rerun it under a fresh name.
 Resuming the original can reuse the old coordinates.
 
+In a chain, the first step keeps its own `precomputed_init`. Each later
+step receives the preceding step's coordinates for the current dataset.
+Earlier versions discarded a supplied first-step initializer. Use a fresh
+experiment name to repeat affected chains with that initializer.
+
 ## Comparing metrics
 
 Keep both distance metrics in one experiment. For example, with input neighbors

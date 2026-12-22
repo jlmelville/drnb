@@ -281,9 +281,10 @@ class EmbedderPipeline:
         if isinstance(self.embedder, list):
             result = None
             for index, step in enumerate(self.embedder):
-                # Reset the initializer for each dataset, including the first step.
-                init = get_coords(result) if result is not None else None
-                step.precomputed_init = init  # ty: ignore[invalid-assignment]
+                # The first step owns its initializer. Later steps start from
+                # the preceding fit on this dataset.
+                if result is not None:
+                    step.precomputed_init = get_coords(result)  # ty: ignore[invalid-assignment]
                 result = step.embed(x, ctx=ctx)
                 if isinstance(result, dict) and "version_info" in result:
                     reported_versions[index] = result["version_info"]

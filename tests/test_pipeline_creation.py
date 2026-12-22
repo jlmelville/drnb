@@ -138,6 +138,45 @@ def test_chain_rescales_pca_coordinates_for_each_dataset(tmp_path):
         )
 
 
+def test_chain_keeps_the_first_initializer_across_datasets_and_refits(
+    tmp_path, monkeypatch
+):
+    from drnb.experiment import Experiment, read_experiment
+
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    rng = np.random.default_rng(27)
+    (tmp_path / "data").mkdir()
+    datasets = ["first", "second"]
+    for name in datasets:
+        x = rng.normal(size=(16, 4)).astype(np.float32)
+        np.save(tmp_path / "data" / f"{name}-data.npy", x)
+
+    first = embedder(
+        "smmds",
+        precomputed_init=rng.normal(size=(16, 2)).astype(np.float32),
+        params=dict(n_epochs=1, opt="steepd", learning_rate=0.05, random_state=6),
+    )
+    trial = Experiment(name="starts", datasets=datasets)
+    trial.add_method(first)
+    trial.add_method([first, embedder("rescale", max_coord=1.0)])
+    trial.run()
+    saved = read_experiment("starts")
+    assert saved.status().eq("completed").all().all()
+    expected = {}
+    for name in datasets:
+        coords = saved.result("smmds", name)["coords"]
+        expected[name] = coords / np.abs(coords).max()
+        np.testing.assert_allclose(
+            saved.result("smmds+rescale", name)["coords"], expected[name], atol=1e-6
+        )
+    assert not np.allclose(expected["first"], expected["second"])
+    saved.clear_task("smmds+rescale", "first")
+    saved.run()
+    np.testing.assert_allclose(
+        saved.result("smmds+rescale", "first")["coords"], expected["first"], atol=1e-6
+    )
+
+
 def test_same_named_datasets_keep_their_own_graph_and_triplets(tmp_path):
     from drnb.io.pipeline import create_data_pipeline
 

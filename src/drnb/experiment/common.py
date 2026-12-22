@@ -134,7 +134,12 @@ def method_from_manifest(entry: Any) -> Any:
     if kind == "list":
         return [method_from_manifest(v) for v in value]
     if kind == "tuple":
-        return (value[0], value[1])
+        name, options = value
+        # JSON stores the wrapper's initial coordinates as nested lists.
+        init = options.get("precomputed_init")
+        if isinstance(init, list):
+            options = options | {"precomputed_init": np.asarray(init)}
+        return name, options
     return value
 
 
