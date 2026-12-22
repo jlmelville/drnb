@@ -5,8 +5,69 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from drnb.embed.pca import Pca
 from drnb.experiment import Experiment, merge_experiments, read_experiment
 from drnb.experiment.persistence import experiment_dir, shard_dir
+
+
+def _make_pca(**kwargs):
+    return Pca(**kwargs)
+
+
+@pytest.mark.parametrize(
+    ("method", "name"),
+    [
+        (_make_pca, ""),
+        (Pca, "named"),
+        ((_make_pca, {"params": {"whiten": True}}), "configured"),
+        ([_make_pca, "rescale"], ""),
+        (["pca", (_make_pca, {})], "chain"),
+    ],
+)
+def test_callable_step_rejected_before_adding_method(tmp_path, method, name):
+    exp = Experiment(name="trial", drnb_home=tmp_path)
+    with pytest.raises(ValueError, match="callable.*registered"):
+        exp.add_method(method, name=name)
+    assert not exp.methods
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("operation", ["run", "save", "save_as", "clear_task"])
+def test_edited_chain_cannot_change_a_checkpoint(tmp_path, monkeypatch, operation):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    exp = _save_pca("saved", 1)
+    # Even the first, valid method has pending work. No fit should start.
+    exp.add_dataset("next")
+    exp.methods.append((["pca", (_make_pca, {})], "chain"))
+
+    def snapshot():
+        return {p: p.read_bytes() if p.is_file() else None for p in tmp_path.rglob("*")}
+
+    before = snapshot()
+    with pytest.raises(ValueError, match="callable"):
+        if operation == "save_as":
+            exp.save("copy")
+        elif operation == "clear_task":
+            exp.clear_task("pca", "toy")
+        else:
+            getattr(exp, operation)()
+    assert snapshot() == before
+    np.testing.assert_array_equal(exp.result("pca", "toy")["coords"], [[1, 1]])
+    np.testing.assert_array_equal(_read_coords("saved"), [[1, 1]])
+
+
+def test_callable_can_still_run_in_a_direct_pipeline(tmp_path):
+    from drnb.embed.pipeline import create_pipeline
+    from drnb.io.pipeline import create_data_pipeline
+
+    rows = np.random.default_rng(43).normal(size=(24, 4))
+    create_data_pipeline("npy", drnb_home=tmp_path).run("toy", rows)
+    direct = create_pipeline(
+        [_make_pca, "rescale"], data_config={"drnb_home": tmp_path}, plot=False
+    ).run("toy")
+    assert direct["coords"].shape == (len(rows), 2)
+    assert np.isfinite(direct["coords"]).all()
+    assert not (tmp_path / "experiments").exists()
 
 
 @pytest.mark.parametrize("operation", ["clear_storage", "reset"])

@@ -12,6 +12,7 @@ import numpy as np
 
 from drnb.eval.factory import create_evaluators
 from drnb.io.dataset import DATA_SUFFIX, TARGET_SUFFIX, prepared_input_digest
+from drnb.types import EmbedConfig
 from drnb.util import as_action_list
 
 if TYPE_CHECKING:
@@ -153,9 +154,27 @@ def context_from_dict(data: dict | None):
     return EmbedContext(**data)
 
 
+def check_experiment_method(method: Any) -> None:
+    """Check the implementation of each step, independent of its display name."""
+    if isinstance(method, list):
+        for step in method:
+            check_experiment_method(step)
+    elif isinstance(method, tuple):
+        check_experiment_method(method[0])
+    elif isinstance(method, EmbedConfig):
+        check_experiment_method(method.name)
+    elif callable(method):
+        raise ValueError(
+            "Experiments cannot reopen a callable embedding step. "
+            "Use a registered method name for each step or run the callable "
+            "directly with create_pipeline()."
+        )
+
+
 def method_to_manifest(method: Any) -> Any:
     if isinstance(method, list):
         return {"kind": "list", "value": [method_to_manifest(m) for m in method]}
+    check_experiment_method(method)
     if isinstance(method, tuple):
         return {
             "kind": "tuple",

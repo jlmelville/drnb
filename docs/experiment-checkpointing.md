@@ -8,6 +8,12 @@ Use a fresh name for a new comparison. Calling `Experiment(name=...)` creates
 an empty experiment even if that directory exists. Running it can replace the
 saved task list and results.
 
+Use a registered method name for every step in a saved experiment, including
+chains such as `exp.add_method(["pca", "rescale"], name="scaled")`. The optional
+`name` labels the result. It cannot tell drnb how to recreate a Python callable
+after reopening. To run a callable directly, pass it to `create_pipeline()`
+or `standard_eval()` in `drnb.embed.pipeline`.
+
 To resume after the first checkpoint, set `DRNB_HOME` to the directory containing
 the saved datasets and experiments. On [another computer](shared-data.md), use
 that computer's path to the same folder and wait for sync to finish. Reopen

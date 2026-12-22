@@ -13,6 +13,7 @@ from drnb.experiment.common import (
     EXPERIMENT_FORMAT_VERSION,
     RUN_STATUS_COMPLETED,
     RUN_STATUS_MISSING,
+    check_experiment_method,
     expected_eval_labels,
     expected_eval_labels_from_evaluators,
     json_safe,
@@ -103,8 +104,9 @@ class Experiment:
         )
 
     def add_method(self, method, *, params=None, name: str = ""):
-        """Add an embedding method to the experiment."""
+        """Add a registered method or chain. The optional name is a display label."""
         method = check_embed_method(method, params)
+        check_experiment_method(method)
         if not name:
             name = get_embedder_name(method)
         if self._has_method_name(name):
@@ -130,7 +132,11 @@ class Experiment:
     def _has_method_name(self, name: str) -> bool:
         return any(method_name == name for _, method_name in self.methods)
 
-    def _ensure_unique(self):
+    def _validate_for_write(self):
+        # Callers can supply or edit methods without going through add_method.
+        # Check every step before touching even the first checkpoint.
+        for method, _ in self.methods:
+            check_experiment_method(method)
         if len(self.datasets) != len(set(self.datasets)):
             raise ValueError("Duplicate datasets configured in experiment")
         method_names = [name for _, name in self.methods]
@@ -162,8 +168,8 @@ class Experiment:
         Changing the method or editing earlier evaluations can replace the fit.
         Use a new experiment name to keep the original results.
         """
+        self._validate_for_write()
         self.name = ensure_experiment_name(self.name)
-        self._ensure_unique()
         evaluators = create_evaluators(self.evaluations)
         expected_labels = expected_eval_labels_from_evaluators(evaluators)
         self._warn_if_existing()
@@ -330,6 +336,7 @@ class Experiment:
 
     def clear_task(self, method_name: str, dataset: str):
         """Drop a single shard and run record so the pair will rerun on the next `run`."""
+        self._validate_for_write()
         run_record = self.run_info.get(method_name, {}).get(dataset)
         exp_dir = experiment_dir(
             self.name,
@@ -378,8 +385,8 @@ class Experiment:
 
     def save(self, name: str | None = None):
         """Save results and pending settings. A new name makes an independent copy."""
+        self._validate_for_write()
         target = ensure_experiment_name(self.name if name is None else name)
-        self._ensure_unique()
         expected_labels = expected_eval_labels(self.evaluations)
         if target != self.name and experiment_storage_state(target, self.drnb_home)[0]:
             raise ValueError(f"Destination experiment already exists: {target}")
