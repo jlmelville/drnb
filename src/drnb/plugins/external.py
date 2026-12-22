@@ -290,14 +290,17 @@ def _run_plugin_process(
     workspace: PluginWorkspace,
     method: str,
 ) -> None:
-    proc = subprocess.Popen(
-        cmd,
-        cwd=cwd,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        env=env,
-    )
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+        )
+    except OSError as exc:
+        workspace.fail(f"Cannot launch {cmd[0]}: {exc}")
     assert proc.stdout and proc.stderr
     stdout_logger = log.getChild(f"external.{method}.stdout")
     stderr_logger = log.getChild(f"external.{method}.stderr")

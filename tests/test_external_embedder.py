@@ -9,7 +9,26 @@ from drnb.plugins.external import (
     ExternalEmbedder,
     PluginNeighbors,
     PluginWorkspace,
+    PluginWorkspaceError,
 )
+from drnb.plugins.registry import PluginSpec
+
+
+def test_missing_runner_reports_the_method_and_retains_the_request(
+    tmp_path, monkeypatch
+):
+    runner = tmp_path / "missing-runner"
+    spec = PluginSpec("demo", tmp_path, runner=[str(runner)])
+    monkeypatch.setattr(ExternalEmbedder, "_require_plugin_spec", lambda self: spec)
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    model = ExternalEmbedder(method="demo", use_precomputed_knn=False)
+
+    with pytest.raises(PluginWorkspaceError, match="demo.*Cannot launch") as error:
+        model.embed(np.zeros((3, 2)))
+
+    (request,) = tmp_path.glob("drnb-demo-*/request.json")
+    assert str(runner) in str(error.value)
+    assert str(request.parent) in str(error.value)
 
 
 def test_sandbox_only_falls_back_on_missing_neighbors(tmp_path, monkeypatch):
