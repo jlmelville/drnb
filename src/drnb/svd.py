@@ -15,7 +15,7 @@ from drnb.log import is_progress_report_iter, log
 def svd_shuffle(
     data: np.ndarray | csr_matrix,
     max_col: int = 1000,
-    n_shuffles: int = 10,
+    n_shuffles: int = 20,
     algorithm: Literal["arpack", "randomized"] = "arpack",
 ):
     """Perform a Singular Value Decomposition (SVD) on the data and compare the actual
@@ -26,7 +26,8 @@ def svd_shuffle(
         reach the point where the real variance is less than the shuffled variance.
         Extracting too many is computationally expensive.
     n_shuffles: int
-        The number of shuffles to perform
+        The number of shuffles. The smallest possible p-value is
+        1 / (n_shuffles + 1). Use at least 20 to get below 0.05.
     algorithm: str
         The algorithm to use for the SVD. Either 'arpack' or 'randomized'
     """
@@ -47,13 +48,7 @@ def svd_shuffle(
         if is_progress_report_iter(shuffle, n_shuffles, max_progress_updates=10):
             log.info("permutation run %d completed", shuffle + 1)
 
-    pvals = []
-    for i in range(max_col):
-        permuted_sorted = np.sort(permuted_variances[:, i])
-        p_value = (np.searchsorted(permuted_sorted, real_variances[i]) + 1) / (
-            n_shuffles + 1
-        )
-        pvals.append(p_value)
+    pvals = _shuffle_p_values(real_variances, permuted_variances)
 
     df = pd.DataFrame(
         {
@@ -78,6 +73,13 @@ def svd_shuffle(
     plt.figure(figsize=(10, 6))
     sns.lineplot(x=range(1, max_col + 1), y=pvals)
     sns.lineplot(x=range(1, max_col + 1), y=0.05)
+    plt.xlabel("Component")
+    plt.ylabel("Permutation p-value")
+
+
+def _shuffle_p_values(observed: np.ndarray, shuffled: np.ndarray) -> np.ndarray:
+    """Count the observed data and all shuffles explaining at least as much variance."""
+    return (1 + np.count_nonzero(shuffled >= observed, axis=0)) / (1 + len(shuffled))
 
 
 def shuffle_data(data: csr_matrix | np.ndarray) -> csr_matrix | np.ndarray:
