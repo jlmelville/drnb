@@ -216,6 +216,15 @@ Use `create_pipeline(..., export="csv")` for tables or `export="npy"` for
 NumPy arrays. Both formats put evaluation scores and implementation versions
 in the accompanying JSON report. Use `Experiment` to save a fit you can resume.
 
+Use `embedder("leopold", params={"metric": "cosine"})` to select cosine neighbors.
+`ivhd` and `xvhd` use the neighbor IDs. `leopold` and `spacemap` also use their
+distances. All four default to Euclidean neighbors.
+
+`skmmds`, `sikmmds`, `rsikmmds`, `mrsikmmds` and `lcmmds` require Euclidean
+distances (`euclidean` or `l2`) for consistency with sampled pairs and neighbors
+recomputed after PCA. If you supply a graph without metric metadata, check that
+its distances are Euclidean before fitting.
+
 Use **Run All** in [Experiments](notebooks/basics/experiments.ipynb) to compare PCA and
 random projection on Iris and s1k. Each run starts a new experiment, clears just its Iris
 PCA result and resumes it. Keep the printed name to reopen the comparison in a new kernel.

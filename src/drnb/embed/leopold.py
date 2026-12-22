@@ -10,7 +10,8 @@ from umap.utils import tau_rand_int
 import drnb.embed
 import drnb.embed.base
 from drnb._numba import prange
-from drnb.embed.context import EmbedContext, get_neighbors_with_ctx
+from drnb.embed.context import EmbedContext
+from drnb.embed.mixins import set_neighbor_params
 from drnb.embed.umap.utils import clip, rdist
 from drnb.graph import Symmetrize, neighbor_graph
 from drnb.log import log
@@ -270,18 +271,7 @@ class Leopold(drnb.embed.base.Embedder):
             log.info("Using precomputed initial coordinates")
             params["init"] = self.precomputed_init
 
-        if "n_neighbors" in params:
-            n_neighbors = params["n_neighbors"]
-            del params["n_neighbors"]
-        else:
-            n_neighbors = 15
-
-        # precomputed neighbors only -- remove the self neighbor
-        precomputed_knn = get_neighbors_with_ctx(
-            x, params.get("metric", "euclidean"), n_neighbors + 1, ctx=ctx
-        )
-        params["knn_idx"] = precomputed_knn.idx[:, 1:]
-        params["knn_dist"] = precomputed_knn.require_distances()[:, 1:]
+        set_neighbor_params(x, params, 15, ctx)
 
         log.info("Running LEOPOLD")
         params["X"] = x
