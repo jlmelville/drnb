@@ -109,6 +109,13 @@ the work already done. For example, changing a label column can leave the
 score heading unchanged. Run the experiment before interpreting that score
 as a result for the new column.
 
+For `sklearn-mmds` and `sklearn-nmds`, estimator `params` override the
+defaults for `init`, `n_init`, `normalized_stress` and `max_iter`, including
+a wrapper-level `max_iter`. The method fixes the MDS mode and two output
+dimensions. Earlier versions could record these options while fitting with
+the defaults. To check an affected comparison, rerun it under a fresh name.
+Resuming the original can reuse the old coordinates.
+
 ## Comparing metrics
 
 Keep both distance metrics in one experiment. For example, with input neighbors

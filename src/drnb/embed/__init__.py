@@ -154,29 +154,20 @@ def fit_transform_embed(
     ctor: Any,
     name: str,
     fit_transform_params: dict | None = None,
-    **kwargs,
+    **fixed_params,
 ) -> np.ndarray:
-    """Create an embedder via `ctor` and its `params`, run the embedding and return the
-    embedded coordinates. The embedder must have a `fit_transform` method that takes
-    the data `x` and returns the embedded coordinates. Any kwargs are passed to the
-    embedder's constructor along with the params. If `fit_transform_params` is provided,
-    these are passed to the `fit_transform` method of the embedder. The `name` is used
-    for logging.
+    """Construct a scikit-learn style estimator and return its fitted coordinates.
 
-    This is a convenience function which removes a small amount of boilerplate code
-    from Embedders which follow the sklearn API and return the embedded coordinates
-    only."""
-    # add kwargs to params
-    params |= kwargs
+    Extra keywords fix constructor options required by the wrapper. Merge
+    defaults into `params` before calling. Only `fit_transform_params` go to
+    `fit_transform` alongside the input data.
+    """
+    for key, value in fixed_params.items():
+        if key in params and params[key] != value:
+            raise ValueError(f"{name} requires {key}={value!r}, got {params[key]!r}")
     log.info("Running %s", name)
-    embedder_ = ctor(
-        **params,
-    )
-
-    if fit_transform_params is None:
-        fit_transform_params = {}
-    fit_transform_params |= {"X": x}
-    embedded = embedder_.fit_transform(**fit_transform_params)
+    embedder_ = ctor(**(params | fixed_params))
+    embedded = embedder_.fit_transform(X=x, **(fit_transform_params or {}))
     log.info("Embedding completed")
 
     return embedded

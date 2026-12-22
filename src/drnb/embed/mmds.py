@@ -12,7 +12,7 @@ from drnb.types import EmbedResult
 
 @dataclass
 class BaseMds(drnb.embed.base.Embedder):
-    """Base class for MDS embedding implementations using sklearn."""
+    """Scikit-learn MDS. Estimator params override defaults, including max_iter."""
 
     precomputed_init: np.ndarray | None = None
     max_iter: int = 300
@@ -25,17 +25,24 @@ class BaseMds(drnb.embed.base.Embedder):
             log.info("Using precomputed init")
             fit_transform_params["init"] = self.precomputed_init
 
+        metric_mds = self._get_metric()
+        # Scikit-learn still lets a legacy boolean metric override metric_mds.
+        metric = params.get("metric")
+        if isinstance(metric, bool) and metric != metric_mds:
+            raise ValueError(f"metric={metric} conflicts with metric_mds={metric_mds}")
+        defaults = {
+            "init": "random",
+            "n_init": 1,
+            "normalized_stress": False,
+            "max_iter": self.max_iter,
+        }
         return drnb.embed.fit_transform_embed(
             x,
-            params,
+            defaults | params,
             sklearn.manifold.MDS,
-            "sklearn-MDS" if self._get_metric() else "sklearn-NMDS",
+            "sklearn-MDS" if metric_mds else "sklearn-NMDS",
             n_components=2,
-            metric_mds=self._get_metric(),
-            init="random",
-            n_init=1,
-            normalized_stress=False,
-            max_iter=self.max_iter,
+            metric_mds=metric_mds,
             fit_transform_params=fit_transform_params,
         )
 
