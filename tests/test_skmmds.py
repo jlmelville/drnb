@@ -1,15 +1,41 @@
 """Check the first MDS update against the requested input graph."""
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from sklearn.decomposition import PCA
 
 from drnb.embed import embedder, get_coords
 from drnb.embed.pipeline import create_pipeline
-from drnb.embed.skmmds import Sikmmds, Skmmds, lcmmds, sikmmds, skmmds
+from drnb.embed.skmmds import Rsikmmds, Sikmmds, Skmmds, lcmmds, sikmmds, skmmds
 from drnb.neighbors.compute import calculate_neighbors
 from drnb.neighbors.nbrinfo import NearestNeighbors
 from drnb.sampling import create_sample_plan
+
+
+def test_rsikmmds_local_pca_is_independent_of_plotting(monkeypatch):
+    x = np.random.default_rng(191).normal(size=(20, 5)).astype(np.float32)
+    graph = calculate_neighbors(x, 6, method="sklearn")
+    monkeypatch.setattr(plt, "show", lambda: None)
+
+    def fit(local_pca, plot_high):
+        try:
+            params = dict(
+                n_epochs=4,
+                init="pca",
+                random_state=42,
+                local_pca=local_pca,
+                plot_high=plot_high,
+            )
+            return get_coords(Rsikmmds(params=params, precomputed_knn=graph).embed(x))
+        finally:
+            plt.close("all")
+
+    ambient = fit(False, False)
+    local = fit(True, False)
+    np.testing.assert_allclose(ambient, fit(False, True))
+    np.testing.assert_allclose(local, fit(True, True))
+    assert not np.allclose(ambient, local)
 
 
 @pytest.mark.parametrize("pca", [None, 2, 1], ids=["off", "skipped", "reduced"])

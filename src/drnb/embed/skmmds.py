@@ -746,9 +746,9 @@ def rsikmmds(
             axes[2].set_title("LPCA v Ambient Neighbor Distances")
             axes[2].set_xlabel("Ambient Neighbor Distances")
             axes[2].set_ylabel("LPCA Neighbor Distances")
-            knn_idx, knn_dist = lknn_idx, lknn_dist
             plt.tight_layout()
             plt.show()
+        knn_idx, knn_dist = lknn_idx, lknn_dist
 
     if scale_dist:
         knn_dist = knn_dist / np.max(knn_dist)
