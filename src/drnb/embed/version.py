@@ -23,11 +23,6 @@ _METHOD_PACKAGE_MAP: dict[str, str] = {
     "isomap": "scikit-learn",
     "sklearn-mmds": "scikit-learn",
     "sklearn-nmds": "scikit-learn",
-    "skmmds": "scikit-learn",
-    "sikmmds": "scikit-learn",
-    "rsikmmds": "scikit-learn",
-    "mrsikmmds": "scikit-learn",
-    "lcmmds": "scikit-learn",
     # umap-learn based
     "umap": "umap-learn",
     "umap2": "umap-learn",

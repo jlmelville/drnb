@@ -3,9 +3,30 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from drnb.embed.factory import create_single_embedder
 from drnb.embed.pca import Pca
 from drnb.embed.version import get_embedder_version_info
 from drnb.experiment import Experiment
+
+
+def test_mds_versions_distinguish_local_implementations_from_sklearn():
+    methods = [
+        "sklearn-mmds",
+        "skmmds",
+        "sikmmds",
+        "rsikmmds",
+        "mrsikmmds",
+        "lcmmds",
+        "sklearn-nmds",
+    ]
+    steps = [create_single_embedder(method) for method in methods]
+    versions = get_embedder_version_info(steps, "+".join(methods))
+    sklearn = {
+        "package": "scikit-learn",
+        "version": importlib_metadata.version("scikit-learn"),
+    }
+    local = {"package": "drnb", "version": importlib_metadata.version("drnb")}
+    assert versions == [sklearn, local, local, local, local, local, sklearn]
 
 
 def test_get_embedder_version_info_prefers_metadata(monkeypatch) -> None:
