@@ -179,6 +179,11 @@ read saved scores offline. For fits with a recorded digest, new calculations
 still require matching input metadata. The check covers prepared features
 and row order. It cannot detect changes to labels or direct edits to data files.
 
+Use `exp.to_df()` for saved scores and `plot_embedding(result["coords"])` for
+the saved coordinates alone. Before adding new scores or plotting diagnostics
+on older results, check the original features and row order. If you can't
+establish that they match, fit the methods under a new experiment name.
+
 If a saved array is missing, drnb refits the task. When the remaining
 `result.json` identifies the original input, drnb checks the prepared rows
 before replacing the fit. Restore the original data or use a new experiment
@@ -246,6 +251,17 @@ Scores with missing or conflicting selectors appear with `-unverified` and
 stay pending for recomputation. Opening a checkpoint leaves its files intact.
 
 ## Merge Behavior
+
+When merging experiments, keep each fit's source folder available for missing scores
+and diagnostics. Different inputs can produce identical projected coordinates.
+`merge_experiments` therefore checks the original inputs before pooling scores for
+the same method and dataset. If either fit lacks that record, pass
+`assume_same_input=True` only after checking that the features and row order match.
+This option cannot override different coordinates or a known input mismatch.
+You can still compare separate methods side by side. `exp.to_df()` and `exp.plot()`
+warn when methods shown for the same dataset have different recorded inputs.
+Missing records alone are silent. Use `exp.plot(align=False)` if the rows do
+not correspond across methods.
 
 - `merge_experiments(exp1, exp2, name, overwrite=False)`:
   - Saves the merged results and manifest before returning. You can immediately

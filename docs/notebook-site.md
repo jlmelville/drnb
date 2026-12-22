@@ -6,6 +6,37 @@ to render checked-in Jupyter notebooks to static HTML for GitHub Pages.
 The site publishes the index and articles in `notebooks/articles/` whose
 names do not start with `_`. The other notebooks are examples and working notes.
 
+## Running notebooks
+
+Select the project's `.venv` as your Jupyter kernel. The
+[walkthrough](../README.md#importing-data) uses a fresh directory for its
+datasets and experiments.
+
+Ruff handles formatting outside the kernel. Older saved output can include cell timings
+from `autotime`. You can run the examples without `autotime` or `lab_black`.
+
+Check the imports and data sources before running an older notebook. The cells that
+import these packages need them in the kernel, even when a plugin has its own copy.
+
+| Notebook | Additional imports |
+| --- | --- |
+| `cytometry`, `galaxy10sdss`, `tomoradar` | `h5py` |
+| `isofaces`, `shuttle` | `ncompress` |
+| `cifar10act` | `torch`, `torchvision` |
+| `do-hubs-hurt` | `openTSNE` |
+
+Use a fresh `DRNB_HOME` when preparing data. The MNIST-1D, CIFAR-10 and
+Galaxy10 SDSS notebooks check download hashes. Other sources can change.
+The CIFAR-10 activation notebook requires trusted local weights. The Kazer
+and Stuart sections of `scrna-dr2020` need local string labels in feature
+row order. See the notes in those notebooks before running them.
+
+For interactive plots, the core install includes Plotly and `anywidget`.
+I use the VS Code notebook viewer with the project kernel. For
+[JupyterLab](https://plotly.com/python/getting-started/#jupyterlab-support),
+launch `uv run --locked --with jupyterlab jupyter lab` from the repository root.
+Interactive Python callbacks require a live kernel.
+
 ## Local setup
 
 Install the Quarto CLI from <https://quarto.org/docs/get-started/>.

@@ -188,6 +188,16 @@ update separately.
 
 ## Linting and type checking
 
+To check the core from the repository root, use a temporary data home for the tests.
+
+```bash
+uv lock --check
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked ty check --error-on-warning src scripts tests integration
+DRNB_HOME="$(mktemp -d)" uv run --locked pytest
+```
+
 Ruff checks imports, Python upgrades, bugbear and NumPy rules alongside the default
 error checks. For pandas, prefer explicit assignments over `inplace=True` and use
 `.to_numpy()` or `.array` in place of `.values`. The root targets Python 3.13.
