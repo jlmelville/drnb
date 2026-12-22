@@ -105,9 +105,8 @@ name if they differ. Without that index the input check is unavailable.
 
 Editing a method or an evaluation changes what the next `run()` will compute.
 Saving those settings, including under a new name, preserves the signature of
-the work already done. For example, changing a label column can leave the
-score heading unchanged. Run the experiment before interpreting that score
-as a result for the new column.
+the work already done. After changing an evaluation, run the experiment
+before interpreting the scores as results for the new settings.
 
 For `sklearn-mmds` and `sklearn-nmds`, estimator `params` override the
 defaults for `init`, `n_init`, `normalized_stress` and `max_iter`, including
@@ -142,6 +141,28 @@ short headings such as `nnp-15` when they identify a single score. Here the
 headings are `nnp-15-noself-euclidean` and `nnp-15-noself-cosine`. To select
 one, use `exp.to_df(metrics=["nnp-15-noself-cosine"])`. Duplicate full labels
 within a task are an error.
+
+To compare label columns, give each one its own evaluation.
+
+```python
+exp.add_evaluations(
+    [
+        ("lp", {"n_neighbors": 15, "label_id": "fine"}),
+        ("lp", {"n_neighbors": 15, "label_id": "coarse"}),
+    ]
+)
+exp.run()
+scores = exp.to_df(metrics=["lpb-15-col=fine", "lpb-15-col=coarse"])
+```
+
+The default last column (`label_id=-1`) keeps the heading `lpb-15`. Position
+`1` gives `lpb-15-index=1` and the column named `"1"` gives `lpb-15-col=1`.
+A single neighborhood size and a one-element list give the same scores.
+
+Older checkpoints can use a single heading for different columns. On read,
+drnb restores the column from the saved score information when available.
+Scores with missing or conflicting selectors appear with `-unverified` and
+stay pending for recomputation. Opening a checkpoint leaves its files intact.
 
 ## Merge Behavior
 

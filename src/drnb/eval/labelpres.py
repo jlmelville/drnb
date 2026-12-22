@@ -217,7 +217,7 @@ class LabelPreservationEval(EmbeddingEval):
 
     Attributes:
     metric: str - the distance metric to use for nearest neighbor calculations
-    n_neighbors: List[int] - the number of nearest neighbors to use in the evaluation
+    n_neighbors: int | list[int] - one or more neighborhood sizes
     label_id: int | str - the column index or name of the labels in the target data
     balanced: bool - whether to weight the preservation score by the inverse of the
                         frequency of each label in the dataset
@@ -225,16 +225,24 @@ class LabelPreservationEval(EmbeddingEval):
     """
 
     metric: str = "euclidean"
-    n_neighbors: list[int] = field(default_factory=lambda: [15])
+    n_neighbors: int | list[int] = field(default_factory=lambda: [15])
     label_id: int | str = -1
     balanced: bool = True
     verbose: bool = False
+
+    @property
+    def _sizes(self) -> list[int]:
+        return (
+            [self.n_neighbors]
+            if isinstance(self.n_neighbors, int)
+            else self.n_neighbors
+        )
 
     def requires(self):
         return {
             "name": "neighbors",
             "metric": self.metric,
-            "n_neighbors": int(np.max(self.n_neighbors)),
+            "n_neighbors": max(self._sizes),
         }
 
     def _evaluate_setup(self, coords, ctx):
@@ -247,7 +255,7 @@ class LabelPreservationEval(EmbeddingEval):
 
         nbr_idxs = get_nbr_idxs(
             data=coords,
-            n_nbrs=max(self.n_neighbors),
+            n_nbrs=max(self._sizes),
             metric=self.metric,
             verbose=self.verbose,
         )
@@ -263,7 +271,7 @@ class LabelPreservationEval(EmbeddingEval):
         return label_presv(
             labels,
             nbr_idxs,
-            self.n_neighbors,
+            self._sizes,
         )
 
     def evaluate(
@@ -274,7 +282,7 @@ class LabelPreservationEval(EmbeddingEval):
         lps = label_pres(
             labels,
             nbr_idxs,
-            self.n_neighbors,
+            self._sizes,
             self.balanced,
         )
         # Record the ordered class codes actually scored. The target file can
@@ -292,21 +300,41 @@ class LabelPreservationEval(EmbeddingEval):
                 },
                 value=lp,
             )
-            for n_nbrs, lp in zip(self.n_neighbors, lps, strict=True)
+            for n_nbrs, lp in zip(self._sizes, lps, strict=True)
         ]
 
     def to_str(self, n_neighbors: int | list[int]) -> str:
-        """Create a string representation of the evaluation for a given number of
-        neighbors."""
-        if self.balanced:
-            balance_indicator = "b"
-        else:
-            balance_indicator = ""
-        if self.metric == "euclidean":
-            metric_indicator = ""
-        else:
-            metric_indicator = f"-{self.metric}"
-        return f"lp{balance_indicator}-{n_neighbors}{metric_indicator}"
+        """Identify the neighborhood, weighting, metric and selected column."""
+        base = _label_base(n_neighbors, self.balanced, self.metric)
+        return _with_selector(base, self.label_id)
 
     def __str__(self):
         return self.to_str(self.n_neighbors)
+
+
+def _label_base(size: int | list[int], balanced: bool, metric: str) -> str:
+    prefix = "lpb" if balanced else "lp"
+    distance = "" if metric == "euclidean" else f"-{metric}"
+    return f"{prefix}-{size}{distance}"
+
+
+def _with_selector(base: str, selector: int | str) -> str:
+    if selector == -1:
+        return base
+    kind = "col" if isinstance(selector, str) else "index"
+    return f"{base}-{kind}={selector}"
+
+
+def stored_label_name(label: str, info: dict) -> str:
+    """Recover the selector omitted from older label preservation headings."""
+    size = info.get("n_neighbors")
+    selector = info.get("label_id")
+    if isinstance(size, int) and isinstance(selector, (int, str)):
+        base = _label_base(
+            size, label.startswith("lpb-"), info.get("metric", "euclidean")
+        )
+        qualified = _with_selector(base, selector)
+        if label in (base, qualified):
+            return qualified
+    # An unknown or contradictory selector cannot satisfy a current request.
+    return label.removesuffix("-unverified") + "-unverified"

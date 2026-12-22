@@ -31,6 +31,100 @@ def _pairs(home, name, *, evaluations=(), target=None):
     return exp
 
 
+@pytest.mark.parametrize("size", [1, [1]])
+def test_label_columns_survive_reopen_and_selection(tmp_path, monkeypatch, size):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    target = pd.DataFrame(
+        {
+            "fine": [0, 0, 1, 1, 2, 2],
+            "coarse": [0, 1, 0, 1, 0, 1],
+            "1": [0, 1, 0, 1, 0, 1],
+        }
+    )
+    # Feather also stores the row index, so position 1 selects fine.
+    metrics = [
+        ("lp", {"n_neighbors": size, "label_id": column})
+        for column in ("fine", "coarse", "1", 1, -1)
+    ]
+    _pairs(tmp_path, "labels", evaluations=metrics, target=target)
+    saved = read_experiment("labels")
+    assert saved.status().loc["pairs", "pca"] == "completed"
+    assert saved.to_df()["pca"].loc["pairs"].to_dict() == {
+        "lpb-1-col=fine": 1,
+        "lpb-1-col=coarse": 0,
+        "lpb-1-col=1": 0,
+        "lpb-1-index=1": 1,
+        "lpb-1": 0,
+    }
+    selected = saved.to_df(metrics=["lpb-1-col=coarse", "lpb-1-col=fine"])
+    assert selected.loc["pairs"].tolist() == [0, 1]
+
+
+def test_merge_checks_each_target_column_separately(tmp_path, monkeypatch):
+    left, right = tmp_path / "left", tmp_path / "right"
+    monkeypatch.setenv("DRNB_HOME", str(left))
+    evaluations = [
+        ("lp", {"n_neighbors": 1, "label_id": col}) for col in ("first", "second")
+    ]
+    source = _pairs(left, "source", evaluations=evaluations)
+    changed = pd.DataFrame({"first": [0, 0, 1, 1, 2, 2], "second": [0, 0, 1, 1, 2, 2]})
+    other = _pairs(right, "other", target=changed)
+    assert source.to_df()["pca"].loc["pairs"].tolist() == [1, 0]
+    merge_experiments(read_experiment("source"), other, name="combined")
+    saved = read_experiment("combined")
+    assert saved.status().loc["pairs", "pca"] == "evals_partial(1/2)"
+    assert saved.to_df()["pca"].loc["pairs"].to_dict() == {"lpb-1-col=first": 1}
+    saved.run()
+    complete = read_experiment("combined")
+    assert complete.to_df()["pca"].loc["pairs"].to_dict() == {
+        "lpb-1-col=first": 1,
+        "lpb-1-col=second": 1,
+    }
+    np.testing.assert_array_equal(
+        complete.result("pca", "pairs")["coords"],
+        other.result("pca", "pairs")["coords"],
+    )
+
+
+def test_old_label_headings_use_the_recorded_selector(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    for column in ("first", "second"):
+        lp = ("lp", {"n_neighbors": [1], "label_id": column})
+        source = _pairs(tmp_path, column, evaluations=[lp])
+        source.result("pca", "pairs")["evaluations"][0].label = "lpb-1"
+        source.save()
+    first, second = read_experiment("first"), read_experiment("second")
+    assert first.status().loc["pairs", "pca"] == "completed"
+    assert first.to_df(metrics="lpb-1").iloc[0, 0] == 1
+    merge_experiments(first, second, name="combined")
+    saved = read_experiment("combined")
+    assert saved.status().loc["pairs", "pca"] == "completed"
+    assert saved.to_df()["pca"].loc["pairs"].to_dict() == {
+        "lpb-1-col=first": 1,
+        "lpb-1-col=second": 0,
+    }
+    with pytest.raises(ValueError, match="Ambiguous metric"):
+        saved.to_df(metrics="lpb-1")
+
+
+def test_old_score_without_selector_cannot_satisfy_default(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    exp = _pairs(tmp_path, "old", evaluations=[("lp", {"n_neighbors": [1]})])
+    score = exp.result("pca", "pairs")["evaluations"][0]
+    score.info.pop("label_id")
+    score.info.pop("label_digest")
+    score.value = 0.5
+    exp.save()
+    saved = read_experiment("old")
+    assert saved.status().loc["pairs", "pca"] == "evals_partial(0/1)"
+    assert saved.to_df()["pca"].loc["pairs"].to_dict() == {"lpb-1-unverified": 0.5}
+    saved.run()
+    assert read_experiment("old").to_df()["pca"].loc["pairs"].to_dict() == {
+        "lpb-1": 0,
+        "lpb-1-unverified": 0.5,
+    }
+
+
 @pytest.mark.parametrize("route", ["save", "merge", "donor", "recipient"])
 def test_edited_label_request_survives_checkpoint(monkeypatch, tmp_path, route):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))

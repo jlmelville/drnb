@@ -75,12 +75,17 @@ def eval_to_dict(ev) -> dict:
 def eval_from_dict(data: dict):
     from drnb.eval.base import EvalResult
 
-    return EvalResult(
+    result = EvalResult(
         eval_type=data.get("eval_type", ""),
         label=data.get("label", ""),
         value=data.get("value", 0.0),
         info=data.get("info", {}),
     )
+    if result.eval_type == "LP":
+        from drnb.eval.labelpres import stored_label_name
+
+        result.label = stored_label_name(result.label, result.info)
+    return result
 
 
 def context_to_dict(ctx: Any) -> dict | None:

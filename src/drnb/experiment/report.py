@@ -245,7 +245,9 @@ def _metric_columns(
     known = configured.union(labels)
     counts = Counter(short_col(label) for label in known)
     columns = {
-        short_col(label) if counts[short_col(label)] == 1 else label: label
+        short_col(label)
+        if counts[short_col(label)] == 1 and not label.startswith(("lp-", "lpb-"))
+        else label: label
         for label in labels
     }
     if metrics is None:

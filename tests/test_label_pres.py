@@ -184,6 +184,20 @@ def test_tied_binary_rows_only_vote_for_other_samples(tmp_path, metric):
     assert_array_equal(evaluator.evaluatev(data, data, ctx)[0], [1, 1, 1, 1, 1, 0])
 
 
+def test_integer_label_neighborhood_matches_singleton_list(tmp_path):
+    coords = np.array([[0, 0], [0, 1], [5, 0], [5, 1]], dtype=np.float32)
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-target.npy", [0, 0, 1, 1])
+    ctx = EmbedContext("toy", "demo", drnb_home=tmp_path)
+    scalar = LabelPreservationEval(n_neighbors=1)
+    sequence = LabelPreservationEval(n_neighbors=[1])
+    assert scalar.requires() == sequence.requires()
+    assert_array_equal(scalar.evaluatev(coords, coords, ctx), np.ones((1, 4)))
+    assert scalar.evaluate(coords, coords, ctx) == sequence.evaluate(
+        coords, coords, ctx
+    )
+
+
 def test_missing_target_does_not_score_row_ids(tmp_path):
     coords = np.eye(3)
     (tmp_path / "data").mkdir()
