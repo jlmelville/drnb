@@ -82,7 +82,6 @@ def _prepare_target(
 
 
 @dataclass
-# pylint: disable=too-many-instance-attributes
 class DatasetPipeline:
     """Data class to store and run a data pipeline."""
 
@@ -583,7 +582,6 @@ class DatasetPipeline:
 
 
 @dataclass
-# pylint: disable=too-many-instance-attributes
 class DatasetPipelineResult:
     """Data class to store the results of a data pipeline run."""
 

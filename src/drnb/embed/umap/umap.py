@@ -27,7 +27,6 @@ class DummyNNDescent(pynndescent.NNDescent):
     """A subclass of NNDescent which exists purely to escape the scrutiny of a
     validation type check in UMAP when using pre-computed knn."""
 
-    # pylint: disable=super-init-not-called
     def __init__(self):
         return
 

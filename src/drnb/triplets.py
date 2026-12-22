@@ -164,7 +164,6 @@ class TripletInfo:
         return cls(name, n_triplets_per_point, seed, triplet_path)
 
 
-# pylint:disable=too-many-return-statements
 def find_triplet_files(
     name: str,
     n_triplets_per_point: int = 5,

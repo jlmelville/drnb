@@ -212,7 +212,6 @@ def _preserve_neighbors_knn(
             device=device,
             cg=cg,
         )
-        # pylint: disable=protected-access
         if not isinstance(
             constraint, (constraints._Centered, constraints._Standardized)
         ):
@@ -227,7 +226,6 @@ def _preserve_neighbors_knn(
 
     if repulsive_penalty is not None:
         if repulsive_fraction is None:
-            # pylint: disable=protected-access
             if isinstance(constraint, constraints._Standardized):
                 # standardization constraint already implicity spreads,
                 # so use a lower replusion
@@ -272,7 +270,6 @@ def _preserve_neighbors_knn(
         constraint=constraint,
         device=device,
     )
-    # pylint: disable=protected-access
     mde._X_init = X_init
 
     distances = mde.distances(mde._X_init)

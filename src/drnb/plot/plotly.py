@@ -35,7 +35,6 @@ def _to_plotly_colorscale(
     return color_scale
 
 
-# pylint: disable=too-many-statements
 def plotly_embed_plot(
     coords: np.ndarray,
     color_col: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
@@ -184,7 +183,6 @@ def plotly_embed_plot(
     return plot
 
 
-# pylint: disable=too-many-instance-attributes
 @dataclass
 class PlotlyPlotter:
     """A Plotly plotter object.
@@ -240,7 +238,6 @@ class PlotlyPlotter:
         """Create a new PlotlyPlotter object."""
         return cls(**kwargs)
 
-    # pylint: disable=too-many-statements
     def plot(
         self,
         embedding_result: EmbedResult,

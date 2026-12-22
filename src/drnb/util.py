@@ -55,7 +55,6 @@ def get_method_and_args(
     return method, kwds
 
 
-# pylint: disable=too-few-public-methods
 class FromDict:
     """Mixin class to create an object from a dictionary."""
 

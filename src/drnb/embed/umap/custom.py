@@ -7,8 +7,6 @@ import numba
 import numpy as np
 import scipy.sparse
 import umap
-
-# pylint: disable=no-name-in-module
 from numpy.random import RandomState
 from sklearn.decomposition import PCA, TruncatedSVD
 from sklearn.neighbors import KDTree

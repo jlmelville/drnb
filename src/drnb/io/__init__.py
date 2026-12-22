@@ -56,17 +56,13 @@ def get_path(
     create_sub_dir: bool = False,
     verbose: bool = False,
 ) -> Path:
-    """Get the path to the data repository. If drnb_home is provided, return it. If not,
-    get the path from the environment variable DRNB_HOME. If that is not set, raise an
-    error if fail_if_not_set is True, otherwise return None. If sub_dir is provided, get
-    the path to the subdirectory within the data repository. If the subdirectory does not
-    exist, create it if create_sub_dir is True, otherwise raise an error."""
+    """Return the data home or a subdirectory within it.
+
+    If drnb_home is omitted, DRNB_HOME must name an existing directory.
+    Set create_sub_dir to create a missing final directory.
+    """
     if drnb_home is None:
         drnb_home = get_drnb_home()
-        if drnb_home is None:
-            raise ValueError(
-                f"No default path provided: set envvar {DRNB_HOME_ENV_VAR}"
-            )
         if not drnb_home.is_dir():
             raise ValueError(f"Data root is not a directory: {str(drnb_home)}")
     data_path = Path(drnb_home)

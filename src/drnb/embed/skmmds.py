@@ -757,17 +757,6 @@ def rsikmmds(
 
     samples = create_sample_plan(n_samples, n_epochs, strategy=sample_strategy)
 
-    # rnbrs = random_neighbors(X, n_neighbors=knn_idx.shape[1], distance="euclidean")
-    # random_radii = np.mean(rnbrs.dist, axis=1)
-    # nbr_radii = np.mean(knn_dist, axis=1)
-    # sns.histplot(random_radii / nbr_radii)
-    # plt.show()
-    # sns.histplot(
-    #     calculate_exact_neighbors(Y, n_neighbors=knn_dist.shape[1] + 1)
-    #     .dist[:, 1:]
-    #     .flatten()
-    # )
-    # plt.show()
     Y = _rsikmmds(
         Y,
         n_epochs,
@@ -1249,7 +1238,6 @@ def mrsikmmds(
 
     rnbrs = random_neighbors(X, n_neighbors=knn_idx.shape[1], distance="euclidean")
     radii = np.mean(rnbrs.require_distances(), axis=1)
-    # radii = np.mean(rnbrs.dist)
 
     Y = _mrsikmmds(Y, n_epochs, optimizer, samples, rng_state, nbr_graph, radii, eps)
 

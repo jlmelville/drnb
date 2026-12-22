@@ -512,14 +512,6 @@ def _is_exact_method(method):
     return method in ("faiss", "torchknn", "sklearn", "pynndescentbf")
 
 
-def _find_exact_method(metric):
-    return _preferred_exact_methods()[metric][0]
-
-
-def _find_fast_method(metric):
-    return _preferred_fast_methods()[metric][0]
-
-
 def _preferred_fast_methods():
     from . import pynndescent as pynndescent_mod
 

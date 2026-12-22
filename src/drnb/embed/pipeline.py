@@ -238,7 +238,6 @@ class EmbedPipelineExporter:
             self.export_dict.clear()
 
 
-# pylint: disable=too-many-instance-attributes
 @dataclass
 class EmbedderPipeline:
     """Pipeline for embedding data and evaluating the embedding. The pipeline can
@@ -407,7 +406,6 @@ def create_pipeline(
     if data_config is None:
         data_config = {}
     reader = dataio.DatasetReader(**data_config)
-    # shut up pylint
     _embedder = create_embedder(method)
     evaluators = create_evaluators(eval_metrics)
     plotters = []

@@ -34,7 +34,6 @@ class LidHistogram:
             knn_params=self.knn_params,
         )
 
-    # pylint: disable=unused-argument
     def plot(
         self,
         embedding_result: EmbedResult,

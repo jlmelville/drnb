@@ -36,7 +36,6 @@ class Diagnostics:
 
 
 @dataclass
-# pylint: disable=too-many-instance-attributes
 class EmbedContext:
     """Context for embedding algorithms. Used to store information about where to
     find data used by the embedding algorithms and where to save the results.

@@ -25,7 +25,6 @@ from drnb.plot.util import (
 from drnb.types import EmbedResult
 
 
-# pylint:disable=too-many-statements
 def sns_embed_plot(
     coords: np.ndarray,
     color_col: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
@@ -126,7 +125,6 @@ def sns_embed_plot(
 
 
 @dataclass
-# pylint: disable=too-many-instance-attributes
 class SeabornPlotter:
     """A Seaborn plotter object.
 

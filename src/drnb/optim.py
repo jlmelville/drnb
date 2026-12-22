@@ -5,11 +5,9 @@ import numpy as np
 from numba.experimental import jitclass
 
 
-# pylint: disable=too-few-public-methods
 class OptimizerProtocol(Protocol):
     """Optimizer protocol."""
 
-    # pylint: disable=missing-function-docstring
     def opt(
         self,
         Y: np.ndarray,
@@ -78,12 +76,9 @@ def warmup(alpha, epoch, n_warmup_epochs):
         ("decay_alpha", numba.boolean),
     ]
 )
-# pylint: disable=too-many-instance-attributes
-# pylint: disable=too-few-public-methods
 class SteepestDescent:
     """Steepest descent optimizer."""
 
-    # pylint: disable=unused-argument
     def __init__(self, nobs, ndim, alpha=1.0, decay_alpha=True):
         self.alpha = alpha
         self.decay_alpha = decay_alpha
@@ -113,8 +108,6 @@ class SteepestDescent:
         ("memory", numba.float32[:, :]),
     ]
 )
-# pylint: disable=too-many-instance-attributes
-# pylint: disable=too-few-public-methods
 class Momentum:
     """Momentum optimizer."""
 
@@ -148,8 +141,6 @@ class Momentum:
         ("memory", numba.float32[:, :]),
     ]
 )
-# pylint: disable=too-many-instance-attributes
-# pylint: disable=too-few-public-methods
 class MomentumGH:
     """Momentum optimizer as a weighted sum of previous gradients. Decouples direction
     from step size."""
@@ -191,8 +182,6 @@ class MomentumGH:
         ("warmup_alpha", numba.int32),
     ]
 )
-# pylint: disable=too-many-instance-attributes
-# pylint: disable=too-few-public-methods
 class Adam:
     """Adam optimizer."""
 
@@ -256,8 +245,6 @@ class Adam:
         ("warmup_alpha", numba.int32),
     ]
 )
-# pylint: disable=too-many-instance-attributes
-# pylint: disable=too-few-public-methods
 class AdaBelief:
     """AdaBelief optimizer."""
 

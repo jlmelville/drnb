@@ -14,7 +14,6 @@ if TYPE_CHECKING:
     import plotly.graph_objects as go
 
 
-# pylint: disable=too-few-public-methods
 class PlotterProtocol(Protocol):
     """A protocol for a plotting results of an embedding. Usually the result is
     a scatterplot of the embedded data, but it could be a histogram or other plot."""

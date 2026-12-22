@@ -21,10 +21,6 @@ def run_cne(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
     x = np.load(resolve_x_path(req), allow_pickle=False)
     params = dict(req.params or {})
 
-    # init_path = resolve_init_path(req)
-    # init = np.load(init_path, allow_pickle=False) if init_path else None
-    # neighbors = resolve_neighbors(req)
-
     log(f"Running cne with params={summarize_params(params)}")
 
     embedder = cne.CNE(**params)

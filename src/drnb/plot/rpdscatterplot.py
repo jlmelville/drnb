@@ -47,7 +47,6 @@ class RandomPairDistanceScatterplot:
         )
 
     # We need to list all the variables names to make this look like a PlotterProtocol
-    # pylint: disable=unused-argument
     def plot(
         self,
         embedding_result: EmbedResult,

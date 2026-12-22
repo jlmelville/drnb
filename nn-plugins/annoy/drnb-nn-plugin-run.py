@@ -64,7 +64,7 @@ def _handler(req: NNPluginRequest) -> dict:
         for i in range(X.shape[0]):
             getnns(i)
     else:
-        from joblib import Parallel, delayed  # pylint: disable=import-outside-toplevel
+        from joblib import Parallel, delayed
 
         Parallel(n_jobs=n_jobs, require="sharedmem")(
             delayed(getnns)(i) for i in range(X.shape[0])

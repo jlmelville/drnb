@@ -84,12 +84,8 @@ def create_embedder(
     return create_single_embedder(method, embed_kwds)
 
 
-# pylint: disable=import-outside-toplevel,too-many-statements
 def _str_to_ctor(method: str | EmbedderFactory) -> EmbedderFactory:
-    """In most cases, `method` is a string that is intended to be a registered
-    embedder name handled by this factory module, but due to undisiplined behavior by
-    the author, it can be a function that returns a factory function. See for example
-    `drnb.embed.umap.custom.custom_umap`."""
+    """Resolve a registered name or pass through a factory such as custom_umap()."""
     if not isinstance(method, str):
         return method
 

@@ -35,7 +35,6 @@ class NbrPreservationHistogram:
             metric=self.metric, n_neighbors=self.n_neighbors, include_self=False
         )
 
-    # pylint: disable=unused-argument
     def plot(
         self,
         embedding_result: EmbedResult,

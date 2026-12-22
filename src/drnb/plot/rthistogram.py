@@ -40,7 +40,6 @@ class RandomTripletHistogram:
             n_triplets_per_point=self.n_triplets_per_point,
         )
 
-    # pylint: disable=unused-argument
     def plot(
         self,
         embedding_result: EmbedResult,

@@ -322,7 +322,6 @@ def format_df(
             df[f"{col_to_norm}%"] = 100.0 * df[col_to_norm] / nbr_stats["n_items"]
 
     df[int_cols] = df[int_cols].astype(np.int32)
-    # pylint: disable=consider-using-f-string
     df[float_cols] = df[float_cols].map("{0:.2f}".format)
     return df
 
