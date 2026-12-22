@@ -98,6 +98,12 @@ PY
 
 ## Documentation
 
+### Generating synthetic data
+
+Try `from drnb.synthetic import tree` and `x, target = tree()` to get a branching
+dataset in memory. The [synthetic data guide](docs/synthetic.md) covers the
+generators, their ground truth and how to pass both to the data pipeline.
+
 ### Editing notebooks
 
 The root Ruff commands check Python modules and notebook cells together without
