@@ -71,19 +71,13 @@ def _resolve_penalty(value: Any, *, kind: str) -> Any:
             "pymde.functions.penalties."
         )
 
-    penalty_cls = getattr(penalties, attr_name)
+    if kind == "repulsive_penalty" and attr_name not in _ALLOWED_REPULSIVE:
+        allowed_str = ", ".join(sorted(_ALLOWED_REPULSIVE))
+        raise ValueError(
+            f"Repulsive penalty '{value}' is not recommended. Use one of: {allowed_str}"
+        )
 
-    # Optional safety: for repulsive penalties, only allow the three
-    # recommended ones from the pymde docstring.
-    if kind == "repulsive_penalty":
-        if attr_name.lower() not in _ALLOWED_REPULSIVE:
-            allowed_str = ", ".join(sorted(_ALLOWED_REPULSIVE))
-            raise ValueError(
-                f"Repulsive penalty '{value}' is not recommended. "
-                f"Use one of: {allowed_str}"
-            )
-
-    return penalty_cls
+    return getattr(penalties, attr_name)
 
 
 def _normalize_penalty_params(params: dict[str, Any]) -> None:

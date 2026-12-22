@@ -4,8 +4,25 @@ import numpy as np
 import pytest
 
 from drnb.embed import embedder
-from drnb.embed.pipeline import create_pipeline
+from drnb.embed.pipeline import create_pipeline, embed
 from drnb.neighbors.compute import get_exact_neighbors
+from drnb.plugins.external import PluginWorkspaceError
+
+
+@pytest.mark.parametrize("penalty", ["Log", "InvPower", "LogRatio", "lOgRaTiO", None])
+def test_pymde_repulsive_penalty(penalty):
+    x = np.random.default_rng(237).normal(size=(80, 4)).astype(np.float32)
+    params = {"seed": 17, "init": "random", "repulsive_penalty": penalty}
+    coords = embed(x, "pymde", params=params)["coords"]
+    assert coords.shape == (len(x), 2)
+    assert np.isfinite(coords).all()
+
+
+def test_pymde_rejects_attractive_penalty_for_repulsion(tmp_path, monkeypatch):
+    # The host retains a failed plugin's workspace for diagnosis.
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    with pytest.raises(PluginWorkspaceError, match="Repulsive penalty 'Quadratic'"):
+        embed(np.eye(8), "pymde", params={"repulsive_penalty": "Quadratic"})
 
 
 @pytest.mark.parametrize("params, k", [({}, 5), ({"n_neighbors": 3}, 3)])

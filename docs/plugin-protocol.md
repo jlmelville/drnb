@@ -71,7 +71,9 @@ each row and gives reciprocal pairs weight two. Omitting the count uses
 PyMDE's default of 5 to 15 peers, capped at the number of other points.
 An unusable or undersized cache, an explicit `knn_method` or a
 `max_distance` limit sends the search to PyMDE with the original features.
-A supplied initialization still applies.
+A supplied initialization still applies. The supported names for
+`repulsive_penalty` are `Log`, `InvPower` and `LogRatio` (case-insensitive).
+Use JSON `null` to disable repulsion.
 
 ### TopOMetry projections
 
