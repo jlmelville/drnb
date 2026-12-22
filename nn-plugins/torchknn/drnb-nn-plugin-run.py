@@ -19,8 +19,10 @@ TORCHKNN_METRICS = {
 ArrayF32 = npt.NDArray[np.float32]
 ArrayI64 = npt.NDArray[np.int64]
 
-_EXTRA = 64
+_INITIAL_EXTRA = 8
+_MAX_EXTRA = 64
 _TILE = 128
+_MPS_TILE = 1024
 _GATHER_BYTES = 128 * 1024**2
 _MAX_NORM2 = torch.finfo(torch.float32).max / 8
 _BYTE_TILE = 256
@@ -80,12 +82,16 @@ def _block_sizes(
     screen: bool = False,
     packed: bool = False,
 ) -> tuple[int, int]:
-    """Return query and reference row limits, keeping headroom for CUDA workspaces."""
+    """Return query and reference row limits, keeping headroom for workspaces."""
     queries = min(n, batch_size)
-    if torch.device(device).type != "cuda":
+    backend = torch.device(device).type
+    if backend == "cuda":
+        free, _ = torch.cuda.mem_get_info(device)
+    elif backend == "mps" and metric == "euclidean":
+        free = torch.mps.recommended_max_memory() - torch.mps.current_allocated_memory()
+    else:
         return queries, n
 
-    free, _ = torch.cuda.mem_get_info(device)
     budget = free * 3 // 4
     row = max(1, features) * dtype.itemsize
     pair = dtype.itemsize
@@ -98,16 +104,23 @@ def _block_sizes(
     if screen:
         # Float32 screening copy and norm alongside the float64 coordinates.
         row += 4 * (features + 1)
+        if backend == "mps":
+            # While the CPU retries a whole batch, Metal may be producing
+            # the next score matrix and copying it to the host.
+            pair += 2 * torch.float32.itemsize
         budget -= _GATHER_BYTES
         if budget <= 0:
-            raise ValueError("Insufficient free CUDA memory for candidate screening")
+            raise ValueError(
+                f"Insufficient free {backend.upper()} memory for candidate screening"
+            )
 
     # Prefer a resident database. Otherwise share the budget between a reference
     # block and the queries, their pairwise distances and top-k candidates.
     # Each candidate has an int64 index and a distance of at most eight bytes.
     candidates = 16 * k
     if screen:
-        candidates += 32 * (k + _EXTRA + 1)
+        # Allow for the shortlist and both rankings if every query expands.
+        candidates += 48 * (k + _MAX_EXTRA + 1)
     references = n
     if n * row + n * pair + candidates > budget:
         references = min(n, budget // (2 * row))
@@ -117,9 +130,13 @@ def _block_sizes(
     if references < n:
         # Allow for the previous top-k, concatenation and selection buffers.
         per_query += row + 5 * candidates
+        if screen and backend == "mps":
+            per_query += row  # The next query batch is also resident.
     queries = min(queries, (budget - references * row) // per_query)
     if min(queries, references) < 1:
-        raise ValueError("Insufficient free CUDA memory for one query and reference")
+        raise ValueError(
+            f"Insufficient free {backend.upper()} memory for one query and reference"
+        )
     return queries, references
 
 
@@ -132,7 +149,7 @@ def _direct(batch: torch.Tensor, reference: torch.Tensor) -> torch.Tensor:
 
 
 def _screening_inputs(
-    x: torch.Tensor, center: torch.Tensor
+    x: torch.Tensor, center: torch.Tensor, tile_size: int = _TILE
 ) -> tuple[torch.Tensor, torch.Tensor]:
     # A common offset can make every cutoff ambiguous. Translate only the
     # screening copy, retaining the original coordinates for direct distances.
@@ -151,36 +168,43 @@ def _screening_inputs(
     # headroom for centering, casting, norm rounding and the final addition. Since
     # 2 sum |x_i y_i| <= ||x||² + ||y||², discounting both squared norms
     # gives a lower bound on the squared distance, even near cancellation.
-    depth = min(d, _TILE) + (d + _TILE - 1) // _TILE
+    depth = min(d, tile_size) + (d + tile_size - 1) // tile_size
     eps = torch.finfo(torch.float32).eps
     return shifted, norms.square_().mul_(1 - (depth + 8) * eps)
 
 
-def _screened_neighbors(
+def _screening_scores(
     batch: torch.Tensor,
-    reference: torch.Tensor,
-    offset: int,
-    k: int,
     center: torch.Tensor,
     screen: torch.Tensor,
     norms: torch.Tensor,
+    tile_size: int = _TILE,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    query, query_norms = _screening_inputs(batch, center)
-    scores = query[:, :_TILE] @ screen[:, :_TILE].T
-    for start in range(_TILE, query.shape[1], _TILE):
-        tile = slice(start, start + _TILE)
-        scores.add_(query[:, tile] @ screen[:, tile].T)
-    scores.mul_(-2).add_(norms)
+    query, query_norms = _screening_inputs(batch, center, tile_size)
+    query = query.to(screen.device)
+    scores = torch.addmm(norms, query[:, :tile_size], screen[:, :tile_size].T, alpha=-2)
+    for start in range(tile_size, query.shape[1], tile_size):
+        tile = slice(start, start + tile_size)
+        scores.addmm_(query[:, tile], screen[:, tile].T, alpha=-2)
+    # MPS callers synchronize before reading the host copy. CUDA keeps
+    # the scores on the same device for selection.
+    return scores.to(batch.device, non_blocking=True), query_norms
+
+
+def _screening_candidates(
+    scores: torch.Tensor, offset: int, k: int
+) -> tuple[torch.Tensor, torch.Tensor]:
     scores.diagonal(offset=offset).fill_(-torch.inf)
-    width = k + _EXTRA
-    bounds, ids = scores.topk(width + 1, largest=False)
-    del scores
-    # The query term is constant across a row. Add it only at the first
-    # excluded point, allowing for underflow in float32 arithmetic.
-    cutoff = bounds[:, -1].double() + query_norms
-    cutoff -= 8 * query.shape[1] * torch.finfo(torch.float32).tiny
-    ids = ids[:, :width]
-    self_ids = torch.arange(len(batch), device=batch.device) + offset
+    # Keep one extra lower bound to certify the widest shortlist.
+    return scores.topk(k + _MAX_EXTRA + 1, largest=False)
+
+
+def _candidate_distances(
+    batch: torch.Tensor,
+    reference: torch.Tensor,
+    ids: torch.Tensor,
+) -> torch.Tensor:
+    width = ids.shape[1]
     distances = batch.new_empty(ids.shape)
     # Bound the temporary gather even for tens of thousands of features.
     step = _GATHER_BYTES // (width * reference.shape[1] * reference.element_size())
@@ -191,15 +215,60 @@ def _screened_neighbors(
         )
         distances[rows] = _direct(batch[rows, None], selected).squeeze(1)
         del selected
-    distances.masked_fill_(ids == self_ids[:, None], -1)
-    values, order = distances.topk(k, largest=False)
-    idx = ids.gather(1, order)
+    return distances
 
-    # No excluded point may be closer than the exact kth candidate. If we
-    # cannot establish that, search the entire reference block for that row.
-    last = values[:, -1]
-    safe = (query_norms < _MAX_NORM2) & ((last <= 0) | (last.square() <= cutoff))
-    retry = (~safe).nonzero().flatten()
+
+def _uncertain_rows(
+    kth: torch.Tensor,
+    first_excluded: torch.Tensor,
+    query_norms: torch.Tensor,
+    features: int,
+) -> torch.Tensor:
+    # Add the constant query term to the first excluded lower bound and
+    # allow for underflow. No later point can beat a certified kth distance.
+    cutoff = first_excluded.double() + query_norms
+    cutoff -= 8 * features * torch.finfo(torch.float32).tiny
+    safe = (query_norms < _MAX_NORM2) & ((kth <= 0) | (kth.square() <= cutoff))
+    return (~safe).nonzero().flatten()
+
+
+def _refine_neighbors(
+    batch: torch.Tensor,
+    reference: torch.Tensor,
+    offset: int,
+    k: int,
+    query_norms: torch.Tensor,
+    bounds: torch.Tensor,
+    ids: torch.Tensor,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    width = k + _INITIAL_EXTRA
+    self_ids = torch.arange(len(batch), device=batch.device) + offset
+    first = ids[:, :width]
+    distances = _candidate_distances(batch, reference, first)
+    distances.masked_fill_(first == self_ids[:, None], -1)
+    values, order = distances.topk(k, largest=False)
+    idx = first.gather(1, order)
+    del order
+    retry = _uncertain_rows(
+        values[:, -1], bounds[:, width], query_norms, batch.shape[1]
+    )
+
+    if len(retry):
+        # Reuse the measured prefix, including the self sentinel. Only the
+        # newly admitted candidates need distances, and only for these rows.
+        extra = _candidate_distances(batch[retry], reference, ids[retry, width:-1])
+        extended = torch.cat((distances[retry], extra), dim=1)
+        del distances, extra
+        best, order = extended.topk(k, largest=False)
+        del extended
+        values[retry] = best
+        idx[retry] = ids[retry[:, None], order]
+        uncertain = _uncertain_rows(
+            best[:, -1], bounds[retry, -1], query_norms[retry], batch.shape[1]
+        )
+        retry = retry[uncertain]
+
+    # Search the whole reference block only if the wider cutoff is still uncertain.
     if len(retry):
         full = _direct(batch[retry], reference)
         own = self_ids[retry]
@@ -266,36 +335,53 @@ def exact_knn_pytorch_batched(
         raise ValueError("Use CPU or CUDA for float64 neighbor searches")
     features = data.shape[1]
     can_multiply = (
-        backend == "cuda"
+        backend in ("cuda", "mps")
         and metric == "euclidean"
         and not double
-        and not torch.is_autocast_enabled()
+        and not torch.is_autocast_enabled(backend)
         and torch.get_float32_matmul_precision() == "highest"
     )
-    packed = can_multiply and features > 0 and _byte_valued(data)
+    packed = can_multiply and backend == "cuda" and features > 0 and _byte_valued(data)
     screen = (
         can_multiply
         and not packed
-        and n > k + _EXTRA
-        and 0 < (k + _EXTRA) * features * 8 <= _GATHER_BYTES
+        and n > k + _MAX_EXTRA
+        and 0 < (k + _MAX_EXTRA) * features * 8 <= _GATHER_BYTES
     )
-    if metric == "euclidean" and backend in ("cpu", "cuda"):
+    # Direct cdist on MPS expands a queries x references x features temporary.
+    # Use Metal for the float32 products only. Keep top-k, direct distances
+    # and uncertain-cutoff retries on the CPU, which also supports float64.
+    hybrid = backend == "mps" and metric == "euclidean"
+    rank_device = "cpu" if hybrid else device
+    tile_size = _MPS_TILE if hybrid else _TILE
+    if metric == "euclidean":
         double = True
     dtype = torch.float64 if double else torch.float32
     batch_size, block = _block_sizes(
         n, features, k, batch_size, dtype, metric, device, screen, packed
     )
     log(
-        f"[torchknn] device={device}, dtype={dtype}, queries={batch_size}, "
-        f"references={block}, packed={packed}"
+        f"[torchknn] device={device}, ranking={rank_device}, dtype={dtype}, "
+        f"queries={batch_size}, references={block}, packed={packed}, screen={screen}"
     )
 
     def load_rows(start: int, end: int) -> torch.Tensor:
         if packed:
             return _byte_rows(data[start:end], device)
         rows = np.ascontiguousarray(data[start:end])
-        x = torch.as_tensor(rows, dtype=dtype, device=device)
+        x = torch.as_tensor(rows, dtype=dtype, device=rank_device)
         return F.normalize(x, p=2, dim=1, eps=1e-12) if metric == "cosine" else x
+
+    def prepare_batch(
+        start: int,
+        reference: torch.Tensor,
+        screening: tuple[torch.Tensor, torch.Tensor, torch.Tensor, int] | None,
+    ) -> tuple[torch.Tensor, tuple[torch.Tensor, torch.Tensor] | None]:
+        end = start + batch_size
+        batch = reference[start:end] if block == n else load_rows(start, end)
+        if screening is None:
+            return batch, None
+        return batch, _screening_scores(batch, *screening)
 
     # Keep the running top-k on the host. Rounding partial distances to the
     # protocol dtype before the final merge can change the winning indices.
@@ -306,28 +392,46 @@ def exact_knn_pytorch_batched(
         reference = load_rows(base, base + block)
         byte_norms = _byte_norms(reference) if packed else None
         screening = None
-        if screen and len(reference) > k + _EXTRA:
+        if screen and len(reference) > k + _MAX_EXTRA:
             center = reference.mean(dim=0)
-            points, norms = _screening_inputs(reference, center)
+            points, norms = _screening_inputs(reference, center, tile_size)
             if norms.max() < _MAX_NORM2:
-                screening = (center, points, norms.float())
+                screening = (
+                    center,
+                    points.to(device),
+                    norms.float().to(device),
+                    tile_size,
+                )
             del points, norms
+        # Keep at most one MPS batch in flight. Finish its host copy before
+        # submitting the next batch so CPU selection never waits for both.
+        pending = None
+        if hybrid and screening is not None:
+            pending = prepare_batch(0, reference, screening)
         for start in range(0, n, batch_size):
             end = min(start + batch_size, n)
-            batch = reference[start:end] if block == n else load_rows(start, end)
-            if screening is None:
+            if pending is None:
+                batch, scored = prepare_batch(start, reference, screening)
+            else:
+                torch.mps.synchronize()
+                batch, scored = pending
+                pending = prepare_batch(end, reference, screening) if end < n else None
+            if scored is None:
                 values, idx = _batch_neighbors(
                     batch, reference, start - base, k, metric, byte_norms
                 )
             else:
-                values, idx = _screened_neighbors(
-                    batch, reference, start - base, k, *screening
+                scores, query_norms = scored
+                bounds, ids = _screening_candidates(scores, start - base, k)
+                del scores, scored  # Release the matrix before any full retry.
+                values, idx = _refine_neighbors(
+                    batch, reference, start - base, k, query_norms, bounds, ids
                 )
             if base:
                 idx += base
                 prev = min(base, k)
-                old_dist = distances[start:end, :prev].to(device)
-                old_idx = indices[start:end, :prev].to(device)
+                old_dist = distances[start:end, :prev].to(rank_device)
+                old_idx = indices[start:end, :prev].to(rank_device)
                 candidates = torch.cat((old_dist, values), dim=1)
                 values, order = candidates.topk(
                     min(k, candidates.shape[1]), largest=False

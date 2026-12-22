@@ -19,7 +19,8 @@ def save_neighbors_npz(
     }
     if dist is not None:
         payload["dist"] = np.asarray(dist, dtype=np.float32, order="C")
-    np.savez_compressed(out_path, **payload)
+    # The host reads this temporary file immediately. Skip the compression round trip.
+    np.savez(out_path, **payload)
     return {"ok": True, "result_npz": str(out_path)}
 
 

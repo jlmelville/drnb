@@ -22,7 +22,7 @@ neighbors = calculate_neighbors(
 
 ## Distances and ties
 
-- `euclidean` ranks neighbors in float64 on CPU and CUDA. MPS uses float32.
+- `euclidean` ranks neighbors in float64. MPS uses the CPU for this step.
 - `cosine` returns one minus the inner product of normalized rows. A zero vector has distance
   one to every other row.
 - Column zero contains the query itself at distance zero, even when multiple rows coincide.
@@ -40,12 +40,21 @@ at most `256 × 255² = 16,646,400`, below the exact integer limit of float32. T
 these sums in float64 before computing Euclidean distances. Only the working tiles need
 expansion to float32. The saved features and the graph format stay the same.
 
-For other float32 Euclidean data, CUDA can use matrix multiplication to rule out distant points.
-It centers a screening copy and computes conservative lower bounds in small groups of features.
-It then measures the leading candidates directly in double precision on the original coordinates.
-If the first excluded bound could beat the last selected neighbor, it checks every reference in
-that block for the query. Tight clusters can therefore take longer. The extra candidates affect
-speed only.
+For float32 Euclidean data, MPS and CUDA can use matrix multiplication to rule out distant
+points. The runner centers a screening copy and computes conservative lower bounds in groups
+of features. For a requested width of `k` including self, it keeps `k + 64` candidates and
+the next lower bound from a single screening pass.
+
+The runner first measures `k + 8` distances directly in double precision on the original
+coordinates. If an excluded point could beat the current kth neighbor, it measures the
+remaining 56 candidates for that query and updates the ranking. Only queries whose cutoff
+is still uncertain need a full scan of the reference block. Tight clusters can therefore
+take longer.
+
+On Apple silicon, Metal scores the next batch while the CPU selects candidates and measures
+distances for the current batch. The runner waits for each score transfer to finish before
+reading it. For small blocks or inputs that cannot use screening, the CPU computes distances
+directly. This avoids a Metal temporary with one value per query, reference point and feature.
 
 Both optimizations require full float32 matrix precision with autocast disabled. Float64
 Euclidean inputs and `method_kwds={"use_float64": True}` use direct differences for every
@@ -60,25 +69,28 @@ also request `"cpu"`, `"cuda"` or `"mps"` explicitly. Use CPU or CUDA for float6
 
 `batch_size` is the maximum number of queries per batch. At the default of 1,024, a search
 against one million reference points could need 7.6 GiB just for a double-precision distance
-matrix. CUDA screening budgets for both coordinate copies, two float32 score buffers or one
-float64 distance buffer, and a bounded workspace for gathering candidates.
+matrix. Screening budgets for both coordinate copies, pairwise scores or distances, and a
+bounded workspace for gathering candidates. On MPS the budget also includes the next batch's
+float32 scores on Metal and their host copy, even if the current batch needs a full retry.
 
-CUDA searches use a budget of three quarters of the free device memory at startup. The runner
-reduces the query batch when necessary. If the reference matrix itself is too large, it searches
-successive blocks and merges their nearest neighbors before rounding distances. The runner logs
-the selected query and reference counts. Other processes can still use memory after startup.
-Reduce `batch_size` further if the GPU is shared.
+CUDA searches use a budget of three quarters of the free device memory at startup. MPS
+Euclidean searches use the same fraction of the recommended Metal working set remaining
+after subtracting live tensor allocations. The runner reduces the query batch when necessary.
+If the reference matrix itself is too large, it searches successive blocks and merges their
+nearest neighbors before rounding distances. The runner logs the selected query and reference
+counts. Other processes can still use memory after startup. Reduce `batch_size` further if the
+GPU is shared.
 
 The runner memory-maps the input and keeps the selected neighbors in host RAM. Host storage
-for results scales with the number of rows times the requested width. CPU and MPS searches
-use the whole reference matrix. Batching limits temporary storage, but the total search work
-remains quadratic in the number of points. For large, low-dimensional datasets, also time an
-exact CPU k-d tree on representative queries.
+for results scales with the number of rows times the requested width. CPU searches and MPS
+cosine searches use the whole reference matrix. Batching limits temporary storage, but the
+total search work remains quadratic in the number of points. For large, low-dimensional
+datasets, also time an exact CPU k-d tree on representative queries.
 
 ## Test the plugin
 
-From this directory, run the following command in the plugin environment. It also checks CUDA
-when available.
+From this directory, run the following command in the plugin environment. It also checks
+CUDA and MPS when available.
 
 ```sh
 uv run --locked python -m unittest discover -s tests

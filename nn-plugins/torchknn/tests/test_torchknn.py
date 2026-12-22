@@ -12,6 +12,89 @@ knn = plugin["exact_knn_pytorch_batched"]
 
 
 class TestTorchKNN(unittest.TestCase):
+    def test_mps_limits_euclidean_working_set(self):
+        sizes = plugin["_block_sizes"]
+        with (
+            patch("torch.mps.recommended_max_memory", return_value=1024**3),
+            patch("torch.mps.current_allocated_memory", return_value=256 * 1024**2),
+        ):
+            q, r = sizes(
+                60_794, 384, 151, 1024, torch.float64, "euclidean", "mps", True
+            )
+            self.assertEqual(r, 60_794)
+            self.assertTrue(0 < q < 1024)
+            # The next batch has a Metal score matrix and a host copy while
+            # a full double-precision retry may still need the current batch.
+            budget = 768 * 1024**2 * 3 // 4
+            self.assertLess((384 * 12 + q * 16) * r + plugin["_GATHER_BYTES"], budget)
+            q, r = sizes(
+                120_024, 8192, 151, 256, torch.float64, "euclidean", "mps", True
+            )
+            self.assertTrue(0 < r < 120_024)
+            self.assertTrue(0 < q <= 256)
+
+    @unittest.skipUnless(torch.backends.mps.is_available(), "requires MPS")
+    def test_mps_queues_one_batch_ahead_and_drains_short_tail(self):
+        x = np.random.default_rng(8).normal(size=(139, 17)).astype(np.float32)
+        ref = x.astype(np.float64)
+        truth = np.linalg.norm(ref[:, None] - ref[None, :], axis=2)
+        events = []
+        addmm, cdist = torch.addmm, torch.cdist
+
+        def score(norms, query, reference, **kwargs):
+            self.assertEqual(query.device.type, "mps")
+            events.append(("score", len(query)))
+            return addmm(norms, query, reference, **kwargs)
+
+        def measure(a, b, **kwargs):
+            events.append(("measure", len(a)))
+            return cdist(a, b, **kwargs)
+
+        with patch("torch.addmm", score), patch("torch.cdist", measure):
+            idx, dist = knn(x, k=7, batch_size=64, device="mps")
+        self.assertEqual(
+            events,
+            [
+                ("score", 64),
+                ("score", 64),
+                ("measure", 64),
+                ("score", 11),
+                ("measure", 64),
+                ("measure", 11),
+            ],
+        )
+        np.testing.assert_array_equal(idx, np.argsort(truth)[:, :7])
+        np.testing.assert_allclose(dist, np.sort(truth)[:, :7], rtol=1e-6)
+
+    @unittest.skipUnless(torch.backends.mps.is_available(), "requires MPS")
+    def test_mps_euclidean_screen_and_direct_retry(self):
+        # The MPS cdist kernel expands a query x reference x feature buffer.
+        # Catch even small uses here without attempting a multi-GB allocation.
+        direct = torch.cdist
+        widths = set()
+
+        def bounded_cdist(a, b, **kwargs):
+            self.assertEqual(a.device.type, "cpu")
+            self.assertEqual(a.dtype, torch.float64)
+            widths.add(b.shape[-2])
+            return direct(a, b, **kwargs)
+
+        # The central group can be screened. The two distant, tight groups
+        # need full retries. The last feature starts a second Metal tile.
+        x = np.random.default_rng(42).normal(size=(251, 1025)).astype(np.float32)
+        x[:80] += 100_000
+        x[80:160] -= 100_000
+        x[4] = x[3]
+        expected = knn(x, k=7, batch_size=32, device="cpu")[1]
+        with patch("torch.cdist", side_effect=bounded_cdist):
+            idx, dist = knn(x, k=7, batch_size=32, device="mps")
+        self.assertLess(min(widths), len(x))
+        self.assertIn(len(x), widths)
+        np.testing.assert_array_equal(idx[:, 0], np.arange(len(x)))
+        selected = np.linalg.norm(x[:, None].astype(np.float64) - x[idx], axis=2)
+        np.testing.assert_allclose(dist, selected, rtol=1e-6)
+        np.testing.assert_array_equal(dist, expected)
+
     def test_cuda_limits_queries_then_references(self):
         free = 6 * 1024**3
         with patch("torch.cuda.mem_get_info", return_value=(free, free)):
@@ -107,6 +190,27 @@ class TestTorchKNN(unittest.TestCase):
             x[-1, -1] = 0.5
             knn(x, **args)
 
+    def test_only_uncertain_queries_extend_then_retry(self):
+        # Supply conservative bounds directly so the three paths do not
+        # depend on device-specific rounding. Self is outside this block.
+        ref = torch.arange(69, -1, -1, dtype=torch.float64)[:, None]
+        batch = torch.tensor([[64.75], [-0.25], [66.25]], dtype=ref.dtype)
+        ids = torch.arange(69, 2, -1).expand(3, -1)
+        bounds = torch.zeros(ids.shape, dtype=torch.float32)
+        bounds[0, 66] = 1  # The last extra candidate becomes the nearest.
+        bounds[1, 10:] = 4  # The first ten candidates suffice.
+        # Row 2 needs a full search to find reference value 66.
+        with patch("torch.cdist", wraps=torch.cdist) as measure:
+            dist, idx = plugin["_refine_neighbors"](
+                batch, ref, len(ref), 2, torch.zeros(3, dtype=ref.dtype), bounds, ids
+            )
+
+        truth = (batch - ref.T).abs()
+        np.testing.assert_array_equal(idx, truth.argsort()[:, :2])
+        np.testing.assert_array_equal(dist, truth.sort().values[:, :2])
+        calls = [(len(a), b.shape[-2]) for (a, b), _ in measure.call_args_list]
+        self.assertEqual(calls, [(3, 10), (2, 56), (1, 70)])
+
     def test_screened_distances_and_uncertain_cutoffs(self):
         # Run the screening kernel on CPU too, so it is tested without CUDA.
         # The tight cluster is far from the mean. Even 64 extra candidates
@@ -122,8 +226,16 @@ class TestTorchKNN(unittest.TestCase):
                 ref = torch.as_tensor(x, dtype=torch.float64, device=device)
                 center = ref.mean(dim=0)
                 points, norms = plugin["_screening_inputs"](ref, center)
-                dist, idx = plugin["_screened_neighbors"](
-                    ref[38:48], ref, 38, 5, center, points, norms.float()
+                scores, query_norms = plugin["_screening_scores"](
+                    ref[38:48], center, points, norms.float()
+                )
+                dist, idx = plugin["_refine_neighbors"](
+                    ref[38:48],
+                    ref,
+                    38,
+                    5,
+                    query_norms,
+                    *plugin["_screening_candidates"](scores, 38, 5),
                 )
                 indices = idx.cpu().numpy()
                 np.testing.assert_array_equal(indices[:, 0], np.arange(38, 48))
@@ -133,12 +245,16 @@ class TestTorchKNN(unittest.TestCase):
                     dist[:, 1:].cpu(), selected[:, 1:], rtol=1e-12
                 )
 
-    @unittest.skipUnless(torch.cuda.is_available(), "requires CUDA")
-    def test_cuda_screened_blocks_rank_before_rounding(self):
+    @unittest.skipUnless(
+        torch.cuda.is_available() or torch.backends.mps.is_available(),
+        "requires CUDA or MPS",
+    )
+    def test_screened_blocks_rank_before_rounding(self):
         x = np.full((201, 2), 100_000, dtype=np.float32)
         x[0], x[1], x[101] = [0, 0], [10_000, 1], [10_000, 0]
         with patch.dict(knn.__globals__, _block_sizes=lambda *args: (17, 100)):
-            idx, dist = knn(x, k=2, batch_size=17, device="cuda")
+            device = "cuda" if torch.cuda.is_available() else "mps"
+            idx, dist = knn(x, k=2, batch_size=17, device=device)
         np.testing.assert_array_equal(idx[:, 0], np.arange(len(x)))
         self.assertEqual(idx[0, 1], 101)
         self.assertEqual(dist[0, 1], 10_000)
@@ -172,6 +288,8 @@ class TestTorchKNN(unittest.TestCase):
             ref = x.astype(np.float64)
             truth = np.linalg.norm(ref[:, None] - ref[None, :], axis=2)
             devices = ["cpu"] + (["cuda"] if torch.cuda.is_available() else [])
+            if dtype == np.float32 and torch.backends.mps.is_available():
+                devices.append("mps")
             for device in devices:
                 with self.subTest(device=device, dtype=dtype):
                     idx, dist = knn(x, k=4, batch_size=13, device=device)
