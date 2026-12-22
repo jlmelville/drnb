@@ -158,6 +158,11 @@ Feather tables for labels. Use `create_default_pipeline(csv=True)` to also write
 of all four. Existing CSV files remain readable. Preparing a dataset without CSV leaves any
 older CSV copies untouched.
 
+Supply one target row per original feature row. The pipeline checks the row count and
+requested target columns before export. When it drops rows with missing features, it drops
+the corresponding targets by position. Use Feather for mixed labels and row IDs. The NPY
+writer rejects object arrays because reading them would require pickle.
+
 Keep a prepared CSV dataset with its `-pipeline.json` file. It records whether
 the CSV includes a header and the numeric feature type. For older or standalone
 files with ambiguous first rows, use `drnb.io.read_pandas_csv` with `header=0`
@@ -203,9 +208,9 @@ not correspond across methods.
 
 ### Embedding
 
-Use `create_pipeline(..., export="csv")` to export coordinates and other
-arrays as tables. The accompanying JSON report contains version information
-and any evaluation scores. Use `Experiment` to save a fit you can resume.
+Use `create_pipeline(..., export="csv")` for tables or `export="npy"` for
+NumPy arrays. Both formats put evaluation scores and implementation versions
+in the accompanying JSON report. Use `Experiment` to save a fit you can resume.
 
 Use **Run All** in [Experiments](notebooks/basics/experiments.ipynb) to compare PCA and
 random projection on Iris and s1k. Each run starts a new experiment, clears just its Iris

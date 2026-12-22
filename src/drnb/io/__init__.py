@@ -485,6 +485,15 @@ def write_csv(
     return output_path
 
 
+def check_npy(x: np.ndarray | pd.DataFrame | pd.Series) -> None:
+    """Reject arrays that would require pickle before opening a destination."""
+    if np.asarray(x).dtype.hasobject:
+        raise ValueError(
+            "Cannot save object arrays as NPY without pickle. "
+            "Use a non-object dtype or export a DataFrame as Feather."
+        )
+
+
 def write_npy(
     x: np.ndarray | pd.DataFrame | pd.Series,
     name: str,
@@ -499,12 +508,13 @@ def write_npy(
     of the data repository specified by sub_dir. If the subdirectory does not exist, it
     is created if create_sub_dir is True, otherwise an error is raised. The path to the
     file is returned."""
+    check_npy(x)
     output_path = get_data_file_path(
         name, ".npy", suffix, drnb_home, sub_dir, create_sub_dir, verbose
     )
     if verbose:
         log.info("Writing numpy format to %s", data_relative_path(output_path))
-    np.save(output_path, x)
+    np.save(output_path, x, allow_pickle=False)
     return output_path
 
 

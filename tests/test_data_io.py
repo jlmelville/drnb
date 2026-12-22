@@ -108,6 +108,55 @@ def test_default_pipeline_adds_csv_only_on_request(tmp_path, options):
     assert set(tmp_path.rglob("*.csv")) == expected
 
 
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize(
+    ("count", "column", "error"),
+    [(25, "label", "40.*25"), (80, "label", "40.*80"), (40, "absent", "absent")],
+)
+def test_bad_target_leaves_dataset_and_caches_intact(
+    tmp_path, existing, count, column, error
+):
+    rows = np.arange(120, dtype=float).reshape(40, 3)
+    pipeline = create_data_pipeline(
+        "npy",
+        target_export="feather",
+        drnb_home=tmp_path,
+        neighbors={"method": "sklearn", "n_neighbors": [2]},
+        triplets={"n_triplets_per_point": 2, "seed": 17, "file_types": ["npy"]},
+    )
+    if existing:
+        saved = pipeline.run("toy", rows, target=pd.Series(range(40), name="label"))
+        assert saved.neighbors_output_paths and saved.triplets_output_paths
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    rows[25:] = np.nan  # Even 25 labels cannot identify the 40 original rows.
+    target = pd.DataFrame({"label": np.arange(count)})
+    with pytest.raises(ValueError, match=error):
+        pipeline.run("toy", rows, target=target, target_cols=[column])
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+def test_object_target_is_rejected_before_any_pipeline_export(tmp_path):
+    pipeline = create_data_pipeline(
+        "npy", target_export=["csv", "npy"], drnb_home=tmp_path
+    )
+    rows = np.arange(12).reshape(4, 3)
+    with pytest.raises(ValueError, match="object"):
+        pipeline.run("toy", rows, target=pd.Series(list("abcd"), name="label"))
+    assert not any(p.is_file() for p in tmp_path.rglob("*"))
+
+
+def test_object_array_cannot_replace_readable_npy(tmp_path):
+    rows = np.arange(120, dtype=np.float32).reshape(40, 3)
+    path = write_npy(rows, "toy", drnb_home=tmp_path, sub_dir="data")
+    before = path.read_bytes()
+    with pytest.raises(ValueError, match="object"):
+        write_npy(rows.astype(object), "toy", drnb_home=tmp_path, sub_dir="data")
+    assert path.read_bytes() == before
+    np.testing.assert_array_equal(
+        read_data("toy", drnb_home=tmp_path), rows, strict=True
+    )
+
+
 def test_csv_distinguishes_named_columns_from_raw_rows(tmp_path):
     frame = pd.DataFrame({"x": [1, 2], "y": [3, 4]})
     for name, values in (("named", frame), ("raw", frame.to_numpy())):

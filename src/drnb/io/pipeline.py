@@ -13,6 +13,7 @@ import sklearn.decomposition
 
 from drnb.io import (
     FileExporter,
+    check_npy,
     dataset_csv_format,
     find_data_file,
     get_path,
@@ -52,6 +53,33 @@ def _dataset_files(folder: Path, name: str, suffix: str) -> Iterator[Path]:
                 )
 
 
+def _prepare_target(
+    target: np.ndarray | pd.DataFrame | pd.Series | None,
+    dropna_index: np.ndarray,
+    target_cols: list[str] | None,
+) -> pd.DataFrame | None:
+    """Match the original feature rows before filtering or exporting either table."""
+    if target is None:
+        return None
+    if len(target) != len(dropna_index):
+        raise ValueError(
+            f"Expected one target per feature row, got {len(dropna_index)} "
+            f"feature rows and {len(target)} target rows"
+        )
+    if isinstance(target, np.ndarray):
+        target = pd.DataFrame(target)
+    elif isinstance(target, pd.Series):
+        target = target.to_frame()
+    log.info("Processing target with initial shape %s", target.shape)
+    if target_cols is not None:
+        missing = [col for col in target_cols if col not in target.columns]
+        if missing:
+            raise ValueError(f"Missing target columns: {missing}")
+        target = target[target_cols]
+    # Feather needs string column names and the original index as columns.
+    return target.iloc[dropna_index].rename(columns=str).reset_index()
+
+
 @dataclass
 # pylint: disable=too-many-instance-attributes
 class DatasetPipeline:
@@ -86,6 +114,8 @@ class DatasetPipeline:
     ):
         """Run the data pipeline on the given data. Return the pipeline result.
 
+        Supply one target row per original feature row. Missing feature rows
+        and their targets are dropped by position, even with repeated indices.
         Use the exact stored spelling when updating an existing dataset.
         When changing formats, include any existing format that read_data would
         prefer to the new files, or choose a new dataset name.
@@ -130,6 +160,7 @@ class DatasetPipeline:
         data = self.filter_data_columns(data, data_cols)
 
         data, dropna_index, n_na_rows = self.dropna(data)
+        target = _prepare_target(target, dropna_index, target_cols)
 
         # as this is potentially memory intensive, it won't be done by default
         # a value of None means "don't know", not "zero duplicates"
@@ -142,21 +173,14 @@ class DatasetPipeline:
         (data, reduce_result) = self.reduce_dim(data)
 
         # Check both before replacing features, labels or their derived graphs.
-        self._check_exports(
-            name,
-            DATA_SUFFIX,
-            self.data_exporters,
-            dataframe=isinstance(data, pd.DataFrame),
-        )
+        self._check_exports(name, DATA_SUFFIX, self.data_exporters, data)
         if target is not None:
-            self._check_exports(
-                name, TARGET_SUFFIX, self.target_exporters, dataframe=True
-            )
+            self._check_exports(name, TARGET_SUFFIX, self.target_exporters, target)
 
         with self._output_writer(name, data, target is not None) as writer:
             data_output_paths = writer.export_data(data, name)
-            target_shape, target_output_paths = writer.process_target(
-                target, name, dropna_index, target_cols, target_palette
+            target_shape, target_output_paths = writer._write_target(
+                target, name, target_palette
             )
             neighbors_output_paths = writer.calculate_neighbors(data, name)
             triplets_output_paths = writer.calculate_triplets(data, name)
@@ -215,7 +239,7 @@ class DatasetPipeline:
         layouts: dict[str, dict] = {}
         for kind, paths in ((DATA_SUFFIX, data_paths), (TARGET_SUFFIX, target_paths)):
             if any(path.endswith(".csv") for path in paths):
-                # process_target always exports a DataFrame, including its index.
+                # Prepared targets always include the original index as columns.
                 if kind == TARGET_SUFFIX:
                     layouts[kind] = {"header": True}
                 else:
@@ -415,25 +439,16 @@ class DatasetPipeline:
     ) -> tuple[tuple[int, int] | None, list[str]]:
         """Process the target data, if any. Return the shape of the target data and the
         paths to the exported target files."""
-        if isinstance(target, np.ndarray):
-            target = pd.DataFrame(target)
-        if isinstance(target, pd.Series):
-            target = target.to_frame()
-        target_shape = None
-        target_output_paths = []
+        prepared = _prepare_target(target, dropna_index, target_cols)
+        return self._write_target(prepared, name, target_palette)
+
+    def _write_target(
+        self, target: pd.DataFrame | None, name: str, target_palette: dict | None
+    ) -> tuple[tuple[int, int] | None, list[str]]:
         if target is None:
-            return target_shape, target_output_paths
+            return None, []
 
-        log.info("Processing target with initial shape %s", target.shape)
-        target = target.iloc[dropna_index]
-        if target_cols is not None:
-            target = target[target_cols]
-
-        # feather format does not support integer column names
-        target = target.rename(columns=str)
-        # and also does not serialize an index, so we need to "promote" it to a column
-        target = target.reset_index()
-
+        target_output_paths = []
         target_shape = target.shape
         if self.target_exporters is None or not self.target_exporters:
             log.warning("Target supplied but no target exporters defined")
@@ -457,8 +472,7 @@ class DatasetPipeline:
         name: str,
         suffix: str,
         exporters: list[FileExporter] | None,
-        *,
-        dataframe: bool,
+        values: np.ndarray | pd.DataFrame,
     ) -> None:
         if not exporters:
             return
@@ -466,7 +480,9 @@ class DatasetPipeline:
         for exporter in exporters:
             fmt = exporter.file_type
             formats.update([fmt] if isinstance(fmt, str) else fmt)
-        if not dataframe:
+        if "npy" in formats:
+            check_npy(values)
+        if not isinstance(values, pd.DataFrame):
             formats.difference_update({"feather", "parquet"})
             if not formats:
                 raise ValueError(

@@ -208,15 +208,19 @@ class EmbedPipelineExporter:
                 verbose=True,
             )
             for exporter in exporters:
-                # CSV holds tables. Keep the existing binary extras for readers
-                # that use them, including in mixed-format exports.
+                # Evaluations and chain versions are records. NPY would
+                # pickle them as object arrays that read_npy cannot load.
+                kind = exporter.file_exporter.file_type
                 payload = embedding_result
-                if exporter.file_exporter.file_type == "csv":
-                    if "version_info" in embedding_result:
-                        metadata["version_info"] = embedding_result["version_info"]
-                    payload = {
-                        k: v for k, v in embedding_result.items() if k not in metadata
-                    }
+                if kind in ("csv", "npy"):
+                    payload = embedding_result.copy()
+                    payload.pop("evaluations", None)
+                    if "version_info" in payload:
+                        versions = payload["version_info"]
+                        metadata["version_info"] = versions
+                        # Keep existing scalar package and version NPY files.
+                        if kind == "csv" or isinstance(versions, list):
+                            del payload["version_info"]
                 exporter.export(name=ctx.dataset_name, embedded=payload)
 
         self.export_dict.update(metadata)
