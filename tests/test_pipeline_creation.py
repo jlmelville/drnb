@@ -3,9 +3,11 @@ import pytest
 from scipy.spatial.distance import pdist
 
 from drnb.embed import check_embed_method, embedder, get_coords, get_embedder_name
+from drnb.embed.factory import create_embedder
 from drnb.embed.pca import Pca
 from drnb.embed.pipeline import (
     create_pipeline,
+    embed,
     standard_eval,
     standard_pipeline,
     standard_run,
@@ -45,6 +47,23 @@ def test_chain_requires_per_method_parameters():
     ]
     with pytest.raises(ValueError, match="params must be None"):
         check_embed_method(chain, params={"whiten": True})
+
+
+def test_embed_directs_chains_to_create_pipeline():
+    rows = np.random.default_rng(42).normal(size=(20, 4))
+    with pytest.raises(ValueError, match="create_pipeline"):
+        embed(rows, method=["pca", "rescale"])
+
+
+@pytest.mark.parametrize(
+    "options", [{}, {"random_state": 0}, {"params": {"whiten": True}}]
+)
+def test_chain_rejects_shared_options_before_building_any_step(options):
+    def unexpected_factory(**kwargs):
+        pytest.fail("constructed a step with invalid chain options")
+
+    with pytest.raises(ValueError, match="embed_kwds.*chain"):
+        create_embedder([unexpected_factory, "rescale"], embed_kwds=options)
 
 
 def test_mixed_chain_keeps_wrapper_and_plugin_options_separate(tmp_path, monkeypatch):

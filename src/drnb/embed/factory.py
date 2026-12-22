@@ -70,10 +70,15 @@ def create_embedder(
     """Create an embedder from an EmbedConfig, action configuration, a list of configurations,
     or a callable embedder factory/constructor.
 
-    If method is a list, returns a list of embedders.
-    Otherwise, returns a single embedder.
+    For a list of methods, omit embed_kwds and configure each step separately.
+    Returns a list of embedders for a chain or one embedder for a single method.
     """
     if isinstance(method, list):
+        if embed_kwds is not None:
+            raise ValueError(
+                "embed_kwds must be None for a chain. Set options on each step "
+                "and use create_pipeline() to run the chain."
+            )
         return [create_single_embedder(m) for m in method]
 
     return create_single_embedder(method, embed_kwds)

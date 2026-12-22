@@ -393,7 +393,8 @@ def create_pipeline(
     """Create an embedding pipeline.
 
     Args:
-        method: Embedding method or a list of embedding methods.
+        method: Embedding method or a list of steps with their own options,
+            e.g. `["pca", ("rescale", {"max_coord": 3.5})]`.
         data_config: Configuration for reading the dataset.
         plot: Whether to plot the embedding or a dictionary of plot options.
         eval_metrics: A metric name, a (name, options) pair or a sequence.
@@ -557,5 +558,10 @@ def standard_eval(
 
 
 def embed(data, method, params=None):
-    """Simple wrapper to run embedding on raw data"""
+    """Embed raw data with one method. Use create_pipeline() for chains."""
+    if isinstance(method, list):
+        raise ValueError(
+            "embed() accepts a single method. For a chain, use create_pipeline() "
+            "with options on each step."
+        )
     return create_single_embedder(embedder(method, params=params)).embed(data)
