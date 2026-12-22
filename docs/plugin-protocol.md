@@ -73,6 +73,14 @@ An unusable or undersized cache, an explicit `knn_method` or a
 `max_distance` limit sends the search to PyMDE with the original features.
 A supplied initialization still applies.
 
+### TopOMetry projections
+
+The runner requests one `projection_method` (default `"MAP"`) and uses
+`multiscale=True` by default. Set `multiscale=False` for the single-time
+scaffold. Leave `projection_methods` unset and `cache` disabled. This keeps
+the fit from generating additional projections. Earlier versions always
+used the multiscale scaffold, even when the request specified `False`.
+
 ### t-SNE initialization and optimization
 
 Use `initialization="pca"`, `"random"` or `"spectral"`. A supplied initialization

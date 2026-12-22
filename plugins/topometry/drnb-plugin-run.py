@@ -18,13 +18,17 @@ VERSION_INFO = build_version_payload(package="topometry")
 
 
 def run_topometry(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
-    x = np.load(resolve_x_path(req), allow_pickle=False)
-    params = dict(req.params or {}) | {
-        "projection_methods": None,
-        "cache": False,
-        "multiscale": True,
-    }
+    params = dict(req.params or {})
+    # fit() would otherwise run both scales for every configured projection.
+    if params.get("projection_methods") is not None:
+        raise ValueError(
+            "Leave projection_methods unset and select one projection_method"
+        )
+    if params.get("cache", False) is not False:
+        raise ValueError("The TopOMetry runner requires cache=False")
+    params.update(projection_methods=None, cache=False)
 
+    x = np.load(resolve_x_path(req), allow_pickle=False)
     if "min_eigs" not in params:
         # TopOMetry 1.1 requires this to be strictly below min(X.shape).
         min_eigs = max(1, min(min(x.shape) - 1, 128))
@@ -32,7 +36,7 @@ def run_topometry(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
         params["min_eigs"] = min_eigs
 
     projection_method = params.pop("projection_method", "MAP")
-    multiscale = params.pop("multiscale", False)
+    multiscale = params.pop("multiscale", True)
 
     log(
         f"Running topometry with params={summarize_params(params)}"
