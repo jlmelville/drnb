@@ -172,6 +172,7 @@ def watch_and_rebuild(args: argparse.Namespace, site_dir: Path) -> None:
             flush=True,
         )
 
+        previous = current
         try:
             build_site(args, site_dir)
         except subprocess.CalledProcessError as exc:
@@ -181,7 +182,6 @@ def watch_and_rebuild(args: argparse.Namespace, site_dir: Path) -> None:
             )
         else:
             print("Rebuild complete. Refresh the browser to view changes.", flush=True)
-            previous = current
 
 
 def main() -> None:

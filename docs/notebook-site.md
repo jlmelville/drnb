@@ -45,7 +45,9 @@ uv run --locked python scripts/preview_notebook_site.py --watch
 
 Watch mode rebuilds when files such as `notebooks/_quarto.yml`,
 `notebooks/index.qmd`, `notebooks/_open-image.html`, or notebooks under
-`notebooks/articles/` change. Refresh the browser after a rebuild completes.
+`notebooks/articles/` change. If a rebuild fails, the watcher waits for the next
+change. Save a watched file again to retry. Refresh the browser after a
+successful rebuild.
 
 To serve an already-rendered site without re-rendering:
 
