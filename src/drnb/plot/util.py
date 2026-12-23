@@ -30,6 +30,24 @@ def plot_coordinates(
     return -x if flipx else x, -y if flipy else y
 
 
+def panel_point_style(
+    ax: Axes, n: int, area: float | None, alpha: float | None
+) -> tuple[float, float]:
+    """Estimate marker area (pt²) and opacity from the available panel space.
+
+    A square embedding uses the shorter side of the initial axes box.
+    Scale marker area more slowly than space per point, then reduce opacity
+    as the markers increasingly overlap.
+    """
+    span = min(ax.bbox.size) * 72 / ax.figure.dpi
+    space = max(span**2 / max(n, 1), 1e-6)
+    if area is None:
+        area = min(40.0, max(0.5, 1.6 * math.sqrt(space)))
+    if alpha is None:
+        alpha = min(0.85, max(0.15, 0.9 / (1 + 0.5 * area / space)))
+    return area, alpha
+
+
 def point_style(
     n: int, area: float | None, alpha: float | None, *, opaque_legend: bool = False
 ) -> tuple[float, float]:

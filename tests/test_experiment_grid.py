@@ -185,3 +185,130 @@ def test_custom_diagnostics_keep_independent_color_scales(comparison):
         datasets="one", axes=fig.subplots(1, 2), color_by=Magnitude(), data=np.eye(3)
     )
     assert [bar.get_ylim() for bar in fig.axes[2:]] == [(0, 2), (0, 20)]
+
+
+def test_themed_experiment_uses_display_labels_without_changing_data(comparison):
+    from dataclasses import replace
+
+    from matplotlib.colors import to_rgba
+
+    from drnb.plot import themes
+
+    style = replace(themes.dark, accent="#e5c879", title_size=19)
+    before = plt.rcParams.copy()
+    fig, axes = comparison.plot(
+        datasets=["two", "one"],
+        methods=["b", "a"],
+        theme=style,
+        title="Two projections",
+        subtitle="Same points in each row",
+        footer="Projection b comes first.",
+        column_titles={"b": "Random"},
+        row_titles={"one": "First\nsample"},
+        color_by=("rte", {"random_state": 42}),
+        data=np.eye(3),
+        show=False,
+    )
+    try:
+        fig.canvas.draw()
+        assert axes.shape == (2, 2)
+        assert style.background is not None
+        assert fig.get_facecolor() == to_rgba(style.background)
+        assert axes[0, 0].title.get_color() == style.accent
+        assert [ax.get_title() for ax in axes.flat] == ["Random", "a", "", ""]
+        texts = {t.get_text(): t for ax in fig.axes for t in ax.texts}
+        assert texts["Two projections"].get_fontsize() == 19
+        assert texts["First\nsample"].get_rotation() == 0
+        assert "two" in texts
+        boxes = [
+            texts[s].get_window_extent()
+            for s in (
+                "Two projections",
+                "Same points in each row",
+                "Projection b comes first.",
+            )
+        ]
+        assert boxes[0].ymin > boxes[1].ymax
+        assert boxes[1].ymin > axes[0, 0].title.get_window_extent().ymax
+        assert boxes[2].ymax < axes[-1, 0].bbox.ymin
+        bars = [a for a in fig.axes if a.get_label() == "<colorbar>"]
+        assert len(bars) == 2
+        assert all(bar.get_ylim() == (0, 1) for bar in bars)
+        for key in ["figure.facecolor", "text.color", "axes.titlecolor"]:
+            assert plt.rcParams[key] == before[key]
+    finally:
+        plt.close(fig)
+
+
+def test_result_grid_reuses_scores_and_keeps_each_panels_coordinates():
+    from drnb.eval.base import EvalResult
+    from drnb.plot import plot_grid
+
+    x = np.eye(3, 2)
+    saved = {
+        "coords": x,
+        "evaluations": [EvalResult("nnp", "nnp-15-noself-euclidean", 0.12254)],
+    }
+    rows = {"First": {"A": saved, "B": x + 2}, "Second": {"C": None, "D": saved}}
+    fig, axes = plot_grid(
+        rows, theme="paper", metrics="nnp-15", metric_format="{value:.2%} retained"
+    )
+    try:
+        fig.canvas.draw()
+        assert [ax.get_title() for ax in axes.flat] == list("ABCD")
+        np.testing.assert_array_equal(axes[0, 1].collections[0].get_offsets(), x + 2)
+        assert "12.25% retained" in [t.get_text() for t in axes[0, 0].texts]
+        assert "nnp-15-noself-euclidean  —" in [t.get_text() for t in axes[0, 1].texts]
+        assert "No result" in [t.get_text() for t in axes[1, 0].texts]
+        assert "12.25% retained" in [t.get_text() for t in axes[1, 1].texts]
+    finally:
+        plt.close(fig)
+
+
+def test_grid_validates_themes_layout_and_metrics_before_drawing(comparison):
+    from drnb.eval.base import EvalResult
+    from drnb.plot import plot_grid
+
+    x = np.eye(3, 2)
+    axes = Figure().subplots(1, 2)
+    with pytest.raises(ValueError, match="theme"):
+        comparison.plot(datasets="one", axes=axes, theme="unknown")
+    with pytest.raises(ValueError, match="figure"):
+        comparison.plot(datasets="one", axes=axes, title="Not my figure")
+    with pytest.raises(ValueError, match="same number"):
+        plot_grid({"A": {"a": x}, "B": {"b": x, "c": x}}, axes=axes)
+    with pytest.raises(ValueError, match="Ambiguous metric"):
+        plot_grid(
+            {
+                "row": {
+                    m: dict(
+                        coords=x, evaluations=[EvalResult("rte", f"rte-5-{m}", 0.5)]
+                    )
+                    for m in ("cosine", "euclidean")
+                }
+            },
+            axes=axes,
+            metrics="rte-5",
+        )
+    assert all(not ax.collections for ax in axes)
+
+
+def test_figure_text_wraps_inside_a_single_panel_export(comparison):
+    fig, axes = comparison.plot(
+        datasets="one",
+        methods="a",
+        theme="paper",
+        title="What does this comparison show?",
+        subtitle="What happened to the distances as we changed the settings?",
+        footer="Percentages show retained neighbors at k = 15.",
+        show=False,
+    )
+    try:
+        fig.canvas.draw()
+        notes = [t for ax in fig.axes if ax is not axes[0, 0] for t in ax.texts]
+        assert len(notes) == 3
+        for note in notes:
+            box = note.get_window_extent()
+            assert fig.bbox.contains(*box.min) and fig.bbox.contains(*box.max)
+    finally:
+        plt.close(fig)

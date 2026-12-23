@@ -330,7 +330,7 @@ class LazyResult(Mapping[str, Any]):
         return self._values
 
 
-def has_coordinates(result: dict | LazyResult) -> bool:
+def has_coordinates(result: Mapping[str, Any]) -> bool:
     """Check a fresh or saved panel without reading coordinate values."""
     if isinstance(result, LazyResult):
         try:

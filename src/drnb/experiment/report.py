@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from drnb.experiment.common import (
@@ -20,6 +20,7 @@ from drnb.log import log
 if TYPE_CHECKING:
     from drnb.experiment import Experiment
     from drnb.plot.grid import GridAxes
+    from drnb.plot.themes import ThemeSpec
 
 
 def status(experiment: Experiment):
@@ -128,12 +129,8 @@ def _selected_scores(
     datasets: list[str],
     methods: list[str],
     metrics: str | Sequence[str] | None,
-    *,
-    require_known: bool = False,
 ) -> tuple[dict[str, list[dict[str, float]]], dict[str, str]]:
     """Use the same stored labels for tables and panel captions."""
-    if isinstance(metrics, str):
-        metrics = [metrics]
     rows = {
         method: _score_rows(experiment.results.get(method, {}), datasets)
         for method in methods
@@ -146,15 +143,7 @@ def _selected_scores(
     if not labels and metrics is None:
         return rows, {}
     expected = expected_eval_labels(experiment.evaluations)
-    columns = _metric_columns(labels, metrics, expected)
-    if require_known:
-        known = set(labels).union(expected)
-        for label in columns.values():
-            if label not in known:
-                raise ValueError(
-                    f"Unknown metric {label!r}. Available: {sorted(known)}"
-                )
-    return rows, columns
+    return rows, _metric_columns(labels, metrics, expected)
 
 
 def plot(
@@ -163,58 +152,129 @@ def plot(
     methods: Sequence[str] | str | None = None,
     figsize: tuple[float, float] | None = None,
     align: bool = True,
-    grid_color: str = "#dddddd",
+    grid_color: str | None = None,
     *,
-    axes: GridAxes | None = None,
     metrics: Sequence[str] | str | None = None,
-    show: bool | None = None,
     **kwargs,
 ):
-    """Plot the results of the experiment, datasets on the rows and methods on the columns."""
-    import matplotlib.pyplot as plt
-
-    from drnb.plot.grid import grid_axes, plot_row
-
+    """Select experiment results, including empty slots in partial experiments."""
     if not experiment.results:
         raise ValueError("No results to plot")
-
     methods = _select(methods, [name for _, name in experiment.methods], "method")
     datasets = _select(datasets, experiment.datasets, "dataset")
     if not datasets or not methods:
         raise ValueError("Select at least one dataset and one method to plot")
 
-    scores, columns = (
-        _selected_scores(experiment, datasets, methods, metrics, require_known=True)
-        if metrics
-        else ({}, {})
+    rows = [
+        (
+            dataset,
+            methods,
+            [experiment.results.get(m, {}).get(dataset) for m in methods],
+        )
+        for dataset in datasets
+    ]
+    return plot_rows(
+        rows,
+        figsize=figsize,
+        align=align,
+        grid_color=grid_color,
+        expected=expected_eval_labels(experiment.evaluations) if metrics else None,
+        metrics=metrics,
+        **kwargs,
     )
+
+
+def plot_rows(
+    rows: Sequence[tuple[str, Sequence[str], Sequence[Mapping[str, Any] | None]]],
+    *,
+    expected: list[str] | None = None,
+    metrics: Sequence[str] | str | None = None,
+    metric_format: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    align: bool = False,
+    grid_color: str | None = None,
+    axes: GridAxes | None = None,
+    theme: ThemeSpec = "default",
+    title: str = "",
+    subtitle: str = "",
+    footer: str = "",
+    row_titles: Mapping[str, str] | None = None,
+    column_titles: Mapping[str, str] | None = None,
+    show: bool | None = None,
+    **kwargs,
+):
+    """Resolve captions once across all rows, then load one row at a time."""
+    import matplotlib.pyplot as plt
+
+    from drnb.plot import themes
+    from drnb.plot.grid import grid_axes, plot_row
+
+    widths = {len(names) for _, names, _ in rows}
+    if len(widths) != 1 or 0 in widths:
+        raise ValueError(
+            "Supply a non-empty grid with the same number of panels in each row"
+        )
+    scores = [
+        [_scores(r) if metrics else {} for r in results] for _, _, results in rows
+    ]
+    labels = list(dict.fromkeys(k for row in scores for panel in row for k in panel))
+    columns = _metric_columns(
+        labels,
+        metrics,
+        expected,
+        require_known=True,
+    )
+    first_headings = rows[0][1]
+    shared_headings = all(names == first_headings for _, names, _ in rows)
     owns_figure = axes is None
-    fig, axes = grid_axes(len(datasets), len(methods), axes, figsize)
-    try:
-        for i, dataset in enumerate(datasets):
-            visible = {}
-            for method in methods:
-                result = experiment.results.get(method, {}).get(dataset)
-                if result is not None and has_coordinates(result):
-                    visible[method] = result
-            _warn_if_inputs_differ(dataset, visible)
-            plot_row(
-                axes[i],
-                dataset,
-                [visible.get(method) for method in methods],
-                headings=methods if i == 0 else None,
-                scores=[
-                    {label: scores[m][i].get(label) for label in columns.values()}
-                    for m in methods
-                ],
-                align=align,
-                grid_color=grid_color,
-                options=kwargs,
-            )
-    except Exception:
-        if owns_figure:
-            plt.close(fig)
-        raise
+    style = themes.resolve(theme)
+    if grid_color is None:
+        grid_color = "" if style.row_dividers else style.rule
+    with themes.context(style):
+        fig, axes = grid_axes(
+            len(rows),
+            len(first_headings),
+            axes,
+            figsize,
+            theme=style,
+            title=title,
+            subtitle=subtitle,
+            footer=footer,
+        )
+        try:
+            for i, (dataset, methods, results) in enumerate(rows):
+                visible = [
+                    r if r is not None and has_coordinates(r) else None for r in results
+                ]
+                _warn_if_inputs_differ(
+                    dataset,
+                    {
+                        name: r
+                        for name, r in zip(methods, visible, strict=True)
+                        if r is not None
+                    },
+                )
+                plot_row(
+                    axes[i],
+                    (row_titles or {}).get(dataset, dataset),
+                    visible,
+                    headings=[(column_titles or {}).get(m, m) for m in methods]
+                    if i == 0 or not shared_headings
+                    else None,
+                    scores=[
+                        {label: panel.get(label) for label in columns.values()}
+                        for panel in scores[i]
+                    ],
+                    align=align,
+                    grid_color=grid_color,
+                    theme=style,
+                    metric_format=metric_format,
+                    options=kwargs,
+                )
+        except Exception:
+            if owns_figure:
+                plt.close(fig)
+            raise
 
     if show is None:
         show = owns_figure
@@ -224,21 +284,21 @@ def plot(
     return fig, axes
 
 
+def _scores(result: Mapping[str, Any] | None) -> dict[str, float]:
+    evaluations = result.get("evaluations", []) if result is not None else []
+    return {key: ev.value for key, ev in results_by_label(evaluations).items()}
+
+
 def _score_rows(results: dict[str, Any], datasets: list[str]) -> list[dict[str, float]]:
-    rows = []
-    for dataset in datasets:
-        result = results.get(dataset)
-        evaluations = result.get("evaluations", []) if result else []
-        rows.append(
-            {key: ev.value for key, ev in results_by_label(evaluations).items()}
-        )
-    return rows
+    return [_scores(results.get(dataset)) for dataset in datasets]
 
 
 def _metric_columns(
     labels: list[str],
-    metrics: Sequence[str] | None = None,
+    metrics: str | Sequence[str] | None = None,
     expected: list[str] | None = None,
+    *,
+    require_known: bool = False,
 ) -> dict[str, str]:
     """Map report headings to stored labels. Shorten only unambiguous names."""
     configured = set(expected or [])
@@ -262,11 +322,13 @@ def _metric_columns(
     # A configured score can be absent from an entire page of a saved experiment.
     by_short = {short_col(label): label for label in known}
     selected = {}
-    for key in metrics:
+    for key in [metrics] if isinstance(metrics, str) else metrics:
         if key not in known and counts[key] > 1:
             choices = sorted(label for label in known if short_col(label) == key)
             raise ValueError(f"Ambiguous metric {key!r}. Choose from {choices}")
         selected[key] = key if key in known else by_short.get(key, key)
+        if require_known and selected[key] not in known:
+            raise ValueError(f"Unknown metric {key!r}. Available: {sorted(known)}")
     return selected
 
 

@@ -12,12 +12,14 @@ from matplotlib.cm import ScalarMappable
 from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.log import log
+from drnb.plot import themes
 from drnb.plot.align import kabsch_best_align
 from drnb.plot.color_helpers import diagnostic_limits, get_palette, plot_inputs
 from drnb.plot.palette import Palette, prepare_colors
 from drnb.plot.util import (
     DEFAULT_EQUAL_AXES,
     is_hex,
+    panel_point_style,
     plot_axes,
     plot_coordinates,
     point_style,
@@ -144,6 +146,8 @@ class SeabornPlotter:
         show_axes: Whether to show the axes (default False).
         equal_axes: Use the same scale on both axes (default True).
         show: Display standalone plots immediately (default True).
+        adaptive_points: Estimate missing size and opacity from panel size and point count.
+        theme: Matplotlib presentation preset or custom Theme.
         colorbar: Show a diagnostic bar, hide it with False, or pass a function
             that places the resolved Matplotlib ScalarMappable in a layout.
     """
@@ -164,6 +168,8 @@ class SeabornPlotter:
     equal_axes: bool = DEFAULT_EQUAL_AXES
     show: bool = True
     colorbar: bool | Callable[[ScalarMappable], object] = True
+    adaptive_points: bool = False
+    theme: themes.ThemeSpec = themes.default
 
     @classmethod
     def new(cls, **kwargs) -> Self:
@@ -207,29 +213,45 @@ class SeabornPlotter:
                 if title is None:
                     title = str(self.color_by)
 
-        cex, alpha_scale = point_style(len(coords), self.cex, self.alpha_scale)
-        ax_out = sns_embed_plot(
-            kabsch_best_align(fixed, coords),
-            color_col=y,
-            cex=cex,
-            alpha_scale=alpha_scale,
-            palette=palette,
-            title=title,
-            figsize=self.figsize,
-            legend=legend,
-            pc_axes=self.pc_axes,
-            flipx=self.flipx,
-            flipy=self.flipy,
-            ax=ax,
-            show_axes=self.show_axes,
-            equal_axes=self.equal_axes,
-            hue_norm=hue_norm,
-        )
-        if scalar_mappable is not None:
-            if callable(self.colorbar):
-                self.colorbar(scalar_mappable)
-            elif self.colorbar:
-                ax_out.figure.colorbar(scalar_mappable, ax=ax_out)
+        style = themes.resolve(self.theme)
+        with themes.context(style):
+            panel = ax
+            if self.adaptive_points:
+                panel = plot_axes(ax, self.figsize or (6, 4))
+                cex, alpha_scale = panel_point_style(
+                    panel, len(coords), self.cex, self.alpha_scale
+                )
+            else:
+                cex, alpha_scale = point_style(len(coords), self.cex, self.alpha_scale)
+            ax_out = sns_embed_plot(
+                kabsch_best_align(fixed, coords),
+                color_col=y,
+                cex=cex,
+                alpha_scale=alpha_scale,
+                palette=palette,
+                title=title,
+                figsize=self.figsize,
+                legend=legend,
+                pc_axes=self.pc_axes,
+                flipx=self.flipx,
+                flipy=self.flipy,
+                ax=panel,
+                show_axes=self.show_axes,
+                equal_axes=self.equal_axes,
+                hue_norm=hue_norm,
+            )
+            if scalar_mappable is not None:
+                if callable(self.colorbar):
+                    self.colorbar(scalar_mappable)
+                elif self.colorbar:
+                    ax_out.figure.colorbar(scalar_mappable, ax=ax_out)
+            if style.accent and title:
+                ax_out.set_title(
+                    title,
+                    color=style.accent,
+                    fontsize=style.heading_size,
+                    fontweight="bold",
+                )
         if self.show and ax is None:
             plt.show()
         return ax_out

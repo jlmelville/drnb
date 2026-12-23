@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -53,6 +53,7 @@ from drnb.util import dts_to_str
 
 if TYPE_CHECKING:
     from drnb.plot.grid import GridAxes
+    from drnb.plot.themes import ThemeSpec
 
 __all__ = [
     "Experiment",
@@ -561,9 +562,16 @@ class Experiment:
         methods: Sequence[str] | str | None = None,
         figsize: tuple[float, float] | None = None,
         align: bool = True,
-        grid_color: str = "#dddddd",
+        grid_color: str | None = None,
         *,
         axes: GridAxes | None = None,
+        theme: ThemeSpec = "default",
+        title: str = "",
+        subtitle: str = "",
+        footer: str = "",
+        row_titles: Mapping[str, str] | None = None,
+        column_titles: Mapping[str, str] | None = None,
+        metric_format: str | None = None,
         metrics: Sequence[str] | str | None = None,
         show: bool | None = None,
         **kwargs,
@@ -586,6 +594,12 @@ class Experiment:
         show full metric labels and a dash for missing scores. Plotting never
         recomputes the annotations.
 
+        Choose theme="paper", "dark" or a drnb.plot.themes.Theme. Supply title,
+        subtitle and footer when creating a figure. For caller-supplied axes,
+        set figure text and background on the enclosing figure. Map dataset
+        and method names to display labels with row_titles and column_titles.
+        Use metric_format="{value:.2%} retained" for a single fraction.
+
         Different recorded inputs in a row trigger a warning. Use align=False
         if the points do not correspond in the same order across methods.
         """
@@ -596,6 +610,13 @@ class Experiment:
             figsize=figsize,
             align=align,
             grid_color=grid_color,
+            theme=theme,
+            title=title,
+            subtitle=subtitle,
+            footer=footer,
+            row_titles=row_titles,
+            column_titles=column_titles,
+            metric_format=metric_format,
             axes=axes,
             metrics=metrics,
             show=show,

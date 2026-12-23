@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Literal, overload
 
 import numpy as np
@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
     from drnb.plot.colorby import ColorByLike
     from drnb.plot.grid import GridAxes
+    from drnb.plot.themes import ThemeSpec
 
 
 def embedding_frame(
@@ -86,6 +87,8 @@ def plot_embedding(
     score range across panels. Pass vmin or vmax to focus on a narrower range.
     For Matplotlib use colorbar=False to suppress a diagnostic bar or pass
     a function such as lambda m: fig.colorbar(m, cax=bar_ax) to place it.
+    Pass theme="paper" or "dark" to style a static plot. adaptive_points=True
+    estimates missing marker size and opacity from the available panel space.
     Other options go to the selected plotter.
     """
     from drnb.plot.color_helpers import get_ctx_from_embed_result
@@ -101,6 +104,58 @@ def plot_embedding(
         kwargs.setdefault("palette", False)
     plotter = plotter_class(backend)(show=show, **kwargs)
     return plotter.plot(coords, data, labels, ctx, ax, fixed=fixed)
+
+
+def plot_grid(
+    rows: Mapping[str, Mapping[str, EmbeddingInput | None]],
+    *,
+    theme: ThemeSpec = "default",
+    title: str = "",
+    subtitle: str = "",
+    footer: str = "",
+    metrics: str | Sequence[str] | None = None,
+    metric_format: str | None = None,
+    align: bool = False,
+    axes: GridAxes | None = None,
+    figsize: tuple[float, float] | None = None,
+    show: bool = False,
+    **kwargs,
+):
+    """Compare named rows of results without fitting or creating an experiment.
+
+    Each row maps panel headings to standard_run results, saved results or
+    coordinates. Give each row the same number of entries, using None for
+    a missing panel. Shared headings appear once. Different headings appear
+    above each panel. Metrics use stored scores and accept unambiguous short
+    names. Alignment is opt-in and requires corresponding points within a row.
+
+    Returns (figure, 2D axes) unless show=True. Supply your own axes to embed
+    the grid in an existing figure and set figure text on that figure.
+    """
+    from drnb.experiment.report import plot_rows
+
+    def result(value: EmbeddingInput | None):
+        if value is None or isinstance(value, Mapping):
+            return value
+        return {"coords": get_coords(value)}
+
+    return plot_rows(
+        [
+            (name, list(row), [result(r) for r in row.values()])
+            for name, row in rows.items()
+        ],
+        theme=theme,
+        title=title,
+        subtitle=subtitle,
+        footer=footer,
+        metrics=metrics,
+        metric_format=metric_format,
+        align=align,
+        axes=axes,
+        figsize=figsize,
+        show=show,
+        **kwargs,
+    )
 
 
 def plot_recipe(

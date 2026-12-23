@@ -305,3 +305,50 @@ def test_plotly_triplet_count_scale_has_natural_limits_and_respects_overrides():
         coords, data=coords, backend="plotly", color_by=spec, vmin=4, vmax=8
     )
     assert (zoom.layout.coloraxis.cmin, zoom.layout.coloraxis.cmax) == (4, 8)
+
+
+def test_adaptive_points_respect_physical_panel_size_and_explicit_options():
+    from drnb.plot import themes
+
+    coords = np.random.default_rng(100).normal(size=(2000, 2))
+
+    def points(size, dpi=100, **kwargs):
+        ax = Figure(figsize=(size, size), dpi=dpi).subplots()
+        plot_embedding(coords, ax=ax, adaptive_points=True, **kwargs)
+        dots = ax.collections[0]
+        assert isinstance(dots, PathCollection)
+        np.testing.assert_array_equal(dots.get_offsets(), coords)
+        return dots.get_sizes()[0], dots.get_alpha()
+
+    small = points(2)
+    large = points(5)
+    assert small[0] < large[0] and small[1] < large[1]
+    np.testing.assert_allclose(points(2, dpi=200), small)
+    assert points(2, cex=7)[0] == 7
+    assert points(5, alpha_scale=0.4)[1] == 0.4
+    assert points(2, cex=8, alpha_scale=0.3, theme=themes.paper) == (8, 0.3)
+
+
+def test_standalone_theme_preserves_label_colors_and_point_defaults():
+    from matplotlib import pyplot as plt
+    from matplotlib.colors import to_rgba
+
+    from drnb.plot import themes
+
+    coords = np.eye(3, 2)
+    options: dict = dict(
+        labels=np.array(["a", "b", "a"]), palette="tab10", legend=False
+    )
+    left = plot_embedding(coords, **options)
+    right = plot_embedding(coords, theme="dark", title="Groups", **options)
+    try:
+        assert themes.dark.background is not None
+        assert right.figure.get_facecolor() == to_rgba(themes.dark.background)
+        assert right.title.get_color() == themes.dark.accent
+        a, b = left.collections[0], right.collections[0]
+        assert isinstance(a, PathCollection) and isinstance(b, PathCollection)
+        np.testing.assert_array_equal(a.get_facecolors(), b.get_facecolors())
+        np.testing.assert_array_equal(a.get_sizes(), b.get_sizes())
+    finally:
+        plt.close(left.figure)
+        plt.close(right.figure)
