@@ -18,6 +18,27 @@ if TYPE_CHECKING:
     from drnb.plot.themes import ThemeSpec
 
 
+def embedding_labels(result: EmbeddingInput, column: int | str = -1) -> pd.Series:
+    """Read a target column in the original row order of a run or saved result.
+
+    The default is the last column, as in a standard plot. Use a column
+    name or integer position for a multi-column target. Datasets without
+    a target use positional row IDs, following read_target.
+    """
+    from drnb.plot.color_helpers import get_ctx_from_embed_result, plot_inputs
+
+    ctx = get_ctx_from_embed_result(result)
+    if ctx is None:
+        raise ValueError("Reading labels requires a result with dataset context")
+    coords = get_coords(result)
+    _, labels = plot_inputs(coords, None, None, ctx, None)
+    frame = pd.DataFrame(labels)
+    if len(frame) != len(coords):
+        raise ValueError("Expected one label per point")
+    values = frame.iloc[:, column] if isinstance(column, int) else frame[column]
+    return values.reset_index(drop=True)
+
+
 def embedding_frame(
     result: EmbeddingInput,
     *,
@@ -89,6 +110,9 @@ def plot_embedding(
     a function such as lambda m: fig.colorbar(m, cax=bar_ax) to place it.
     Pass theme="paper" or "dark" to style a static plot. adaptive_points=True
     estimates missing marker size and opacity from the available panel space.
+    On static plots, highlight takes label values or a mapping to colors.
+    Set other_color=None to hide unselected labels, label_centers=True to
+    mark group medians, and callouts to a list of Callout objects.
     Other options go to the selected plotter.
     """
     from drnb.plot.color_helpers import get_ctx_from_embed_result
@@ -128,6 +152,8 @@ def plot_grid(
     a missing panel. Shared headings appear once. Different headings appear
     above each panel. Metrics use stored scores and accept unambiguous short
     names. Alignment is opt-in and requires corresponding points within a row.
+    Pass highlight, other_color, label_centers and callouts as in plot_embedding.
+    A callout mask refers to the same original rows across all panels.
 
     Returns (figure, 2D axes) unless show=True. Supply your own axes to embed
     the grid in an existing figure and set figure text on that figure.

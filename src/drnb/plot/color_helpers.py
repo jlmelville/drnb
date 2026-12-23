@@ -160,7 +160,9 @@ def _prepare_row_options(
         palette = options.get("palette")
         if palette is None:
             palette = get_palette(ctx)
-        labels, palette = prepare_colors(labels, palette or None)
+        labels, palette = prepare_colors(
+            labels, palette or None, highlight=options.get("highlight")
+        )
         return options | {"labels": labels, "palette": palette or False}
 
     from drnb.plot.scale.lid import ColorByLid

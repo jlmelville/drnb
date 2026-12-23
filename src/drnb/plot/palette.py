@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import numpy as np
 import pandas as pd
 
@@ -7,6 +9,7 @@ from drnb.plot.util import is_hex, is_string_series, rgb_to_hex
 from drnb.util import evenly_spaced
 
 type Palette = dict | list | tuple | str
+type Highlight = Sequence | dict
 
 
 # use glasbey to extend a categorical palette if possible (or necessary)
@@ -62,13 +65,16 @@ def palettize(
 def prepare_colors(
     color_col: pd.DataFrame | pd.Series | pd.Categorical | np.ndarray | range,
     palette: Palette | None,
+    *,
+    highlight: Highlight | None = None,
+    label_centers: bool = False,
 ):
     """Match colors to row positions and keep category colors stable across subsets."""
     if isinstance(color_col, pd.DataFrame):
         color_col = color_col.iloc[:, -1]
         if isinstance(palette, dict) and isinstance(palette.get(color_col.name), dict):
             palette = palette[color_col.name]
-    if isinstance(color_col, range):
+    if isinstance(color_col, range) and highlight is None and not label_centers:
         return color_col, palette
 
     values = pd.Series(color_col).reset_index(drop=True)
@@ -79,6 +85,25 @@ def prepare_colors(
     ):
         # A palette name is a single color scheme, not a sequence of characters.
         values = values.astype(pd.CategoricalDtype(categories=values.dropna().unique()))
+    if highlight is not None:
+        selected = [highlight] if isinstance(highlight, str) else list(highlight)
+        if not selected:
+            raise ValueError("Select at least one label to highlight")
+        available = pd.Index(values.dropna().unique())
+        unknown = [key for key in selected if key not in available]
+        if unknown:
+            raise ValueError(
+                f"Unknown highlight labels {unknown!r}. Check the label values and types."
+            )
+        # Keep positional correspondence until alignment and callouts are complete.
+        # Existing categorical levels still determine the original palette.
+        if isinstance(highlight, dict):
+            palette = highlight
+        values = values.where(values.isin(selected))
+        if not isinstance(values.dtype, pd.CategoricalDtype):
+            values = values.astype(pd.CategoricalDtype(categories=selected))
+    elif label_centers and not isinstance(values.dtype, pd.CategoricalDtype):
+        values = values.astype("category")
     if not isinstance(values.dtype, pd.CategoricalDtype):
         return values, palette
 

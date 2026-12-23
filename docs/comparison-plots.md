@@ -40,6 +40,78 @@ Rerunning a fit replaces that variable. Rerun the comparison cell to see the
 change. For results you can reopen after restarting, use an
 [experiment](experiment-checkpointing.md).
 
+## Highlight a few labels
+
+Suppose you kept the two heavy-tailed fits in the
+[MNIST article](../notebooks/articles/htumap.ipynb) as `direct` and `warm`
+by calling `standard_run` in place of `standard_eval`. Highlight three
+digits and draw the others in gray behind them.
+
+```python
+from drnb.plot import embedding_labels, plot_embedding
+
+digits = embedding_labels(direct)
+ax = plot_embedding(direct, highlight=["3", "5", "8"], theme="paper")
+```
+
+The plot reads the target from the result's context. Use the values as
+stored in the target, which are strings for MNIST. For a multi-column
+target, pass `labels=embedding_labels(direct, "class")` to select a
+column instead of the last one. You can also supply your own labels in
+row order. Pass a dictionary to choose the highlight colors yourself.
+Use `other_color=None` to hide unselected points.
+
+## Follow the same points across panels
+
+Which eights were closest to the center of the fives in the direct fit,
+then closest to their own center after Cauchy initialization? Compute the
+centers from **all** the points in each fit, then reuse one boolean mask.
+
+```python
+import pandas as pd
+from scipy.spatial import cKDTree
+
+from drnb.plot import Callout, plot_grid
+
+
+def nearest_center(result):
+    xy = pd.DataFrame(result["coords"], dtype=float)
+    centers = xy.groupby(digits, observed=True).mean()
+    _, nearest = cKDTree(centers).query(xy)
+    return centers.index.to_numpy()[nearest]
+
+
+moved = (
+    (digits == "8") & (nearest_center(direct) == "5") & (nearest_center(warm) == "8")
+)
+note = Callout(f"{moved.sum()} eights", moved, offset=(-55, -40))
+fig, axes = plot_grid(
+    {"MNIST": {"Direct fit": direct, "Cauchy initialization": warm}},
+    highlight={"3": "#00897e", "5": "#e17926", "8": "#6341b4"},
+    other_color=None,
+    label_centers=True,
+    callouts=[note] if moved.any() else [],
+    theme="paper",
+    title="Where do the 8s go?",
+    figsize=(11, 6),
+    metrics="nnp-15",
+    metric_format="{value:.2%} of original neighbors retained",
+)
+```
+
+Each arrow points to the coordinate-wise median of the selected rows in
+that panel. The offset is in points, positive to the right and up.
+`label_centers=True` writes group names at their medians. For a close-up,
+set `xlim` and `ylim` on the returned axes with `adjustable="box"`.
+Choose limits after inspecting the fits, since orientations can vary.
+
+These options work on static `plot_embedding`, `plot_grid` and
+`Experiment.plot` figures. Masks use original row positions, so all
+panels must have the same observations in the same order. A mask must
+select at least one point and all selected points must be visible.
+Alignment and stored scores still use the full results. Use `highlight`
+for labels and `color_by` for a separate diagnostic plot.
+
 ## Compare a saved experiment
 
 For an experiment named `projections` with PCA, random projection and

@@ -14,8 +14,9 @@ from drnb.embed.context import EmbedContext
 from drnb.log import log
 from drnb.plot import themes
 from drnb.plot.align import kabsch_best_align
+from drnb.plot.annotations import Callout, label_groups
 from drnb.plot.color_helpers import diagnostic_limits, get_palette, plot_inputs
-from drnb.plot.palette import Palette, prepare_colors
+from drnb.plot.palette import Highlight, Palette, prepare_colors
 from drnb.plot.util import (
     DEFAULT_EQUAL_AXES,
     is_hex,
@@ -25,6 +26,8 @@ from drnb.plot.util import (
     point_style,
 )
 from drnb.types import EmbedResult
+
+DEFAULT_OTHER_COLOR = "#b8c5cf"
 
 
 def sns_embed_plot(
@@ -43,6 +46,10 @@ def sns_embed_plot(
     show_axes: bool = False,
     equal_axes: bool = DEFAULT_EQUAL_AXES,
     ax: Axes | None = None,
+    highlight: Highlight | None = None,
+    other_color: str | None = DEFAULT_OTHER_COLOR,
+    label_centers: bool = False,
+    callouts: Sequence[Callout] = (),
 ) -> Axes:
     """Create a Seaborn scatter plot of the embedded data.
 
@@ -62,18 +69,36 @@ def sns_embed_plot(
         show_axes: Whether to show the axes.
         equal_axes: Use the same scale on both axes. Set False to fill the panel.
         ax: The axes to use for the plot.
+        highlight: Labels to draw in front, optionally mapped to explicit colors.
+        other_color: Background point color. Use None to hide the other labels.
+        label_centers: Write the visible group names at their median positions.
+        callouts: Arrows for subsets defined in the original row order.
     """
     scatter_kwargs: dict[str, object] = {}
 
+    categorical = highlight is not None or label_centers
+    if categorical and color_col is None:
+        raise ValueError("Highlighting or labeling groups requires labels")
     if color_col is None:
         color_col = range(coords.shape[0])
-    color_col, palette = prepare_colors(color_col, palette)
+    color_col, palette = prepare_colors(
+        color_col, palette, highlight=highlight, label_centers=label_centers
+    )
+    x, y = plot_coordinates(coords, pc_axes=pc_axes, flipx=flipx, flipy=flipy)
+    keep = None
+    if categorical and len(color_col) != len(x):
+        raise ValueError("Expected one label per point")
+    if highlight is not None:
+        keep = color_col.notna().to_numpy()
+        color_col = color_col[keep].reset_index(drop=True)
+    visible = keep if other_color is None else None
+    targets = [(note, note.position(x, y, visible)) for note in callouts]
     if isinstance(color_col, pd.Series) and isinstance(
         color_col.dtype, pd.CategoricalDtype
     ):
         scatter_kwargs["hue_order"] = color_col.cat.categories
 
-    if is_hex(color_col):
+    if not categorical and is_hex(color_col):
         scatter_kwargs["c"] = np.asarray(color_col)
         legend = False
     else:
@@ -91,17 +116,32 @@ def sns_embed_plot(
             log.info("Not showing large legend")
             legend = False
 
-    x, y = plot_coordinates(coords, pc_axes=pc_axes, flipx=flipx, flipy=flipy)
+    ax = plot_axes(ax, figsize)
+    if keep is not None:
+        if other_color is not None and not keep.all():
+            ax.scatter(
+                x[~keep],
+                y[~keep],
+                s=cex,
+                color=other_color,
+                alpha=alpha_scale,
+                edgecolors="none",
+            )
+        x, y = x[keep], y[keep]
     plot = sns.scatterplot(
         x=x,
         y=y,
-        ax=plot_axes(ax, figsize),
+        ax=ax,
         s=cex,
         alpha=alpha_scale,
         legend=bool(legend),
         edgecolor=None,
         **scatter_kwargs,
     )
+    if label_centers:
+        label_groups(ax, x, y, color_col, palette)
+    for note, position in targets:
+        note.draw(ax, position)
     plot.set(aspect="equal" if equal_axes else "auto")
     if title is not None:
         plot.set_title(title)
@@ -170,6 +210,10 @@ class SeabornPlotter:
     colorbar: bool | Callable[[ScalarMappable], object] = True
     adaptive_points: bool = False
     theme: themes.ThemeSpec = themes.default
+    highlight: Highlight | None = None
+    other_color: str | None = DEFAULT_OTHER_COLOR
+    label_centers: bool = False
+    callouts: Sequence[Callout] = ()
 
     @classmethod
     def new(cls, **kwargs) -> Self:
@@ -187,6 +231,12 @@ class SeabornPlotter:
         fixed: np.ndarray | None = None,
     ) -> Axes:
         """Plot the embedded data."""
+        if self.color_by is not None and (
+            self.highlight is not None or self.label_centers
+        ):
+            raise ValueError(
+                "Use label highlighting separately from color_by diagnostics"
+            )
         coords = get_coords(embedded)
         data, y = plot_inputs(coords, data, y, ctx, self.color_by)
 
@@ -239,6 +289,10 @@ class SeabornPlotter:
                 show_axes=self.show_axes,
                 equal_axes=self.equal_axes,
                 hue_norm=hue_norm,
+                highlight=self.highlight,
+                other_color=self.other_color,
+                label_centers=self.label_centers,
+                callouts=self.callouts,
             )
             if scalar_mappable is not None:
                 if callable(self.colorbar):
