@@ -88,7 +88,8 @@ dataset and `Experiment` to save a comparison you can resume.
 You can [add a score](docs/experiment-checkpointing.md#adding-a-score) without
 refitting if you keep the method and existing evaluations unchanged.
 
-See [plot options](notebooks/basics/plot-options.ipynb) and the
+See [comparison grids and themes](docs/comparison-plots.md),
+[plot options](notebooks/basics/plot-options.ipynb) and the
 [embedding examples](notebooks/embed-pipeline). To try the optional merge in
 the Experiments notebook, prepare [Penguins](notebooks/data-pipeline/penguins.ipynb),
 install the t-SNE plugin and set `run_penguins = True` in the final section.
