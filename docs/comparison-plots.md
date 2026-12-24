@@ -149,6 +149,33 @@ orientations. Both functions accept Matplotlib axes and return the figure and
 a two-dimensional array of panels when `show=False`. With your own axes, set
 the background, spacing and figure text on the enclosing figure.
 
+## Compare two scores per row
+
+To see where the largest gaps occur, plot the same metric across datasets.
+This reads the saved scores even when the coordinates and inputs are offline.
+
+```python
+ax = exp.plot_paired(
+    methods=["pca", "randproj"],
+    metric="nnp-15",
+    sort="difference",
+    value_format=".1%",
+    theme="paper",
+    title="Which projection keeps more of the 15 nearest neighbors?",
+)
+```
+
+The circle marks PCA and the diamond marks random projection. Each row joins
+the scores for one dataset. A lone marker and a dash mean only one score is
+available. Use a full metric label if the short name could mean several scores.
+
+For any two columns in a DataFrame, use `drnb.plot.plot_paired(df, left="PCA",
+right="UMAP")`. The [plotting tutorial](../notebooks/basics/plot-options.ipynb)
+uses neighborhood sizes as row labels. Both entry points keep the input order
+by default. Sort by `"left"`, `"right"` or `"difference"` (second minus first)
+to put the smallest values first. Missing sort keys come last. Use
+`show_values=False` for markers and a legend without the numeric columns.
+
 ## Customize a theme
 
 ```python

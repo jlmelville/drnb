@@ -10,6 +10,7 @@ from drnb.plot.common import (
     plot_grid,
     plot_recipe,
 )
+from drnb.plot.paired import plot_paired
 
 __all__ = [
     "Callout",
@@ -18,6 +19,7 @@ __all__ = [
     "plot_color",
     "plot_embedding",
     "plot_grid",
+    "plot_paired",
     "plot_recipe",
     "themes",
 ]

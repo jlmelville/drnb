@@ -457,6 +457,38 @@ class Experiment:
         """
         return to_df_report(self, datasets=datasets, methods=methods, metrics=metrics)
 
+    def plot_paired(
+        self,
+        methods: Sequence[str],
+        metric: str,
+        datasets: Sequence[str] | str | None = None,
+        **kwargs,
+    ):
+        """Compare one saved metric for two methods, with one row per dataset.
+
+        Use a full metric label or an unambiguous short name such as "nnp-15".
+        The first method is left and the second is right. Pass plotting options
+        to drnb.plot.plot_paired, including sort="difference" or show_values=False.
+        """
+        from drnb.plot import plot_paired
+
+        if isinstance(methods, str) or len(methods) != 2 or methods[0] == methods[1]:
+            raise ValueError("Select two distinct methods")
+        if not isinstance(metric, str):
+            raise ValueError("Select one metric")
+        scores = to_df_report(
+            self,
+            datasets=datasets,
+            methods=list(methods),
+            metrics=metric,
+            require_known=True,
+        )
+        if kwargs.get("ax") is None:
+            kwargs.setdefault("title", metric)
+        return plot_paired(
+            scores.droplevel("metric", axis=1), methods[0], methods[1], **kwargs
+        )
+
     def _version_for(self, method_name: str, dataset: str) -> Any:
         run_entry = self.run_info.get(method_name, {}).get(dataset)
         if run_entry and "version_info" in run_entry:
