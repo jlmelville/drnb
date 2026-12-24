@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 
+from drnb.eval.base import EvalResults
 from drnb.experiment.common import (
     MANIFEST_JSON,
     RESULT_FORMAT_VERSION,
@@ -318,7 +319,7 @@ class LazyResult(Mapping[str, Any]):
             case "eval_result":
                 return eval_from_dict(entry["value"])
             case "eval_results":
-                return [eval_from_dict(v) for v in entry.get("value", [])]
+                return EvalResults(eval_from_dict(v) for v in entry.get("value", []))
             case _:
                 return entry.get("value")
 

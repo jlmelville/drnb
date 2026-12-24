@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 
 from drnb.embed.context import EmbedContext
-from drnb.eval.base import EvalResult
+from drnb.eval.base import EvalResult, EvalResults
 from drnb.graph import undirected_neighbors
 from drnb.neighbors.nbrinfo import NearestNeighbors
 
@@ -192,7 +192,7 @@ class UndirectedNbrPreservationEval(_NeighborEval):
 
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
-    ) -> list[EvalResult]:
+    ) -> EvalResults:
         x_nbrs, y_nbrs = self._evaluate_setup(X, coords, ctx, x_exact=True)
 
         nnps = unbr_pres(
@@ -206,7 +206,7 @@ class UndirectedNbrPreservationEval(_NeighborEval):
             y_nbrs=y_nbrs,
         )
 
-        return [
+        return EvalResults(
             EvalResult(
                 eval_type="UNNP",
                 label=self.to_str(n_nbrs),
@@ -214,7 +214,7 @@ class UndirectedNbrPreservationEval(_NeighborEval):
                 value=nnp,
             )
             for n_nbrs, nnp in zip(self._sizes, nnps, strict=True)
-        ]
+        )
 
     def to_str(self, n_neighbors: int) -> str:
         """Create a string representation of the evaluation for a given number of

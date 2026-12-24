@@ -7,7 +7,7 @@ import numpy as np
 from numba import njit
 
 from drnb.embed.context import EmbedContext
-from drnb.eval.base import EmbeddingEval, EvalResult
+from drnb.eval.base import EmbeddingEval, EvalResult, EvalResults
 from drnb.io.dataset import read_data_pipeline
 from drnb.log import log
 from drnb.neighbors.compute import calculate_neighbors, get_neighbors
@@ -484,10 +484,10 @@ class NbrPreservationEval(_NeighborEval):
 
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
-    ) -> list[EvalResult]:
+    ) -> EvalResults:
         nnps = self.evaluatev(X, coords, ctx)
 
-        return [
+        return EvalResults(
             EvalResult(
                 eval_type="NNP",
                 label=self.to_str(n_nbrs),
@@ -495,7 +495,7 @@ class NbrPreservationEval(_NeighborEval):
                 value=np.mean(nnp),
             )
             for n_nbrs, nnp in zip(self._sizes, nnps, strict=True)
-        ]
+        )
 
     def to_str(self, n_neighbors: int) -> str:
         """Create a string representation of the evaluation for a given number of

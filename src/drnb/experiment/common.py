@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from drnb.eval.base import EvalResult, EvalResults
 from drnb.eval.factory import create_evaluators
 from drnb.io.dataset import DATA_SUFFIX, TARGET_SUFFIX, prepared_input_digest
 from drnb.types import EmbedConfig
@@ -104,9 +105,7 @@ def eval_to_dict(ev) -> dict:
     }
 
 
-def eval_from_dict(data: dict):
-    from drnb.eval.base import EvalResult
-
+def eval_from_dict(data: dict) -> EvalResult:
     result = EvalResult(
         eval_type=data.get("eval_type", ""),
         label=data.get("label", ""),
@@ -288,9 +287,9 @@ def results_by_label(evaluations: list) -> dict[str, Any]:
 
 def merge_eval_results_by_label(
     existing: list, new: list, expected_labels: list[str]
-) -> list:
+) -> EvalResults:
     label_map = results_by_label(existing or []) | results_by_label(new or [])
-    merged: list[Any] = []
+    merged = EvalResults()
     for lbl in expected_labels:
         if lbl in label_map:
             merged.append(label_map.pop(lbl))

@@ -18,7 +18,7 @@ from drnb.embed.base import Embedder
 from drnb.embed.context import EmbedContext
 from drnb.embed.factory import create_embedder, create_single_embedder
 from drnb.embed.version import get_embedder_version_info
-from drnb.eval.base import EmbeddingEval, EvalResult, evaluate_embedding
+from drnb.eval.base import EmbeddingEval, EvalResults, evaluate_embedding
 from drnb.eval.factory import create_evaluators
 from drnb.io.embed import create_embed_exporter
 from drnb.log import log, log_verbosity
@@ -543,8 +543,12 @@ def standard_eval(
     verbose: bool = False,
     extra_eval: ActionConfig | Sequence[ActionConfig] | None = None,
     extra_plot: bool | dict | str | None = None,
-) -> list[EvalResult]:
-    """Return just the scores from standard_run. Pass extra_plot=False for no plot."""
+) -> EvalResults:
+    """Return the scores from standard_run. Pass extra_plot=False for no plot.
+
+    In a notebook, display the scores directly for a grouped table or use
+    `scores.compact()` for a single row.
+    """
     return standard_run(
         method,
         dataset,

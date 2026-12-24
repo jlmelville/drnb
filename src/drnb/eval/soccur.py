@@ -5,7 +5,7 @@ import numpy as np
 import scipy
 
 from drnb.embed.context import EmbedContext
-from drnb.eval.base import EvalResult
+from drnb.eval.base import EvalResult, EvalResults
 from drnb.eval.nbrpres import _NeighborEval, get_xy_nbr_idxs
 from drnb.neighbors.hubness import s_occurrences
 from drnb.neighbors.nbrinfo import NearestNeighbors
@@ -84,7 +84,7 @@ class SOccurrenceEval(_NeighborEval):
 
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
-    ) -> list[EvalResult]:
+    ) -> EvalResults:
         x_nbrs, y_nbrs = self._evaluate_setup(X, coords, ctx, x_exact=True)
 
         results = soccur(
@@ -98,7 +98,7 @@ class SOccurrenceEval(_NeighborEval):
             y_nbrs=y_nbrs,
         )
 
-        return [
+        return EvalResults(
             EvalResult(
                 eval_type="SOccur",
                 label=self.to_str(n_nbrs),
@@ -106,7 +106,7 @@ class SOccurrenceEval(_NeighborEval):
                 value=nnp,
             )
             for n_nbrs, nnp in zip(self._sizes, results, strict=True)
-        ]
+        )
 
     def to_str(self, n_neighbors) -> str:
         """Create a string representation of the evaluation for a given number of

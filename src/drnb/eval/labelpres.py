@@ -6,7 +6,7 @@ from numba import njit
 
 from drnb._numba import prange
 from drnb.embed.context import EmbedContext
-from drnb.eval.base import EmbeddingEval, EvalResult
+from drnb.eval.base import EmbeddingEval, EvalResult, EvalResults
 from drnb.io import read_data
 from drnb.log import log
 from drnb.neighbors.compute import calculate_neighbors
@@ -276,7 +276,7 @@ class LabelPreservationEval(EmbeddingEval):
 
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
-    ) -> list[EvalResult]:
+    ) -> EvalResults:
         labels, nbr_idxs = self._evaluate_setup(coords, ctx)
 
         lps = label_pres(
@@ -288,7 +288,7 @@ class LabelPreservationEval(EmbeddingEval):
         # Record the ordered class codes actually scored. The target file can
         # change before this score is combined with another fit.
         label_digest = array_digest(labels) if labels is not None else None
-        return [
+        return EvalResults(
             EvalResult(
                 eval_type="LP",
                 label=self.to_str(n_nbrs),
@@ -301,7 +301,7 @@ class LabelPreservationEval(EmbeddingEval):
                 value=lp,
             )
             for n_nbrs, lp in zip(self._sizes, lps, strict=True)
-        ]
+        )
 
     def to_str(self, n_neighbors: int | list[int]) -> str:
         """Identify the neighborhood, weighting, metric and selected column."""

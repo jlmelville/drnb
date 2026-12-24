@@ -5,6 +5,7 @@ import numpy as np
 
 from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
+from drnb.eval.display import evaluation_table
 from drnb.log import log
 
 
@@ -23,6 +24,26 @@ class EvalResult:
     label: str = ""
     value: float = 0.0
     info: dict = field(default_factory=dict)
+
+    def _repr_html_(self) -> str:
+        return evaluation_table([self])
+
+    def compact(self):
+        """Show this score in the single-row notebook layout."""
+        return EvalResults([self]).compact()
+
+
+class EvalResults(list[EvalResult]):
+    """Ordered scores with grouped notebook output. Use scores.compact() for one row."""
+
+    def _repr_html_(self) -> str:
+        return evaluation_table(self)
+
+    def compact(self):
+        """Return a single-row notebook view without changing the scores."""
+        from IPython.display import HTML
+
+        return HTML(evaluation_table(self, compact=True))
 
 
 class EmbeddingEval(abc.ABC):
@@ -49,15 +70,14 @@ def evaluate_embedding(
     X: np.ndarray,
     embedding: tuple | dict | np.ndarray,
     ctx: EmbedContext | None = None,
-) -> list[EvalResult]:
-    """Evaluate an embedding using a list of EmbeddingEval evaluators. Return a list of
-    EvalResult objects."""
+) -> EvalResults:
+    """Evaluate an embedding and collect scores in evaluator order."""
 
     coords = get_coords(embedding)
     if ctx is not None and ctx.diagnostics_for(X, coords) is None:
         ctx = ctx.for_diagnostics(X, coords)
 
-    eval_results = []
+    eval_results = EvalResults()
     for evaluator in evaluators:
         log.info(evaluator)
         eval_result = evaluator.evaluate(X, coords, ctx=ctx)
