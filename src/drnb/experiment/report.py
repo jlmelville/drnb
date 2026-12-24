@@ -93,9 +93,11 @@ def _warn_if_inputs_differ(dataset: str, results: dict[str, Any]) -> None:
 
 def to_df(
     experiment: Experiment,
-    datasets: list[str] | str | None = None,
+    datasets: Sequence[str] | str | None = None,
     methods: list[str] | str | None = None,
     metrics: list[str] | str | None = None,
+    *,
+    require_known: bool = False,
 ):
     """Convert the results of the experiment to a DataFrame."""
     import pandas as pd
@@ -104,7 +106,9 @@ def to_df(
     datasets = _select(datasets, experiment.datasets, "dataset")
     if not methods:
         return pd.DataFrame()
-    rows, columns = _selected_scores(experiment, datasets, methods, metrics)
+    rows, columns = _selected_scores(
+        experiment, datasets, methods, metrics, require_known=require_known
+    )
     if not columns and metrics is None:
         return pd.DataFrame()
     labels = set(columns.values())
@@ -129,6 +133,8 @@ def _selected_scores(
     datasets: list[str],
     methods: list[str],
     metrics: str | Sequence[str] | None,
+    *,
+    require_known: bool,
 ) -> tuple[dict[str, list[dict[str, float]]], dict[str, str]]:
     """Use the same stored labels for tables and panel captions."""
     rows = {
@@ -143,7 +149,7 @@ def _selected_scores(
     if not labels and metrics is None:
         return rows, {}
     expected = expected_eval_labels(experiment.evaluations)
-    return rows, _metric_columns(labels, metrics, expected)
+    return rows, _metric_columns(labels, metrics, expected, require_known=require_known)
 
 
 def plot(

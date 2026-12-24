@@ -1,12 +1,30 @@
+import runpy
 import sys
 from pathlib import Path
 
 import numpy as np
+import pacmap
 import pytest
 
 sys.path.append(str(Path(__file__).parent.parent))
 from localscale import locally_scaled_neighbors
 from neighbor_pairs import create_neighbor_pairs, make_pacmap
+
+
+@pytest.mark.parametrize("model", [pacmap.PaCMAP, pacmap.LocalMAP])
+@pytest.mark.parametrize("iterations, final", [(5, 205), ((2, 2, 2), 6)])
+def test_snapshots_include_the_end_of_all_phases(model, iterations, final):
+    runner = runpy.run_path(str(Path(__file__).parents[1] / "drnb-plugin-run.py"))
+    requested = [0, 5]
+    embedder = model(
+        n_neighbors=4, num_iters=iterations, intermediate_snapshots=requested
+    )
+    steps = runner["_configure_snapshots"](embedder, requested)
+    assert steps == [0, 5, final]
+    assert requested == [0, 5]
+    data = np.random.default_rng(7).standard_normal((60, 5)).astype(np.float32)
+    snapshots = embedder.fit_transform(data)
+    np.testing.assert_array_equal(snapshots[-1], embedder.embedding_)
 
 
 def test_plain_neighbors_without_precomputed_pairs():

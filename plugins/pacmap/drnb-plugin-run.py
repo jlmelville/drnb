@@ -135,15 +135,18 @@ def _prepare_pair_neighbors(
     return create_neighbor_pairs(idx, neighbor_count)
 
 
-def _configure_snapshots(params: dict[str, Any]) -> list[int]:
-    snaps = params.get("intermediate_snapshots") or []
-    if snaps:
-        params["intermediate"] = True
-        num_iters_per_phase: tuple[int, ...] = params.get("num_iters", (450,))
-        total_iters = sum(num_iters_per_phase)
-        if snaps[-1] != total_iters:
-            snaps.append(total_iters)
-        params["intermediate_snapshots"] = snaps
+def _configure_snapshots(
+    embedder: pacmap.PaCMAP, requested: list[int] | None
+) -> list[int]:
+    if not requested:
+        return []
+    # The constructor expands an integer into the full three-phase schedule.
+    total_iters = sum(embedder.num_iters)
+    snaps = list(requested)
+    if snaps[-1] != total_iters:
+        snaps.append(total_iters)
+    embedder.intermediate = True
+    embedder.intermediate_snapshots = snaps
     return snaps
 
 
@@ -189,7 +192,6 @@ def run_pacmap(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
     x = np.load(resolve_x_path(req), allow_pickle=False)
     params = dict(req.params or {})
     init = _load_initialization(req, params)
-    snapshots = _configure_snapshots(params)
     neighbors = resolve_neighbors(req)
 
     local_scale = params.pop("local_scale", True)
@@ -209,6 +211,7 @@ def run_pacmap(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
     summarized = summarize_params(params)
     log(f"Running PaCMAP with local_scale={local_scale}, params={summarized}")
     embedder = make_pacmap(local_scale=local_scale, **params)
+    snapshots = _configure_snapshots(embedder, params.get("intermediate_snapshots"))
 
     result = embedder.fit_transform(x, init=init)
     coords, snaps = _extract_snapshot_arrays(result, snapshots)
@@ -222,7 +225,6 @@ def run_localmap(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
     params = dict(req.params or {})
 
     init = _load_initialization(req, params)
-    snapshots = _configure_snapshots(params)
     neighbors = resolve_neighbors(req)
     params.pop("local_scale", None)
     params.pop("local_scale_kwargs", None)
@@ -241,6 +243,7 @@ def run_localmap(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
     summarized = summarize_params(params)
     log(f"Running LocalMAP with params={summarized}")
     embedder = pacmap.LocalMAP(**params)
+    snapshots = _configure_snapshots(embedder, params.get("intermediate_snapshots"))
 
     result = embedder.fit_transform(x, init=init)
     coords, snaps = _extract_snapshot_arrays(result, snapshots)

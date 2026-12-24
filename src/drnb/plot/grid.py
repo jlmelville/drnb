@@ -18,6 +18,11 @@ from drnb.types import EmbeddingInput
 type GridAxes = Axes | Sequence[Axes] | Sequence[Sequence[Axes]] | np.ndarray
 
 
+def annotation_height(title: str, subtitle: str, footer: str) -> float:
+    """Extra figure height in inches for the shared text bands."""
+    return 0.5 * bool(title) + 0.35 * bool(subtitle) + 0.4 * bool(footer)
+
+
 def _new_grid(
     nrows: int,
     ncols: int,
@@ -30,7 +35,7 @@ def _new_grid(
     """Give labels their own space in constrained layout, including on export."""
     header = bool(title or subtitle)
     dividers = theme.row_dividers and nrows > 1
-    extra = 0.5 * bool(title) + 0.35 * bool(subtitle) + 0.4 * bool(footer)
+    extra = annotation_height(title, subtitle, footer)
     fig = plt.figure(
         figsize=figsize or (ncols * 4.5, nrows * 3.5 + extra),
         layout="constrained",
