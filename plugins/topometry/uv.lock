@@ -51,7 +51,7 @@ wheels = [
 [[package]]
 name = "drnb-plugin-sdk-313"
 version = "0.1.0"
-source = { directory = "../../plugin-sdks/drnb-plugin-sdk-313" }
+source = { editable = "../../plugin-sdks/drnb-plugin-sdk-313" }
 dependencies = [
     { name = "numpy" },
 ]
@@ -75,7 +75,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "drnb-plugin-sdk-313", directory = "../../plugin-sdks/drnb-plugin-sdk-313" },
+    { name = "drnb-plugin-sdk-313", editable = "../../plugin-sdks/drnb-plugin-sdk-313" },
     { name = "hnswlib", specifier = ">=0.8.0" },
     { name = "topometry", specifier = ">=1.1.0" },
 ]

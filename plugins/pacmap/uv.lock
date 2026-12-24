@@ -32,7 +32,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "drnb-plugin-sdk-313", directory = "../../plugin-sdks/drnb-plugin-sdk-313" },
+    { name = "drnb-plugin-sdk-313", editable = "../../plugin-sdks/drnb-plugin-sdk-313" },
     { name = "numpy" },
     { name = "pacmap", specifier = ">=0.9.1" },
 ]
@@ -43,7 +43,7 @@ dev = [{ name = "pytest", specifier = ">=9.0.3" }]
 [[package]]
 name = "drnb-plugin-sdk-313"
 version = "0.1.0"
-source = { directory = "../../plugin-sdks/drnb-plugin-sdk-313" }
+source = { editable = "../../plugin-sdks/drnb-plugin-sdk-313" }
 dependencies = [
     { name = "numpy" },
 ]

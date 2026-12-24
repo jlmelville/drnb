@@ -230,8 +230,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "anywidget", specifier = ">=0.9.18" },
-    { name = "drnb-nn-plugin-sdk-313", directory = "nn-plugin-sdks/drnb-nn-plugin-sdk-313" },
-    { name = "drnb-plugin-sdk-313", directory = "plugin-sdks/drnb-plugin-sdk-313" },
+    { name = "drnb-nn-plugin-sdk-313", editable = "nn-plugin-sdks/drnb-nn-plugin-sdk-313" },
+    { name = "drnb-plugin-sdk-313", editable = "plugin-sdks/drnb-plugin-sdk-313" },
     { name = "glasbey", specifier = ">=0.3.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "ipykernel", specifier = ">=7.2.0" },
@@ -263,7 +263,7 @@ dev = [
 [[package]]
 name = "drnb-nn-plugin-sdk-313"
 version = "0.1.0"
-source = { directory = "nn-plugin-sdks/drnb-nn-plugin-sdk-313" }
+source = { editable = "nn-plugin-sdks/drnb-nn-plugin-sdk-313" }
 dependencies = [
     { name = "numpy" },
 ]
@@ -278,7 +278,7 @@ provides-extras = ["dev"]
 [[package]]
 name = "drnb-plugin-sdk-313"
 version = "0.1.0"
-source = { directory = "plugin-sdks/drnb-plugin-sdk-313" }
+source = { editable = "plugin-sdks/drnb-plugin-sdk-313" }
 dependencies = [
     { name = "numpy" },
 ]

@@ -26,7 +26,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "annoy", specifier = ">=1.17.3" },
-    { name = "drnb-nn-plugin-sdk-313", directory = "../../nn-plugin-sdks/drnb-nn-plugin-sdk-313" },
+    { name = "drnb-nn-plugin-sdk-313", editable = "../../nn-plugin-sdks/drnb-nn-plugin-sdk-313" },
     { name = "numpy" },
     { name = "scikit-learn", specifier = ">=1.6.0" },
 ]
@@ -34,7 +34,7 @@ requires-dist = [
 [[package]]
 name = "drnb-nn-plugin-sdk-313"
 version = "0.1.0"
-source = { directory = "../../nn-plugin-sdks/drnb-nn-plugin-sdk-313" }
+source = { editable = "../../nn-plugin-sdks/drnb-nn-plugin-sdk-313" }
 dependencies = [
     { name = "numpy" },
 ]

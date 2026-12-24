@@ -44,6 +44,14 @@ def install(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def test_host_and_plugins_use_editable_sdks():
+    for manifest in [ROOT / "pyproject.toml", *ROOT.glob("*plugins/*/pyproject.toml")]:
+        sources = tomllib.loads(manifest.read_text())["tool"]["uv"]["sources"]
+        for name, source in sources.items():
+            if "-plugin-sdk-" in name:
+                assert source.get("editable") is True, (manifest, name)
+
+
 def test_default_sync_is_locked_and_plugin_failures_are_optional(repo):
     (repo / "plugins/pacmap/fail").touch()
     result = install(repo)

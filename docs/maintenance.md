@@ -85,6 +85,23 @@ The full install path is:
   SDK workspaces and core always sync, even when selecting a single plugin.
 - `--fresh` removes each selected workspace's `.venv` before syncing.
 
+### Editing plugin SDKs
+
+The host and plugins import their SDKs from this checkout. Each project declares the SDK for
+its Python version as an editable path in `[tool.uv.sources]`. The plugin scaffolder
+(`scripts/create_plugin.py`) sets `editable = true` for new plugins too.
+
+To switch existing environments to editable installs, run `uv sync --locked` once in the root
+and in each plugin directory you use. This includes plugins that launch Python directly.
+If you installed [Faiss manually](../nn-plugins/faiss/README.md), use
+`uv sync --locked --inexact` in `nn-plugins/faiss` to keep that installation.
+
+After that, a fresh Python process picks up edits to its SDK's Python files without a sync,
+version bump or reinstall. Restart running notebook kernels to pick up edits. Each SDK version
+has its own source tree, so a change to the 3.13 SDK only affects projects using that tree.
+For dependency changes, refresh the affected locks and sync those environments. Use
+`--reinstall-sdk` to repair an installation if needed.
+
 ## Lockfile Policy
 
 Checked-in `uv.lock` files are the source of truth for normal installs. Use these commands for

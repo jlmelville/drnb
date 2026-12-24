@@ -120,7 +120,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "contrastive-ne", specifier = ">=0.4.0" },
-    { name = "drnb-plugin-sdk-312", directory = "../../plugin-sdks/drnb-plugin-sdk-312" },
+    { name = "drnb-plugin-sdk-312", editable = "../../plugin-sdks/drnb-plugin-sdk-312" },
     { name = "numpy" },
     { name = "torch", specifier = ">=2.6,<2.7" },
 ]
@@ -128,7 +128,7 @@ requires-dist = [
 [[package]]
 name = "drnb-plugin-sdk-312"
 version = "0.1.0"
-source = { directory = "../../plugin-sdks/drnb-plugin-sdk-312" }
+source = { editable = "../../plugin-sdks/drnb-plugin-sdk-312" }
 dependencies = [
     { name = "numpy" },
 ]
