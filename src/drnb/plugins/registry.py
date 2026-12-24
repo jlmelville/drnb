@@ -4,49 +4,43 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-# Env var to look if the plugins folder has been moved
-_PLUGINS_ROOT_ENV = "DRNB_PLUGINS_ROOT"
-# Otherwise, expect a folder called "plugins" in the repo root
-_DEFAULT_PLUGINS_ROOT = "plugins"
 
-
-def _validate_directory(path: Path, context: str) -> Path:
-    """Validate that a path exists and is a directory. `context` is used to specify
-    what path has failed to validate in the error message."""
+def _validate_directory(path: Path, context: str) -> None:
     if not path.exists():
         raise FileNotFoundError(f"{context} does not exist: {path}")
     if not path.is_dir():
         raise NotADirectoryError(f"{context} is not a directory: {path}")
-    return path
 
 
 @dataclass
 class PluginSpec:
     method: str
     plugin_dir: Path
-    runner: list[str] | None = (
-        None  # e.g., ["uv", "run", "-q", "--python", "3.10", "drnb-plugin-run.py"]
-    )
+    runner: list[str] | None = None
 
 
-class Registry:
-    def __init__(self) -> None:
-        env_root = os.environ.get(_PLUGINS_ROOT_ENV)
-        if env_root:
-            root = Path(os.path.expandvars(env_root)).expanduser()
-            _validate_directory(root, f"Plugin root directory from {_PLUGINS_ROOT_ENV}")
-        else:
-            # default to the plugins folder in the repo root
-            repo_root = Path(__file__).resolve().parents[3]
-            default_root = repo_root / _DEFAULT_PLUGINS_ROOT
-            _validate_directory(default_root, "Plugin root")
-            root = default_root
-        self.root = root
-        self._by_method: dict[str, PluginSpec] = {}
-        self._load()
+class BaseRegistry[Spec: PluginSpec]:
+    """Load checkout defaults, then apply local settings by method name."""
 
-    def _load(self) -> None:
-        cfg = self.root / "plugins.toml"
+    def __init__(self, directory: str, env_var: str, spec_type: type[Spec]) -> None:
+        checkout = Path(__file__).resolve().parents[3] / directory
+        local = os.environ.get(env_var)
+        self.root = Path(os.path.expandvars(local)).expanduser() if local else checkout
+        _validate_directory(
+            self.root, f"Plugin root from {env_var}" if local else "Plugin root"
+        )
+
+        self._by_method: dict[str, Spec] = {}
+        if self.root != checkout and (checkout / "plugins.toml").is_file():
+            self._load(checkout, spec_type)
+        self._load(self.root, spec_type)
+
+        # A local folder can replace a checkout folder that isn't installed.
+        for spec in self._by_method.values():
+            _validate_directory(spec.plugin_dir, f"Plugin folder for '{spec.method}'")
+
+    def _load(self, root: Path, spec_type: type[Spec]) -> None:
+        cfg = root / "plugins.toml"
         if not cfg.exists():
             raise FileNotFoundError(
                 f"Plugin registry missing {cfg}; create plugins.toml to register plugins"
@@ -59,24 +53,29 @@ class Registry:
         if not plugins_table:
             raise ValueError(f"No plugins configured in {cfg}")
 
-        for m, entry in plugins_table.items():
-            key = m.lower()
-            if key in self._by_method:
-                raise ValueError(f"Duplicate plugin registration for '{m}'")
+        seen = set()
+        for method, entry in plugins_table.items():
+            key = method.lower()
+            if key in seen:
+                raise ValueError(
+                    f"Duplicate plugin registration for '{method}' in {cfg}"
+                )
+            seen.add(key)
 
-            plugin_dir = (self.root / entry.get("folder", m)).resolve()
-            _validate_directory(plugin_dir, f"Plugin folder for '{m}'")
+            previous = self._by_method.get(key)
+            folder = entry.get("folder", previous.plugin_dir if previous else method)
+            runner = previous.runner if previous else None
+            if "runner" in entry:
+                runner = shlex.split(entry["runner"]) or None
+            self._by_method[key] = spec_type(method, (root / folder).resolve(), runner)
 
-            self._by_method[key] = PluginSpec(
-                method=m,
-                plugin_dir=plugin_dir,
-                runner=shlex.split(entry.get("runner"))
-                if entry.get("runner")
-                else None,
-            )
-
-    def lookup(self, method: str) -> PluginSpec | None:
+    def lookup(self, method: str) -> Spec | None:
         return self._by_method.get(method.lower())
+
+
+class Registry(BaseRegistry[PluginSpec]):
+    def __init__(self) -> None:
+        super().__init__("plugins", "DRNB_PLUGINS_ROOT", PluginSpec)
 
 
 _registry: Registry | None = None

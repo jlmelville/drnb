@@ -17,6 +17,8 @@ uv run --no-sync python -c "import faiss; print(faiss.__version__)"
 
 An exact environment sync can remove manually installed packages. To refresh the plugin's
 declared dependencies while keeping a manual install, use `uv sync --locked --inexact`.
-For a separately managed interpreter, use a local [nearest-neighbor plugin
-registry](../../docs/environment-variables.md) with a `runner` that launches
-`drnb-nn-plugin-run.py` with that interpreter. Keep the local registry outside the checkout.
+
+For a separately managed interpreter, set `DRNB_NN_PLUGINS_ROOT` to a directory outside the
+checkout. Its [local registry](../../docs/environment-variables.md#local-plugin-overrides)
+only needs a `[plugins.faiss]` entry with a `runner` that launches `drnb-nn-plugin-run.py`.
+Omit `folder` to use the checkout's runner script. Other neighbor plugins follow the checkout.

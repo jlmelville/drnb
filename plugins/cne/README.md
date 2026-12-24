@@ -1,13 +1,32 @@
 # Contrastive Neighbor-Embedding
 
-Like `PyMDE`, this plugin makes use of PyTorch. You may well want to change the version of PyTorch
-in the `pyproject.toml` to get the most out of your GPU. As with PyMDE, I have selfishly chosen a
-version that still works with my laptop 1080 GPU. To compound the misery, I am attempting to make
-this work with WSL.
+CNE uses PyTorch for optimization. On CUDA it can also use PyKeOps to compute exact neighbors.
+These steps can use different CUDA libraries. On a WSL machine with a GTX 1080, PyTorch ran
+successfully, but PyKeOps selected the CUDA 13.1 runtime compiler and failed with
+`CUDA_ERROR_INVALID_IMAGE`. The installed CUDA 12.5 compiler supported that GPU.
 
-This library also makes use of PyKeOps to write and compile CUDA kernels. I got errors of the type
-`/usr/bin/ld: cannot find -lnvrtc: No such file or directory` when running this. My solution was
-to find where `libnvrtc.so` lived via `sudo find /usr -name libnvrtc.so*` and then soft linking
-the file to `/usr/lib`. For my Ubuntu 25.10 release that involved
-`sudo ln -s /usr/local/cuda-12.5/targets/x86_64-linux/lib/libnvrtc.so /usr/lib/libnvrtc.so`. I
-assume there are better ways involving `LD_LIBRARY_PATH` though.
+## Select a CUDA toolkit for CNE on Linux or WSL
+
+Set `DRNB_PLUGINS_ROOT` to a directory outside the checkout. In that directory's
+[`plugins.toml`](../../docs/environment-variables.md#local-plugin-overrides), set just the
+CNE runner. Adapt the toolkit and cache paths to your installation. Use an absolute path to
+`uv` if the process starting drnb cannot find it on `PATH`.
+
+```toml
+[plugins.cne]
+runner = """
+uv run --locked --quiet env
+CUDA_HOME=/usr/local/cuda-12.5
+LD_PRELOAD=/usr/local/cuda-12.5/lib64/libnvrtc.so.12
+KEOPS_CACHE_FOLDER=/home/user/.cache/keops-cuda125
+python drnb-plugin-run.py
+"""
+```
+
+This runs in the checkout's `plugins/cne` directory. Only the CNE process gets the toolkit
+settings. Give each toolkit a separate writable cache so PyKeOps compiles fresh kernels after
+a switch. Restart Python or the notebook kernel before trying the new runner.
+
+If the linker reports `cannot find -lnvrtc`, check that the toolkit includes the development
+library `libnvrtc.so`. To skip PyKeOps, pass `use_keops=False` in the CNE parameters. This
+uses Annoy for approximate neighbors and still allows CUDA optimization.
