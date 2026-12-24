@@ -13,7 +13,9 @@ protocol for sharing data between a plugin and the drnb core is in `nn-plugin-sd
 names carry the supported Python minor version, e.g. `drnb-nn-plugin-sdk-312` is for Python 3.12
 and `drnb-nn-plugin-sdk-313` is for Python 3.13. This allows the drnb core and the plugins to vary
 the version of Python they support.
-See `docs/maintenance.md` for the current workspace matrix, Python policy, and lockfile policy.
+
+See the [maintenance guide](maintenance.md) for the workspace matrix, Python and lockfile
+policies, and [how to pick up SDK edits](maintenance.md#editing-plugin-sdks).
 
 ## Request layout
 

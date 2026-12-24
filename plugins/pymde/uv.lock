@@ -96,7 +96,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "drnb-plugin-sdk-313", directory = "../../plugin-sdks/drnb-plugin-sdk-313" },
+    { name = "drnb-plugin-sdk-313", editable = "../../plugin-sdks/drnb-plugin-sdk-313" },
     { name = "numpy" },
     { name = "pymde", specifier = ">=0.3.0" },
     { name = "scipy" },
@@ -106,7 +106,7 @@ requires-dist = [
 [[package]]
 name = "drnb-plugin-sdk-313"
 version = "0.1.0"
-source = { directory = "../../plugin-sdks/drnb-plugin-sdk-313" }
+source = { editable = "../../plugin-sdks/drnb-plugin-sdk-313" }
 dependencies = [
     { name = "numpy" },
 ]

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import tomllib
 from pathlib import Path
 from types import ModuleType
 
@@ -75,7 +76,7 @@ def test_resolve_sdk_310_uses_legacy_exact_requirement_with_minor_hint() -> None
     assert py_version == "3.10"
 
 
-def test_format_pyproject_uses_python_313_sdk_source_path() -> None:
+def test_format_pyproject_uses_editable_sdk() -> None:
     create_plugin = load_create_plugin_module()
 
     pyproject = create_plugin.format_pyproject(
@@ -86,9 +87,10 @@ def test_format_pyproject_uses_python_313_sdk_source_path() -> None:
         deps=[],
     )
 
-    assert 'requires-python = ">=3.13,<3.14"' in pyproject
-    assert '"drnb-plugin-sdk-313>=0.1.0",' in pyproject
-    assert (
-        'drnb-plugin-sdk-313 = { path = "../../plugin-sdks/drnb-plugin-sdk-313" }'
-        in pyproject
-    )
+    config = tomllib.loads(pyproject)
+    assert config["project"]["requires-python"] == ">=3.13,<3.14"
+    assert "drnb-plugin-sdk-313>=0.1.0" in config["project"]["dependencies"]
+    assert config["tool"]["uv"]["sources"]["drnb-plugin-sdk-313"] == {
+        "path": "../../plugin-sdks/drnb-plugin-sdk-313",
+        "editable": True,
+    }

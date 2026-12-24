@@ -18,7 +18,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "drnb-nn-plugin-sdk-312", directory = "../../nn-plugin-sdks/drnb-nn-plugin-sdk-312" },
+    { name = "drnb-nn-plugin-sdk-312", editable = "../../nn-plugin-sdks/drnb-nn-plugin-sdk-312" },
     { name = "numpy" },
     { name = "setuptools", specifier = ">=80.9.0" },
 ]
@@ -26,7 +26,7 @@ requires-dist = [
 [[package]]
 name = "drnb-nn-plugin-sdk-312"
 version = "0.1.0"
-source = { directory = "../../nn-plugin-sdks/drnb-nn-plugin-sdk-312" }
+source = { editable = "../../nn-plugin-sdks/drnb-nn-plugin-sdk-312" }
 dependencies = [
     { name = "numpy" },
 ]

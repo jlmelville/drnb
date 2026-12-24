@@ -15,7 +15,7 @@ sdist = { url = "https://files.pythonhosted.org/packages/07/38/e321b0e05d8cc068a
 [[package]]
 name = "drnb-plugin-sdk-313"
 version = "0.1.0"
-source = { directory = "../../plugin-sdks/drnb-plugin-sdk-313" }
+source = { editable = "../../plugin-sdks/drnb-plugin-sdk-313" }
 dependencies = [
     { name = "numpy" },
 ]
@@ -39,7 +39,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "drnb-plugin-sdk-313", directory = "../../plugin-sdks/drnb-plugin-sdk-313" },
+    { name = "drnb-plugin-sdk-313", editable = "../../plugin-sdks/drnb-plugin-sdk-313" },
     { name = "numpy" },
     { name = "trimap", specifier = ">=1.1.5" },
 ]

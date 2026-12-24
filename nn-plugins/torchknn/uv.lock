@@ -9,7 +9,7 @@ exclude-newer-span = "P7D"
 [[package]]
 name = "drnb-nn-plugin-sdk-312"
 version = "0.1.0"
-source = { directory = "../../nn-plugin-sdks/drnb-nn-plugin-sdk-312" }
+source = { editable = "../../nn-plugin-sdks/drnb-nn-plugin-sdk-312" }
 dependencies = [
     { name = "numpy" },
 ]
@@ -32,7 +32,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "drnb-nn-plugin-sdk-312", directory = "../../nn-plugin-sdks/drnb-nn-plugin-sdk-312" },
+    { name = "drnb-nn-plugin-sdk-312", editable = "../../nn-plugin-sdks/drnb-nn-plugin-sdk-312" },
     { name = "torch", specifier = ">=2.6,<2.7" },
 ]
 

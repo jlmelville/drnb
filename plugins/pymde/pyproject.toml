@@ -19,4 +19,4 @@ build-backend = "setuptools.build_meta"
 exclude-newer = "7 days"
 
 [tool.uv.sources]
-drnb-plugin-sdk-313 = { path = "../../plugin-sdks/drnb-plugin-sdk-313" }
+drnb-plugin-sdk-313 = { path = "../../plugin-sdks/drnb-plugin-sdk-313", editable = true }

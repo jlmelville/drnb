@@ -117,7 +117,7 @@ def format_pyproject(
         'build-backend = "setuptools.build_meta"',
         "",
         "[tool.uv.sources]",
-        f'{sdk_name} = {{ path = "../../plugin-sdks/{sdk_name}" }}',
+        f'{sdk_name} = {{ path = "../../plugin-sdks/{sdk_name}", editable = true }}',
         "",
     ]
     return "\n".join(lines)
