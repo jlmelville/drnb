@@ -338,6 +338,9 @@ def _dataset_info_row(
         return {"name": name}
 
     config = pipeline["pipeline"]
+    # Older exports stored the pipeline repr alongside structured dataset metadata.
+    if isinstance(config, str):
+        config = {}
     shape = pipeline.get("data_shape", (0, 0))
     n_target_cols = pipeline.get("n_target_cols")
     target_shape = pipeline.get("target_shape")
