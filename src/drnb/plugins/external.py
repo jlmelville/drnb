@@ -161,6 +161,13 @@ class ExternalEmbedder(Embedder):
     ) -> tuple[PluginRequest, Path]:
         tmpdir = workspace.path
 
+        # The NCVis runner reconstructs the schedule after the JSON round trip.
+        if self.method == "ncvis" and isinstance(params.get("n_noise"), np.ndarray):
+            noise = params["n_noise"]
+            if noise.ndim != 1:
+                raise ValueError("n_noise must be a one-dimensional schedule")
+            params = {**params, "n_noise": noise.tolist()}
+
         result_path = tmpdir / "result.npz"
         response_path = tmpdir / "response.json"
 
