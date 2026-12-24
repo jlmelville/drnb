@@ -1,5 +1,7 @@
 """Check the first MDS update against the requested input graph."""
 
+from functools import partial
+
 import matplotlib.pyplot as plt
 import numpy as np
 import pytest
@@ -12,6 +14,7 @@ from drnb.embed.skmmds import Rsikmmds, Sikmmds, Skmmds, lcmmds, sikmmds, skmmds
 from drnb.neighbors.compute import calculate_neighbors
 from drnb.neighbors.nbrinfo import NearestNeighbors
 from drnb.sampling import create_sample_plan
+from drnb.yinit import landmark_isomap_init
 
 
 def test_rsikmmds_local_pca_is_independent_of_plotting(monkeypatch):
@@ -65,6 +68,48 @@ def test_sikmmds_keeps_the_closest_other_point(tmp_path, pca):
     # Both pairs start two units off. Each end moves half a unit before centering.
     np.testing.assert_allclose(coords[:, 0], [-3.5, -1.5, 1.5, 3.5], atol=1e-6)
     np.testing.assert_array_equal(coords[:, 1], 0)
+
+
+def test_sikmmds_landmark_scale_defaults_and_overrides():
+    x = np.random.default_rng(17).normal(size=(24, 3)).astype(np.float32)
+    graph = calculate_neighbors(x, 6, method="sklearn")
+    peers = graph.peers()
+    distances = peers.require_distances()
+    expected = landmark_isomap_init(mds.symmetrize_nn(peers.idx, distances))
+
+    def start(init="landmark", **options):
+        params = dict(init=init, n_epochs=0, **options)
+        return get_coords(Sikmmds(params=params, precomputed_knn=graph).embed(x))
+
+    np.testing.assert_array_equal(start(), expected)
+    np.testing.assert_array_equal(start(init_scale=None), expected)
+    assert np.abs(start(init_scale=10.0)).max() == pytest.approx(10.0)
+    assert np.abs(start(init_scale="knn")).max() == pytest.approx(distances.mean())
+    # Even the same coordinates, passed as an array, keep the usual scale.
+    assert np.abs(start(init=expected)).max() == pytest.approx(10.0)
+    np.testing.assert_array_equal(start(init=expected, init_scale=None), expected)
+    np.testing.assert_array_equal(start(init="rand"), start(init="rand", init_scale=10))
+
+
+def test_sikmmds_landmarks_use_post_pca_distances_before_overrides():
+    x = np.random.default_rng(13).normal(size=(20, 6)).astype(np.float32)
+    # The supplied graph is disconnected. PCA replaces it with a connected one.
+    idx = (np.arange(20)[:, None] + np.arange(1, 5)) % 10
+    idx[10:] += 10
+    dist = np.linalg.norm(x[:, None] - x[idx], axis=2)
+    reduced, j, d = mds.knn_pca(x, idx, dist, n_components=2, random_state=73)
+    init = landmark_isomap_init(mds.symmetrize_nn(j, d), n_landmarks=5, random_state=73)
+    fit = partial(sikmmds, random_state=73, n_epochs=2, nbr_dist_strategy="mean")
+    expected = fit(reduced, j, d, init=init, init_scale=None)
+    actual = fit(x, idx, dist, pca=2, init="landmark", n_landmarks=5)
+    np.testing.assert_allclose(actual, expected, atol=1e-6)
+
+
+def test_sikmmds_landmark_rejects_disconnected_graph():
+    x = np.arange(10, dtype=np.float32)[:, None]
+    idx = (np.arange(10) ^ 1)[:, None]
+    with pytest.raises(ValueError, match="connected.*5 components"):
+        sikmmds(x, idx, np.ones_like(x), init="landmark", n_epochs=0)
 
 
 def test_sikmmds_respects_the_requested_width_of_a_supplied_graph():

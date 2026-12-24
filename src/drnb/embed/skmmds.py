@@ -37,7 +37,7 @@ from drnb.preprocess import pca as pca_reduce
 from drnb.rng import setup_rngn
 from drnb.sampling import create_sample_plan
 from drnb.types import EmbedResult
-from drnb.yinit import standard_neighbor_init
+from drnb.yinit import landmark_isomap_init, standard_neighbor_init
 
 # The legacy dynamic and fixed options both leave sampled distances unchanged.
 type NonNeighborStrategy = Literal["dynamic", "fixed", "localmean", "mean", "raw"]
@@ -625,7 +625,8 @@ def sikmmds(
     knn_idx: np.ndarray,
     knn_dist: np.ndarray,
     n_epochs: int = 500,
-    init: np.ndarray | Literal["pca", "rand", "spectral", "gspectral"] = "spectral",
+    init: np.ndarray
+    | Literal["pca", "rand", "spectral", "gspectral", "landmark"] = "spectral",
     n_samples: int | np.ndarray = 5,
     sample_strategy: Literal["unif", "inc", "dec"] | None = None,
     random_state: int = 42,
@@ -633,15 +634,24 @@ def sikmmds(
     opt: str = "adam",
     optargs: dict | None = None,
     symmetrize: Symmetrize = "or",
-    init_scale: float | Literal["knn"] | None = 10.0,
+    init_scale: float | Literal["auto", "knn"] | None = "auto",
     pca: int | None = None,
     eps: float = 1e-10,
     n_random_neighbors: int = 0,
     nnbr_dist_strategy: NonNeighborStrategy = "dynamic",
     nbr_dist_strategy: Literal["localmean", "mean", "raw"] | None = None,
     repulsion_strength: float | np.ndarray | None = None,
+    n_landmarks: int = 8,
 ) -> np.ndarray:
     """Stochastic Isometric k-Metric Multidimensional Scaling.
+
+    `init="landmark"` uses Landmark Isomap with `n_landmarks` farthest-first
+    points on the weighted neighbor graph after optional PCA. The graph
+    must be connected when treated as undirected. The default
+    `init_scale="auto"` preserves graph distance units for landmarks
+    and scales every other start to a maximum absolute coordinate of 10.
+    Pass `None` to skip scaling, a number for a specific maximum, or
+    `"knn"` for the mean neighbor distance.
 
     `n_samples` sets the number of negative attempts per neighbor. Pass a
     nonnegative integer with an optional `sample_strategy`, or an array of
@@ -673,9 +683,15 @@ def sikmmds(
         X, knn_idx, knn_dist, n_components=pca, random_state=random_state
     )
 
-    Y = knn_init(X, knn_idx, knn_dist, init, random_state, init_scale)
-
     nbr_graph = symmetrize_nn(knn_idx, knn_dist, symmetrize=symmetrize)
+
+    if isinstance(init, str) and init == "landmark":
+        init = landmark_isomap_init(nbr_graph, n_landmarks, random_state)
+        if init_scale == "auto":
+            init_scale = None
+    elif init_scale == "auto":
+        init_scale = 10.0
+    Y = knn_init(X, knn_idx, knn_dist, init, random_state, init_scale)
 
     rnbr_graph = random_neighbors_init(
         X, n_random_neighbors, nnbr_dist_strategy, symmetrize

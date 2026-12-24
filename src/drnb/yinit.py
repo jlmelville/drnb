@@ -6,6 +6,7 @@ import scipy.sparse.linalg
 import sklearn.decomposition
 import umap
 from numpy.typing import NDArray
+from scipy.sparse.csgraph import dijkstra
 from sklearn.utils import check_random_state
 
 import drnb.neighbors.compute as nbrs
@@ -113,6 +114,52 @@ def umap_random_init(n: int, random_state: int = 42, max_coord: float = 10.0):
         .uniform(low=-max_coord, high=max_coord, size=(n, 2))
         .astype(np.float32)
     )
+
+
+def landmark_isomap_init(
+    graph: scipy.sparse.csr_matrix, n_landmarks: int = 8, random_state: int = 42
+) -> np.ndarray:
+    """Project graph distances into two dimensions using farthest-first landmarks.
+
+    Treat neighbor edges as undirected, with nonnegative lengths. The graph
+    must be connected. Return centered coordinates in the original distance
+    units. Only the first landmark is chosen randomly.
+    """
+    n = graph.shape[0]
+    components = n_connected_components(graph)
+    if components != 1:
+        raise ValueError(
+            f"Landmark Isomap requires a connected graph, found {components} components. "
+            "Try increasing n_neighbors."
+        )
+    if not isinstance(n_landmarks, (int, np.integer)) or not 3 <= n_landmarks <= n:
+        raise ValueError(f"n_landmarks must be an integer between 3 and {n}")
+
+    landmarks = []
+    distances = np.empty((n_landmarks, n))
+    nearest = np.full(n, np.inf)
+    i = np.random.default_rng(random_state).integers(n)
+    for row in distances:
+        if nearest[i] == 0:
+            raise ValueError("Too few distinct points for the requested n_landmarks")
+        landmarks.append(i)
+        row[:] = dijkstra(graph, directed=False, indices=i)
+        np.minimum(nearest, row, out=nearest)
+        i = nearest.argmax()
+
+    # Classical scaling on the landmarks. KernelPCA centers every point's
+    # squared distances relative to the same landmarks during projection.
+    kernel = distances.T
+    np.square(kernel, out=kernel)
+    kernel *= -0.5
+    model = sklearn.decomposition.KernelPCA(
+        n_components=2, kernel="precomputed", eigen_solver="dense"
+    )
+    model.fit(kernel[landmarks])
+    if model.eigenvalues_[1] <= 0:
+        raise ValueError("Landmark distances do not span two dimensions")
+    y = model.transform(kernel)
+    return np.ascontiguousarray(y - y.mean(axis=0), dtype=np.float32)
 
 
 def umap_graph_spectral_init(
