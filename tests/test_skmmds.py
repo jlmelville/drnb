@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 from sklearn.decomposition import PCA
 
+import drnb.embed.skmmds as mds
 from drnb.embed import embedder, get_coords
 from drnb.embed.pipeline import create_pipeline
 from drnb.embed.skmmds import Rsikmmds, Sikmmds, Skmmds, lcmmds, sikmmds, skmmds
@@ -197,6 +198,74 @@ def test_sikmmds_fixed_and_dynamic_share_the_row_budget():
     dynamic = np.array([0, 0, -2, 5])
     expected = init[:, 0] + 0.25 * (positive + fixed + dynamic)
     np.testing.assert_allclose(coords[:, 0], expected - expected.mean(), atol=1e-6)
+
+
+def test_isometric_bound_skips_only_inactive_dynamic_distances(monkeypatch):
+    x = np.zeros((4, 50), dtype=np.float32)
+    x[:, 0] = [0, 1, 2, 3]
+    y = np.array([[0, 0], [20, 0], [40, 0], [1, 0]], dtype=np.float32)
+    radii = mds._centroid_radii(x, x.mean(axis=0, dtype=np.float64))
+    # Row 0 has a fixed target of 30, then draws 2 (inactive) and 3 (active).
+    fixed = (np.array([0, 1, 1, 1, 1]), np.array([1]), np.array([30.0]))
+    draws = iter([2, 3])
+    reads = []
+    euclidean = mds.euclidean
+
+    def record_distance(a, b):
+        if len(a) == x.shape[1]:
+            reads.append(b[0])
+        return euclidean(a, b)
+
+    # Observe ambient reads directly, since skipping none gives the same gradient.
+    monkeypatch.setattr(mds, "euclidean", record_distance)
+    monkeypatch.setattr(mds, "tau_rand_int", lambda _: next(draws))
+    grads = np.zeros_like(y)
+    mds._sample_negatives.py_func(
+        x,
+        y,
+        fixed[0],
+        fixed,
+        3,
+        mds.setup_rngn(4),
+        1e-10,
+        grads,
+        isometric=True,
+        radii=radii,
+    )
+    assert reads == [3]
+    np.testing.assert_allclose(grads[0], [12, 0])
+
+
+def test_sikmmds_screening_preserves_seeded_fit(monkeypatch):
+    rng = np.random.default_rng(74)
+    x = rng.standard_normal((48, 50)).astype(np.float32)
+    j = np.roll(np.arange(len(x)), 1)[:, None]
+    d = np.linalg.norm(x[:, None] - x[j], axis=2)
+    init = rng.uniform(-20, 20, (len(x), 2)).astype(np.float32)
+
+    def fit():
+        return sikmmds(
+            x,
+            j,
+            d,
+            init=init.copy(),
+            init_scale=None,
+            n_epochs=5,
+            n_random_neighbors=1,
+            n_samples=5,
+            random_state=17,
+        )
+
+    sample = mds._sample_negatives
+
+    def without_bound(*args, **kwargs):
+        assert kwargs["radii"] is not None
+        kwargs["radii"] = None
+        return sample(*args, **kwargs)
+
+    screened = fit()
+    monkeypatch.setattr(mds, "_sample_negatives", without_bound)
+    np.testing.assert_array_equal(screened, fit())
 
 
 @pytest.mark.parametrize("strategy", ["inc", "dec"])

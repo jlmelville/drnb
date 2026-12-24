@@ -26,7 +26,7 @@ import drnb.neighbors.random
 from drnb._numba import prange
 from drnb.embed.context import EmbedContext
 from drnb.embed.mixins import InitMixin, KNNMixin
-from drnb.embed.umap.utils import euclidean
+from drnb.embed.umap.utils import euclidean, rdist
 from drnb.graph import Symmetrize, neighbor_graph
 from drnb.log import log
 from drnb.neighbors.compute import calculate_exact_neighbors
@@ -41,6 +41,9 @@ from drnb.yinit import standard_neighbor_init
 
 # The legacy dynamic and fixed options both leave sampled distances unchanged.
 type NonNeighborStrategy = Literal["dynamic", "fixed", "localmean", "mean", "raw"]
+
+# For short rows the extra branch can cost more than the ambient distance.
+_MIN_DIM_FOR_DISTANCE_BOUND = 32
 
 
 @numba.njit(fastmath=True)
@@ -240,6 +243,7 @@ def _sample_negatives(
     grads: np.ndarray,
     isometric: bool = False,
     t: float | None = None,
+    radii: np.ndarray | None = None,
 ):
     """Repeated targets and self draws still consume a dynamic attempt."""
     nobs, ndim = Y.shape
@@ -253,20 +257,28 @@ def _sample_negatives(
             if offset < stop - start:
                 j = indices[start + offset]
                 rij = distances[start + offset]
+                dij = euclidean(Yi, Y[j])
             else:
                 j = tau_rand_int(rng_state[i]) % nobs
                 if i == j:
                     continue
+                d2 = rdist(Yi, Y[j])
+                if radii is not None:
+                    # By the triangle inequality X[i] and X[j] are at most
+                    # this far apart. Fixed targets can use other distances.
+                    upper = radii[i] + radii[j]
+                    if d2 >= upper * upper:
+                        continue
                 rij = euclidean(X[i], X[j])
+                dij = np.sqrt(d2)
 
-            Yj = Y[j]
-            dij = euclidean(Yi, Yj)
             if isometric and dij >= rij:
                 continue
             if t is None:
                 grad_coeff = (dij - rij) / (dij + eps)
             else:
                 grad_coeff = _log_cosh_gradient(dij, rij, t, eps)
+            Yj = Y[j]
             for d in range(ndim):
                 grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
 
@@ -556,6 +568,17 @@ class Skmmds(InitMixin, KNNMixin, drnb.embed.base.Embedder):
 ### SIKMMDS
 
 
+@numba.njit
+def _centroid_radii(X: np.ndarray, centroid: np.ndarray) -> np.ndarray:
+    """Upper bounds on distances from a common center, without a centered copy."""
+    radii = np.empty(X.shape[0], dtype=np.float64)
+    # Leave near-equalities to the original float32 distance calculation.
+    margin = 1.0 + 4.0 * X.shape[1] * np.finfo(np.float32).eps
+    for i in range(X.shape[0]):
+        radii[i] = margin * euclidean(X[i], centroid)
+    return radii
+
+
 def sikmmds(
     X: np.ndarray,
     knn_idx: np.ndarray,
@@ -576,7 +599,11 @@ def sikmmds(
     nnbr_dist_strategy: NonNeighborStrategy = "dynamic",
     nbr_dist_strategy: Literal["localmean", "mean", "raw"] | None = None,
 ) -> np.ndarray:
-    """Stochastic Isometric k-Metric Multidimensional Scaling"""
+    """Stochastic Isometric k-Metric Multidimensional Scaling.
+
+    For high-dimensional inputs, the triangle inequality lets us skip ambient
+    distances when a sampled pair is already too far apart to repel.
+    """
     nobs = X.shape[0]
 
     optimizer = setup_opt(nobs, learning_rate, opt, optargs)
@@ -639,12 +666,26 @@ def _sikmmds(
     nobs, ndim = Y.shape
     graph_j, graph_dist, ptr = nbr_graph.indices, nbr_graph.data, nbr_graph.indptr
     fixed = _fixed_negative_rows(rnbr_graph)
+    radii = None
+    if X.shape[1] >= _MIN_DIM_FOR_DISTANCE_BOUND and samples.size:
+        max_budget = np.minimum(np.diff(ptr) * samples.max(), nobs - 1)
+        if np.any(max_budget > np.diff(fixed[0])):
+            radii = _centroid_radii(X, X.mean(axis=0, dtype=np.float64))
 
     for n in range(n_epochs):
         grads = np.zeros((nobs, ndim), dtype=np.float32)
         _skmmds_nbrs(Y, graph_j, graph_dist, ptr, eps, grads)
         _sample_negatives(
-            X, Y, ptr, fixed, samples[n], rng_state, eps, grads, isometric=True
+            X,
+            Y,
+            ptr,
+            fixed,
+            samples[n],
+            rng_state,
+            eps,
+            grads,
+            isometric=True,
+            radii=radii,
         )
 
         Y = opt.opt(Y, grads, n, n_epochs)
