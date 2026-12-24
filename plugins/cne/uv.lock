@@ -114,6 +114,7 @@ dependencies = [
     { name = "contrastive-ne" },
     { name = "drnb-plugin-sdk-312" },
     { name = "numpy" },
+    { name = "scipy" },
     { name = "torch" },
 ]
 
@@ -122,6 +123,7 @@ requires-dist = [
     { name = "contrastive-ne", specifier = ">=0.4.0" },
     { name = "drnb-plugin-sdk-312", editable = "../../plugin-sdks/drnb-plugin-sdk-312" },
     { name = "numpy" },
+    { name = "scipy" },
     { name = "torch", specifier = ">=2.6,<2.7" },
 ]
 
