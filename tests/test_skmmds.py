@@ -112,6 +112,28 @@ def test_sikmmds_landmark_rejects_disconnected_graph():
         sikmmds(x, idx, np.ones_like(x), init="landmark", n_epochs=0)
 
 
+@pytest.mark.parametrize("pca", [None, 2])
+def test_sikmmds_knn_rate_uses_directed_distances_after_pca(pca):
+    x = np.random.default_rng(13).normal(size=(20, 6)).astype(np.float32)
+    graph = calculate_neighbors(x, 5, method="sklearn")
+    peers = graph.peers()
+    _, _, dist = mds.knn_pca(
+        x, peers.idx, peers.require_distances(), pca, random_state=42
+    )
+
+    def fit(**options):
+        params = dict(
+            init="rand", pca=pca, n_epochs=3, nbr_dist_strategy="mean", **options
+        )
+        return Sikmmds(params=params, precomputed_knn=graph).embed(x)
+
+    np.testing.assert_array_equal(fit(), fit(learning_rate=1.0))
+    expected = fit(learning_rate=float(dist.mean()))
+    np.testing.assert_array_equal(fit(learning_rate="knn"), expected)
+    with pytest.raises(ValueError, match="learning_rate"):
+        fit(learning_rate="unknown")
+
+
 def test_sikmmds_respects_the_requested_width_of_a_supplied_graph():
     data = np.array([[0, 0], [1, 0], [5, 0], [8, 0]], dtype=np.float32)
     graph = calculate_neighbors(data, 4, method="sklearn")

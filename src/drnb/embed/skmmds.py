@@ -640,7 +640,7 @@ def sikmmds(
     n_samples: int | np.ndarray = 5,
     sample_strategy: Literal["unif", "inc", "dec"] | None = None,
     random_state: int = 42,
-    learning_rate: float = 1.0,
+    learning_rate: float | Literal["knn"] = 1.0,
     opt: str = "adam",
     optargs: dict | None = None,
     symmetrize: Symmetrize = "or",
@@ -663,6 +663,10 @@ def sikmmds(
     and scales every other start to a maximum absolute coordinate of 10.
     Pass `None` to skip scaling, a number for a specific maximum, or
     `"knn"` for the mean neighbor distance.
+
+    `learning_rate="knn"` sets the initial learning rate to the mean directed
+    neighbor distance after optional PCA, before graph symmetrization or
+    distance overrides. It is independent of `init_scale`. The default is 1.0.
 
     `n_samples` sets the number of negative attempts per neighbor. Pass a
     nonnegative integer with an optional `sample_strategy`, or an array of
@@ -693,13 +697,18 @@ def sikmmds(
     )
     nobs = X.shape[0]
 
-    optimizer = setup_opt(nobs, learning_rate, opt, optargs)
-
     rng_state = setup_rngn(nobs, random_state)
 
     X, knn_idx, knn_dist = knn_pca(
         X, knn_idx, knn_dist, n_components=pca, random_state=random_state
     )
+
+    if isinstance(learning_rate, str):
+        if learning_rate != "knn":
+            raise ValueError('learning_rate must be a number or "knn"')
+        learning_rate = float(np.mean(knn_dist))
+        log.info("Using knn distance mean for learning_rate: %f", learning_rate)
+    optimizer = setup_opt(nobs, learning_rate, opt, optargs)
 
     nbr_graph = symmetrize_nn(knn_idx, knn_dist, symmetrize=symmetrize)
 
