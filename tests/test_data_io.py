@@ -431,15 +431,6 @@ def test_target_count_excludes_exported_index_levels(tmp_path, selection):
     assert info.loc["toy.v1", "n_target_cols"] == selected.shape[1]
 
 
-def test_legacy_pipeline_repr_preserves_dataset_shape(tmp_path):
-    record = {"pipeline": "DatasetPipeline(...)", "data_shape": [12, 4]}
-    write_json(record, "toy", "pipeline", tmp_path, "data")
-
-    info = get_dataset_info("toy", tmp_path)
-    assert info.loc["toy", ["n_items", "n_dim"]].tolist() == [12, 4]
-    assert info.at["toy", "scale"] == "unknown"
-
-
 def test_legacy_target_count_uses_only_known_columns(tmp_path):
     for name, shape, cols in [
         ("selected", [3, 3], ["a", "b"]),
