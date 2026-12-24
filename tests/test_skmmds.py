@@ -173,7 +173,8 @@ def test_mds_fixed_negatives_reach_every_row(method, samples):
     np.testing.assert_allclose(coords[:, 0], expected - expected.mean(), atol=1e-6)
 
 
-def test_sikmmds_fixed_and_dynamic_share_the_row_budget():
+@pytest.mark.parametrize("strength, weight", [(None, 1), (0, 0), (1.5, 0.5), (5, 1)])
+def test_sikmmds_fixed_and_dynamic_share_the_row_budget(strength, weight):
     x = np.array([[0, 0], [2, 0], [8, 0], [10, 0]], dtype=np.float32)
     init = x / 2
     # The fixed graph for seed 42 is a star centered on row 1. Even a
@@ -188,6 +189,7 @@ def test_sikmmds_fixed_and_dynamic_share_the_row_budget():
         learning_rate=0.25,
         n_epochs=1,
         n_samples=5,
+        repulsion_strength=strength,
         n_random_neighbors=1,
         random_state=42,
     )
@@ -196,8 +198,94 @@ def test_sikmmds_fixed_and_dynamic_share_the_row_budget():
     positive = np.array([-1, 1, -1, 1])
     fixed = np.array([-1, -6, 3, 4])
     dynamic = np.array([0, 0, -2, 5])
-    expected = init[:, 0] + 0.25 * (positive + fixed + dynamic)
+    expected = init[:, 0] + 0.25 * (positive + weight * (fixed + dynamic))
     np.testing.assert_allclose(coords[:, 0], expected - expected.mean(), atol=1e-6)
+
+
+def test_sikmmds_repulsion_schedule_weights_only_negative_pairs():
+    x = np.array([[0, 0], [4, 0]], dtype=np.float32)
+    coords = sikmmds(
+        x,
+        np.array([[1], [0]]),
+        np.full((2, 1), 4.0),
+        init=x / 2,
+        init_scale=None,
+        opt="steepd",
+        learning_rate=0.25,
+        n_epochs=2,
+        n_samples=np.array([0, 1]),
+        repulsion_strength=np.array([0, 0.5]),
+        n_random_neighbors=1,
+    )
+    # The first neighbor update increases the distance from 2 to 3.
+    # Each end then moves (1 + 0.5) * 0.125 with the fixed pair included.
+    np.testing.assert_allclose(coords[:, 0], [-1.6875, 1.6875])
+
+
+def test_sikmmds_caps_repulsion_per_row_before_weighting():
+    x = np.array([[0, 0], [3, 0], [1, 0], [5, 0]], dtype=np.float32)
+    y = np.array([[0, 0], [1, 0], [4, 0], [5, 0]], dtype=np.float32)
+    ptr = np.array([0, 2, 3, 3, 3])
+    fixed = (ptr, np.array([1, 2, 0]), np.array([3.0, 1.0, 3.0]))
+    grads = np.zeros_like(y)
+    mds._sample_negatives(
+        x,
+        y,
+        ptr,
+        fixed,
+        1,
+        mds.setup_rngn(4),
+        1e-10,
+        grads,
+        isometric=True,
+        repulsion_strength=2.0,
+    )
+    # Pair 0-1 contributes +/-2. Row 0 has two attempts (one inactive)
+    # and hits the cap, giving weight 3/2. Row 1 gets the full weight 2.
+    np.testing.assert_allclose(grads[:, 0], [3, -4, 0, 0])
+
+
+def test_sikmmds_matching_schedules_preserve_seeded_fit():
+    x = np.random.default_rng(42).normal(size=(32, 5)).astype(np.float32)
+    graph = calculate_neighbors(x, 4, method="sklearn")
+
+    def fit(**kwargs):
+        params = dict(n_epochs=5, init="rand", init_scale=0.1, **kwargs)
+        return Sikmmds(precomputed_knn=graph, params=params).embed(x)
+
+    ramp = create_sample_plan(5, 5, "inc")
+    expected = fit(sample_strategy="inc")
+    np.testing.assert_array_equal(fit(n_samples=ramp), expected)
+    np.testing.assert_array_equal(
+        fit(n_samples=ramp, repulsion_strength=ramp), expected
+    )
+
+
+@pytest.mark.parametrize(
+    "samples, strength, strategy, message",
+    [
+        (np.array([1]), None, None, "n_samples"),
+        (np.array([1, -1]), None, None, "n_samples"),
+        (np.array([1, 1.5]), None, None, "n_samples"),
+        (np.array([1, 2]), None, "inc", "sample_strategy"),
+        (1, np.array([1]), None, "repulsion_strength"),
+        (1, np.array([1, np.nan]), None, "repulsion_strength"),
+        (1, -1, None, "repulsion_strength"),
+        (np.array([0, 1]), 1, None, "repulsion_strength"),
+    ],
+)
+def test_sikmmds_rejects_invalid_schedules(samples, strength, strategy, message):
+    x = np.array([[0, 0], [4, 0]], dtype=np.float32)
+    with pytest.raises(ValueError, match=message):
+        sikmmds(
+            x,
+            np.array([[1], [0]]),
+            np.full((2, 1), 4.0),
+            n_epochs=2,
+            n_samples=samples,
+            sample_strategy=strategy,
+            repulsion_strength=strength,
+        )
 
 
 def test_isometric_bound_skips_only_inactive_dynamic_distances(monkeypatch):

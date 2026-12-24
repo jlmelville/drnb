@@ -244,6 +244,7 @@ def _sample_negatives(
     isometric: bool = False,
     t: float | None = None,
     radii: np.ndarray | None = None,
+    repulsion_strength: float | None = None,
 ):
     """Repeated targets and self draws still consume a dynamic attempt."""
     nobs, ndim = Y.shape
@@ -251,6 +252,10 @@ def _sample_negatives(
     for i in prange(nobs):
         degree = ptr[i + 1] - ptr[i]
         budget = min(degree * n_samples, nobs - 1)
+        weight = 1.0
+        if repulsion_strength is not None and budget:
+            # Both counts include self draws and inactive pairs, even when screened.
+            weight = min(degree * repulsion_strength, nobs - 1) / budget
         start, stop = fixed_ptr[i], fixed_ptr[i + 1]
         Yi = Y[i]
         for offset in range(budget):
@@ -275,7 +280,7 @@ def _sample_negatives(
             if isometric and dij >= rij:
                 continue
             if t is None:
-                grad_coeff = (dij - rij) / (dij + eps)
+                grad_coeff = weight * ((dij - rij) / (dij + eps))
             else:
                 grad_coeff = _log_cosh_gradient(dij, rij, t, eps)
             Yj = Y[j]
@@ -579,13 +584,49 @@ def _centroid_radii(X: np.ndarray, centroid: np.ndarray) -> np.ndarray:
     return radii
 
 
+def _sikmmds_plans(
+    n_epochs: int,
+    n_samples: int | np.ndarray,
+    sample_strategy: Literal["unif", "inc", "dec"] | None,
+    repulsion_strength: float | np.ndarray | None,
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """Resolve negative attempts and optional strengths before fitting."""
+    samples = np.asarray(n_samples)
+    if samples.dtype.kind not in "iu" or np.any(samples < 0):
+        raise ValueError("n_samples must contain nonnegative integers")
+    if samples.ndim == 0:
+        samples = create_sample_plan(samples.item(), n_epochs, strategy=sample_strategy)
+    elif sample_strategy is not None:
+        raise ValueError("Omit sample_strategy with per-epoch n_samples")
+    elif samples.shape != (n_epochs,):
+        raise ValueError("n_samples must contain one integer per epoch")
+    else:
+        samples = samples.astype(np.int64, copy=False)
+
+    if repulsion_strength is None:
+        return samples, None
+
+    strengths = np.asarray(repulsion_strength)
+    if strengths.shape not in ((), (n_epochs,)):
+        raise ValueError("repulsion_strength must be a scalar or one value per epoch")
+    if (
+        strengths.dtype.kind not in "iuf"
+        or not np.isfinite(strengths).all()
+        or np.any(strengths < 0)
+    ):
+        raise ValueError("repulsion_strength must be finite and nonnegative")
+    if np.any((samples == 0) & (strengths > 0)):
+        raise ValueError("Positive repulsion_strength requires positive n_samples")
+    return samples, np.broadcast_to(strengths.astype(float, copy=False), (n_epochs,))
+
+
 def sikmmds(
     X: np.ndarray,
     knn_idx: np.ndarray,
     knn_dist: np.ndarray,
     n_epochs: int = 500,
     init: np.ndarray | Literal["pca", "rand", "spectral", "gspectral"] = "spectral",
-    n_samples: int = 5,
+    n_samples: int | np.ndarray = 5,
     sample_strategy: Literal["unif", "inc", "dec"] | None = None,
     random_state: int = 42,
     learning_rate: float = 1.0,
@@ -598,12 +639,30 @@ def sikmmds(
     n_random_neighbors: int = 0,
     nnbr_dist_strategy: NonNeighborStrategy = "dynamic",
     nbr_dist_strategy: Literal["localmean", "mean", "raw"] | None = None,
+    repulsion_strength: float | np.ndarray | None = None,
 ) -> np.ndarray:
     """Stochastic Isometric k-Metric Multidimensional Scaling.
+
+    `n_samples` sets the number of negative attempts per neighbor. Pass a
+    nonnegative integer with an optional `sample_strategy`, or an array of
+    one nonnegative integer per epoch with no strategy.
+
+    `repulsion_strength` sets the equivalent number of unit-weight attempts
+    per neighbor. Pass a finite nonnegative scalar or one such value per epoch.
+    The default (`None`) gives every attempt weight one. For example,
+    `n_samples=1, repulsion_strength=5` gives each attempt weight five
+    when neither count hits the per-point cap of N - 1. Positive strength
+    requires at least one attempt. Fixed and fresh targets share the weight.
+    With fresh draws, changing the sample count at a given strength changes
+    the variance while preserving the expected repulsive gradient. With fixed
+    targets it can also change which pairs are used.
 
     For high-dimensional inputs, the triangle inequality lets us skip ambient
     distances when a sampled pair is already too far apart to repel.
     """
+    samples, strengths = _sikmmds_plans(
+        n_epochs, n_samples, sample_strategy, repulsion_strength
+    )
     nobs = X.shape[0]
 
     optimizer = setup_opt(nobs, learning_rate, opt, optargs)
@@ -617,8 +676,6 @@ def sikmmds(
     Y = knn_init(X, knn_idx, knn_dist, init, random_state, init_scale)
 
     nbr_graph = symmetrize_nn(knn_idx, knn_dist, symmetrize=symmetrize)
-
-    samples = create_sample_plan(n_samples, n_epochs, strategy=sample_strategy)
 
     rnbr_graph = random_neighbors_init(
         X, n_random_neighbors, nnbr_dist_strategy, symmetrize
@@ -649,6 +706,7 @@ def sikmmds(
         nbr_graph,
         rnbr_graph,
         eps,
+        strengths,
     )
 
 
@@ -662,6 +720,7 @@ def _sikmmds(
     nbr_graph: csr_matrix,
     rnbr_graph: csr_matrix,
     eps: float,
+    strengths: np.ndarray | None = None,
 ) -> np.ndarray:
     nobs, ndim = Y.shape
     graph_j, graph_dist, ptr = nbr_graph.indices, nbr_graph.data, nbr_graph.indptr
@@ -686,6 +745,7 @@ def _sikmmds(
             grads,
             isometric=True,
             radii=radii,
+            repulsion_strength=None if strengths is None else strengths[n],
         )
 
         Y = opt.opt(Y, grads, n, n_epochs)
