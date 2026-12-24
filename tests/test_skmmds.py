@@ -218,8 +218,9 @@ def test_mds_fixed_negatives_reach_every_row(method, samples):
     np.testing.assert_allclose(coords[:, 0], expected - expected.mean(), atol=1e-6)
 
 
+@pytest.mark.parametrize("normalize", [False, True])
 @pytest.mark.parametrize("strength, weight", [(None, 1), (0, 0), (1.5, 0.5), (5, 1)])
-def test_sikmmds_fixed_and_dynamic_share_the_row_budget(strength, weight):
+def test_sikmmds_fixed_and_dynamic_share_the_row_budget(strength, weight, normalize):
     x = np.array([[0, 0], [2, 0], [8, 0], [10, 0]], dtype=np.float32)
     init = x / 2
     # The fixed graph for seed 42 is a star centered on row 1. Even a
@@ -235,6 +236,7 @@ def test_sikmmds_fixed_and_dynamic_share_the_row_budget(strength, weight):
         n_epochs=1,
         n_samples=5,
         repulsion_strength=strength,
+        normalize_grad=normalize,
         n_random_neighbors=1,
         random_state=42,
     )
@@ -243,7 +245,10 @@ def test_sikmmds_fixed_and_dynamic_share_the_row_budget(strength, weight):
     positive = np.array([-1, 1, -1, 1])
     fixed = np.array([-1, -6, 3, 4])
     dynamic = np.array([0, 0, -2, 5])
-    expected = init[:, 0] + 0.25 * (positive + weight * (fixed + dynamic))
+    # Each row has one positive edge. Repeated active draws count separately.
+    active = np.array([1, 3, 3, 2])
+    denom = 1 + weight * active if normalize else 1
+    expected = init[:, 0] + 0.25 * (positive + weight * (fixed + dynamic)) / denom
     np.testing.assert_allclose(coords[:, 0], expected - expected.mean(), atol=1e-6)
 
 
@@ -267,7 +272,8 @@ def test_sikmmds_repulsion_schedule_weights_only_negative_pairs():
     np.testing.assert_allclose(coords[:, 0], [-1.6875, 1.6875])
 
 
-def test_sikmmds_caps_repulsion_per_row_before_weighting():
+@pytest.mark.parametrize("normalize", [False, True])
+def test_sikmmds_caps_repulsion_per_row_before_weighting(normalize):
     x = np.array([[0, 0], [3, 0], [1, 0], [5, 0]], dtype=np.float32)
     y = np.array([[0, 0], [1, 0], [4, 0], [5, 0]], dtype=np.float32)
     ptr = np.array([0, 2, 3, 3, 3])
@@ -284,10 +290,31 @@ def test_sikmmds_caps_repulsion_per_row_before_weighting():
         grads,
         isometric=True,
         repulsion_strength=2.0,
+        normalize_grad=normalize,
     )
     # Pair 0-1 contributes +/-2. Row 0 has two attempts (one inactive)
     # and hits the cap, giving weight 3/2. Row 1 gets the full weight 2.
-    np.testing.assert_allclose(grads[:, 0], [3, -4, 0, 0])
+    expected = [3 / 3.5, -4 / 3, 0, 0] if normalize else [3, -4, 0, 0]
+    np.testing.assert_allclose(grads[:, 0], expected)
+
+
+def test_sikmmds_normalizes_neighbors_before_nesterov_with_no_samples():
+    x = np.array([[-2, 0], [0, 0], [2, 0]], dtype=np.float32)
+    coords = sikmmds(
+        x,
+        np.array([[1, 2], [0, 2], [1, 0]]),
+        np.array([[2, 4], [2, 2], [2, 4]]),
+        init=x / 2,
+        init_scale=None,
+        n_samples=0,
+        n_epochs=1,
+        normalize_grad=True,
+        opt="mom",
+        optargs=dict(nesterov=True, beta=0.5),
+        learning_rate=0.25,
+    )
+    # Each endpoint moves by the mean residual (1 + 2) / 2 times 0.25 * 1.5.
+    np.testing.assert_allclose(coords[:, 0], [-1.5625, 0, 1.5625], atol=1e-6)
 
 
 def test_sikmmds_matching_schedules_preserve_seeded_fit():

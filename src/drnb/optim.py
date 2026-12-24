@@ -105,16 +105,24 @@ class SteepestDescent:
         ("alpha", numba.float32),
         ("decay_alpha", numba.boolean),
         ("beta", numba.float32),
+        ("nesterov", numba.boolean),
         ("memory", numba.float32[:, :]),
     ]
 )
 class Momentum:
-    """Momentum optimizer."""
+    """Classical momentum or Nesterov momentum using the current gradient.
 
-    def __init__(self, nobs, ndim, alpha=1.0, decay_alpha=True, beta=0.5):
+    With `nesterov=True`, every update includes the momentum correction.
+    The first displacement is `1 + beta` times the gradient step.
+    """
+
+    def __init__(
+        self, nobs, ndim, alpha=1.0, decay_alpha=True, beta=0.5, nesterov=False
+    ):
         self.alpha = alpha
         self.decay_alpha = decay_alpha
         self.beta = beta
+        self.nesterov = nesterov
         self.memory = np.zeros((nobs, ndim), dtype=np.float32)
 
     def opt(
@@ -126,8 +134,13 @@ class Momentum:
         else:
             alpha = self.alpha
 
-        self.memory = self.beta * self.memory - alpha * grads
+        if self.nesterov:
+            # Store the gap between the extrapolated and gradient-step positions.
+            step = -alpha * grads
+            self.memory = self.beta * (self.memory + step)
+            return Y + (step + self.memory)
 
+        self.memory = self.beta * self.memory - alpha * grads
         return Y + self.memory
 
 

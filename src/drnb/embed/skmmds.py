@@ -245,6 +245,7 @@ def _sample_negatives(
     t: float | None = None,
     radii: np.ndarray | None = None,
     repulsion_strength: float | None = None,
+    normalize_grad: bool = False,
 ):
     """Repeated targets and self draws still consume a dynamic attempt."""
     nobs, ndim = Y.shape
@@ -258,6 +259,7 @@ def _sample_negatives(
             weight = min(degree * repulsion_strength, nobs - 1) / budget
         start, stop = fixed_ptr[i], fixed_ptr[i + 1]
         Yi = Y[i]
+        active = 0
         for offset in range(budget):
             if offset < stop - start:
                 j = indices[start + offset]
@@ -279,6 +281,8 @@ def _sample_negatives(
 
             if isometric and dij >= rij:
                 continue
+            if normalize_grad:
+                active += 1
             if t is None:
                 grad_coeff = weight * ((dij - rij) / (dij + eps))
             else:
@@ -286,6 +290,12 @@ def _sample_negatives(
             Yj = Y[j]
             for d in range(ndim):
                 grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
+
+        if normalize_grad and degree:
+            # This row now includes both neighbor and sampled contributions.
+            denom = degree + weight * active
+            for d in range(ndim):
+                grads[i, d] /= denom
 
 
 def lcmmds(
@@ -642,6 +652,7 @@ def sikmmds(
     nbr_dist_strategy: Literal["localmean", "mean", "raw"] | None = None,
     repulsion_strength: float | np.ndarray | None = None,
     n_landmarks: int = 8,
+    normalize_grad: bool = False,
 ) -> np.ndarray:
     """Stochastic Isometric k-Metric Multidimensional Scaling.
 
@@ -663,9 +674,16 @@ def sikmmds(
     `n_samples=1, repulsion_strength=5` gives each attempt weight five
     when neither count hits the per-point cap of N - 1. Positive strength
     requires at least one attempt. Fixed and fresh targets share the weight.
-    With fresh draws, changing the sample count at a given strength changes
-    the variance while preserving the expected repulsive gradient. With fixed
-    targets it can also change which pairs are used.
+    With fresh draws at a given strength, changing the sample count changes
+    the variance while preserving the expected repulsive gradient before
+    normalization. With fixed targets it can also change which pairs are used.
+
+    `normalize_grad=True` divides each point's total gradient by its neighbor
+    count plus the summed weight of sampled pairs that repel it. The divisor
+    depends on the draws, so the expected normalized gradient can change
+    with the sample count. Normalization happens before any optimizer.
+    For Nesterov momentum, set `opt="mom"` and include `nesterov=True` in
+    `optargs`. Both options default to False.
 
     For high-dimensional inputs, the triangle inequality lets us skip ambient
     distances when a sampled pair is already too far apart to repel.
@@ -723,6 +741,7 @@ def sikmmds(
         rnbr_graph,
         eps,
         strengths,
+        normalize_grad=normalize_grad,
     )
 
 
@@ -737,6 +756,7 @@ def _sikmmds(
     rnbr_graph: csr_matrix,
     eps: float,
     strengths: np.ndarray | None = None,
+    normalize_grad: bool = False,
 ) -> np.ndarray:
     nobs, ndim = Y.shape
     graph_j, graph_dist, ptr = nbr_graph.indices, nbr_graph.data, nbr_graph.indptr
@@ -762,6 +782,7 @@ def _sikmmds(
             isometric=True,
             radii=radii,
             repulsion_strength=None if strengths is None else strengths[n],
+            normalize_grad=normalize_grad,
         )
 
         Y = opt.opt(Y, grads, n, n_epochs)
