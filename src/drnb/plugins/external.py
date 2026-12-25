@@ -161,6 +161,13 @@ class ExternalEmbedder(Embedder):
     ) -> tuple[PluginRequest, Path]:
         tmpdir = workspace.path
 
+        # The NCVis runner reconstructs the schedule after the JSON round trip.
+        if self.method == "ncvis" and isinstance(params.get("n_noise"), np.ndarray):
+            noise = params["n_noise"]
+            if noise.ndim != 1:
+                raise ValueError("n_noise must be a one-dimensional schedule")
+            params = {**params, "n_noise": noise.tolist()}
+
         result_path = tmpdir / "result.npz"
         response_path = tmpdir / "response.json"
 
@@ -178,6 +185,9 @@ class ExternalEmbedder(Embedder):
                 np.asarray(self.precomputed_init, dtype=np.float32, order="C"),
             )
 
+        # Explicitly selecting PyKeOps or Annoy takes priority over the cache.
+        if self.method == "cne" and params.get("use_keops") is not None:
+            use_knn = False
         source = None
         if ctx is not None and (not use_sandbox or use_knn):
             source = matching_npy(
@@ -371,15 +381,17 @@ def _normalize_version_info(raw: Any, method: str) -> dict[str, Any] | None:
 
 
 def _find_source_neighbors(
-    ctx: EmbedContext | None, params: dict[str, Any]
+    ctx: EmbedContext | None,
+    metric: str,
+    *,
+    exact_input_indices: bool = False,
 ) -> PluginNeighbors | None:
     """Return cached paths, an empty pair for incompatible files, or None on a miss."""
     if ctx is None or ctx.drnb_home is None or ctx.input_cache_name is None:
         return None
-    metric = params.get("metric") or params.get("distance") or "euclidean"
     names = []
     embed_nn = getattr(ctx, "embed_nn_name", None)
-    if embed_nn:
+    if embed_nn and not exact_input_indices:
         names.append(embed_nn)
     if ctx.dataset_name not in names:
         names.append(ctx.dataset_name)
@@ -395,7 +407,8 @@ def _find_source_neighbors(
             sub_dir=ctx.nn_sub_dir or "nn",
             n_neighbors=None,
             metric=metric,
-            return_distance=True,
+            exact=True if exact_input_indices else None,
+            return_distance=not exact_input_indices,
             prefer_npy=True,
             verbose=False,
         )
@@ -405,11 +418,13 @@ def _find_source_neighbors(
                 continue
             return PluginNeighbors(
                 idx_path=str(info.idx_path),
-                dist_path=str(info.dist_path) if info.dist_path else None,
+                dist_path=str(info.dist_path)
+                if not exact_input_indices and info.dist_path
+                else None,
             )
     if incompatible:
         log.warning(
-            "No .npy neighbor pair for %s (%s). Running the plugin without "
+            "No compatible .npy neighbors for %s (%s). Running the plugin without "
             "precomputed neighbors.",
             ctx.dataset_name,
             metric,
@@ -438,7 +453,14 @@ def _prepare_neighbor_paths(
         and not matches_dataset(x, ctx.dataset_name, ctx.drnb_home, ctx.data_sub_dir)
     ):
         ctx = None
-    source = _find_source_neighbors(ctx, params)
+    # CNE's metric controls the loss. Its input graph is always Euclidean.
+    if method == "cne":
+        source = _find_source_neighbors(ctx, "euclidean", exact_input_indices=True)
+        if source is None:
+            return PluginNeighbors()
+    else:
+        metric = params.get("metric") or params.get("distance") or "euclidean"
+        source = _find_source_neighbors(ctx, metric)
     if not use_sandbox:
         return source or PluginNeighbors()
     if source is not None:
@@ -446,7 +468,6 @@ def _prepare_neighbor_paths(
     try:
         from drnb.embed.context import get_neighbors_with_ctx
 
-        metric = params.get("metric") or params.get("distance") or "euclidean"
         n_neighbors = int(params.get("n_neighbors", 15))
         pre = get_neighbors_with_ctx(x, metric, n_neighbors, ctx=ctx)
         if pre is None or getattr(pre, "idx", None) is None:

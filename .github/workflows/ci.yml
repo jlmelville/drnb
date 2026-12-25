@@ -148,27 +148,21 @@ jobs:
           - name: pacmap
             workspace: plugins/pacmap
             python: "3.13.14"
-            kind: host
           - name: trimap
             workspace: plugins/trimap
             python: "3.13.14"
-            kind: host
           - name: tsne
             workspace: plugins/tsne
             python: "3.13.14"
-            kind: host
           - name: umato
             workspace: plugins/umato
             python: "3.13.14"
-            kind: embedder
           - name: annoy
             workspace: nn-plugins/annoy
             python: "3.13.14"
-            kind: host
           - name: hnsw
             workspace: nn-plugins/hnsw
             python: "3.13.14"
-            kind: host
             cache_suffix: hnsw-portable
 
     env:
@@ -206,7 +200,6 @@ jobs:
         run: uv run --locked ty check --python plugins/tsne/.venv --error-on-warning plugins/tsne
 
       - name: Run plugin through the host
-        if: matrix.kind == 'host'
         env:
           PLUGIN: ${{ matrix.name }}
           DRNB_HOME: ${{ runner.temp }}/drnb-home
@@ -214,11 +207,6 @@ jobs:
           NUMBA_NUM_THREADS: "1"
           OMP_NUM_THREADS: "1"
         run: uv run --locked pytest "integration/test_${PLUGIN}.py"
-
-      - name: Embedder runner import smoke
-        if: matrix.kind == 'embedder'
-        working-directory: ${{ matrix.workspace }}
-        run: uv run --locked python drnb-plugin-run.py --help
 
       - name: Check Annoy neighbor counts
         if: matrix.name == 'annoy'
