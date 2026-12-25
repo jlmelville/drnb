@@ -85,7 +85,9 @@ format:
     linestretch: 1.55
     toc: true
     code-fold: true
-    code-tools: true
+    code-tools:
+      caption: Code options
+      toggle: true
     page-layout: full
     include-after-body:
       - _open-image.html

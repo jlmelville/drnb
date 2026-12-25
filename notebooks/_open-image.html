@@ -37,6 +37,18 @@
     font-size: 0.88rem;
   }
 
+  .drnb-parameter {
+    display: inline-block;
+    max-width: 100%;
+    color: #374853;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .cell + .cell > details.code-fold:has(.drnb-parameter) {
+    padding-top: 0.8rem;
+  }
+
   main.content :not(pre) > code {
     color: #374853;
   }
@@ -324,6 +336,73 @@
       });
     }
 
+    function groupCodeCells() {
+      let group;
+      let count;
+      const folds = document.querySelectorAll(
+        "main.content .cell > details.code-fold:only-child:not([open])",
+      );
+      for (const fold of folds) {
+        const cell = fold.parentElement;
+        const summary = fold.querySelector("summary");
+        if (summary.textContent.trim() !== "Code") {
+          continue;
+        }
+        if (!group || cell.previousElementSibling !== group.parentElement) {
+          group = fold;
+          count = 1;
+          continue;
+        }
+
+        // Keep each cell's anchor, copy button and timing inside the shared fold.
+        summary.remove();
+        fold.replaceWith(...fold.children);
+        group.appendChild(cell);
+        count++;
+        group.querySelector("summary").textContent = `Code (${count} cells)`;
+      }
+    }
+
+    function setupCodeFolds() {
+      groupCodeCells();
+      const folds = document.querySelectorAll("main.content .cell > details.code-fold");
+      const prefix = "Code · ";
+      for (const fold of folds) {
+        const summary = fold.querySelector("summary");
+        const label = summary.textContent.trim();
+        if (label.startsWith(prefix)) {
+          summary.textContent = prefix;
+          const fields = label.slice(prefix.length).split(", ");
+          fields.forEach((field, index) => {
+            if (index > 0) {
+              summary.append(", ");
+            }
+            const parameter = document.createElement("span");
+            parameter.className = "drnb-parameter";
+            parameter.textContent = field;
+            summary.appendChild(parameter);
+          });
+        } else if (fold === folds[0] && label === "Code") {
+          const source = fold.querySelector("pre.sourceCode")?.textContent || "";
+          const lines = source.split("\n").filter((line) => line.trim());
+          const isImport = (line) => /^(from|import)\s/.test(line);
+          if (isImport(lines[0])) {
+            summary.textContent = lines.every(isImport) ? "Imports" : "Setup";
+          }
+        }
+      }
+
+      // Quarto's toggle misses code nested in its copy-button wrapper.
+      for (const action of ["show", "hide"]) {
+        const button = document.getElementById(`quarto-${action}-all-code`);
+        button?.addEventListener("click", () => {
+          for (const fold of folds) {
+            fold.open = action === "show";
+          }
+        });
+      }
+    }
+
     function clampSidebarWidth(width) {
       const viewportMax = Math.floor(window.innerWidth * 0.45);
       return Math.max(
@@ -477,6 +556,7 @@
         });
 
       foldCellOutputs();
+      setupCodeFolds();
     });
   })();
 </script>

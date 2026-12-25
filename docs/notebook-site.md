@@ -114,6 +114,11 @@ HTML page. That include adds small client-side behavior for stored notebook
 outputs:
 
 - figure images open in a new tab at their published image size when clicked.
+- Adjacent folded cells with the default "Code" label and no visible output
+  share one disclosure. Each retains its own copy button. The "Code options"
+  menu shows or hides all code independently of the logs.
+- An opening cell that starts with imports is labeled "Imports" or "Setup"
+  when it has its own default disclosure.
 - Consecutive Rich logs and Python warnings share a disclosure. Each distinct
   warning stays visible once, with a count for repeats. Expand the disclosure
   to read the original messages in order. Errors and unrecognized stderr stay
@@ -123,7 +128,8 @@ outputs:
 
 To identify a comparison while its code is folded, put a Quarto option such as
 `#| code-summary: "Code · dof = 1.0, dens_scale = 0.5"` at the top of the cell.
-Update the label when the parameters change.
+The site emphasizes the parameters after `Code · ` and keeps each name and
+value together on narrow screens. Update the label when the parameters change.
 
 ## Publishing an article
 
