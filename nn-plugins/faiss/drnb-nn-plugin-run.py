@@ -19,6 +19,18 @@ def _load_faiss():
     return faiss
 
 
+def _search_embedding(faiss, index, x, k):
+    # The norm + dot product formula loses small separations in tight clusters.
+    # Keep each CPU query below the BLAS crossover without changing global state.
+    batch = max(1, (faiss.cvar.distance_compute_blas_threshold - 1) // x.shape[1])
+    distances = np.empty((len(x), k), dtype=np.float32)
+    indices = np.empty((len(x), k), dtype=np.int64)
+    for start in range(0, len(x), batch):
+        rows = slice(start, start + batch)
+        index.search(x[rows], k, D=distances[rows], I=indices[rows])
+    return distances, indices
+
+
 def _handler(req: NNPluginRequest) -> dict:
     log(f"[faiss] request metric={req.metric} n_neighbors={req.n_neighbors}")
     params = req.params or {}
@@ -42,9 +54,10 @@ def _handler(req: NNPluginRequest) -> dict:
         raise ValueError(f"Unsupported metric for faiss: '{metric}'")
 
     index_flat = faiss_space(X.shape[1])
+    direct = metric == "euclidean" and X.shape[1] <= 3
 
     try:
-        if use_gpu:
+        if use_gpu and not direct:
             res = faiss.StandardGpuResources()
             index = faiss.index_cpu_to_gpu(res, 0, index_flat)
         else:
@@ -54,7 +67,11 @@ def _handler(req: NNPluginRequest) -> dict:
         index = index_flat
 
     index.add(X)
-    distances, indices = index.search(X, n_neighbors)
+    if direct:
+        log("[faiss] using direct CPU distances for low-dimensional Euclidean search")
+        distances, indices = _search_embedding(faiss, index, X, n_neighbors)
+    else:
+        distances, indices = index.search(X, n_neighbors)
 
     if metric == "euclidean":
         distances = np.sqrt(distances)
