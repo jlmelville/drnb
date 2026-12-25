@@ -114,9 +114,16 @@ HTML page. That include adds small client-side behavior for stored notebook
 outputs:
 
 - figure images open in a new tab at their published image size when clicked.
-- Rich-style logging output is collapsed into "Log output" disclosure blocks.
+- Consecutive Rich logs and Python warnings share a disclosure. Each distinct
+  warning stays visible once, with a count for repeats. Expand the disclosure
+  to read the original messages in order. Errors and unrecognized stderr stay
+  visible.
 - on desktop, the sidebar is wider, long sidebar titles wrap, and the sidebar
   can be resized by dragging its right edge.
+
+To identify a comparison while its code is folded, put a Quarto option such as
+`#| code-summary: "Code · dof = 1.0, dens_scale = 0.5"` at the top of the cell.
+Update the label when the parameters change.
 
 ## Publishing an article
 

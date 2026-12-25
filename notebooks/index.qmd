@@ -1,5 +1,7 @@
 ---
 title: "Experiments in Dimensionality Reduction"
+code-tools: false
+toc: false
 ---
 
 This site presents some HTML renderings of python notebooks which make use of the `drnb` repo, 

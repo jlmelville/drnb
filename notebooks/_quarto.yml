@@ -7,64 +7,72 @@ project:
     - "!articles/_*.ipynb"
 
 website:
-  title: "drnb notebooks"
+  title: "drnb"
   site-url: "https://jlmelville.github.io/drnb/"
   repo-url: "https://github.com/jlmelville/drnb"
+  bread-crumbs: false
   navbar:
+    background: white
+    collapse: false
     left:
-      - href: index.qmd
-        text: Notebooks
       - href: https://github.com/jlmelville/drnb
         text: GitHub
   sidebar:
     style: docked
-    search: true
+    collapse-level: 1
     contents:
-      - index.qmd
-      - section: "Articles"
+      - section: Neighbors
         contents:
-          - text: Do Hubs Hurt?
-            href: articles/do-hubs-hurt.ipynb
-          - text: How Does Dimensionality Reduction Transform Distances?
-            href: articles/embed-distances.ipynb
           - text: Hubness
             href: articles/hubness.ipynb
-          - text: Heavy-tailed UMAP
-            href: articles/htumap.ipynb
-          - text: "Leopold: Lightweight Estimate of Preservation of Local Density"
-            href: articles/leopold.ipynb
-          - text: Measuring Media Bias
-            href: articles/mediabias.ipynb
-          - text: Normalized Compression Distance with 20 Newsgroups
-            href: articles/ncd-newsgroups.ipynb
-          - text: "PaCMAP: local scaling vs. k-nearest neighbors"
-            href: articles/pacmap-local-scaling.ipynb
-          - text: PaCMAP Repeats
-            href: articles/pacmap-repeats.ipynb
+          - text: Do Hubs Hurt?
+            href: articles/do-hubs-hurt.ipynb
           - text: Neighbor Overlap and PCA
             href: articles/pca-nn-overlap.ipynb
-          - text: "Neighbor Recall: UMAP vs t-SNE"
+          - text: UMAP and t-SNE recall
             href: articles/recall.ipynb
-          - text: Approximating Isomap with k-Nearest Neighbors and Stochastic Metric Multidimensional Scaling
-            href: articles/sikmmds.ipynb
-          - text: Stochastic Metric Multidimensional Scaling
-            href: articles/smmds.ipynb
-          - text: Renormalizing after TF-IDF + SVD
-            href: articles/tfidf-renorm.ipynb
-          - text: t-SNE Consistency with Random Initialization
-            href: articles/tsne-repeats.ipynb
-          - text: "UMAP with Annealed Neighbors. 1: Defaults"
-            href: articles/umap-annealed-neighbors-01.ipynb
-          - text: "UMAP with Annealed Neighbors. 2: t-UMAP"
-            href: articles/umap-annealed-neighbors-02-tumap.ipynb
-          - text: "UMAP with Annealed Neighbors. 3: PCA Initialization"
-            href: articles/umap-annealed-neighbors-03-pca.ipynb
+          - text: Local scaling in PaCMAP
+            href: articles/pacmap-local-scaling.ipynb
+      - section: UMAP
+        contents:
+          - text: Heavy-tailed UMAP
+            href: articles/htumap.ipynb
           - text: Spectral Embedding
             href: articles/umapspectral.ipynb
           - text: UMATO Evaluation
             href: articles/umato-eval.ipynb
+          - text: "Annealed neighbors 1: Defaults"
+            href: articles/umap-annealed-neighbors-01.ipynb
+          - text: "Annealed neighbors 2: t-UMAP"
+            href: articles/umap-annealed-neighbors-02-tumap.ipynb
+          - text: "Annealed neighbors 3: PCA initialization"
+            href: articles/umap-annealed-neighbors-03-pca.ipynb
+      - section: Repeated runs and t-SNE
+        contents:
+          - text: PaCMAP Repeats
+            href: articles/pacmap-repeats.ipynb
+          - text: t-SNE with random initialization
+            href: articles/tsne-repeats.ipynb
           - text: "t-SNE Affinity: Gaussian vs. Uniform"
             href: articles/tsne-affinity.ipynb
+      - section: Distances and density
+        contents:
+          - text: How embeddings change distances
+            href: articles/embed-distances.ipynb
+          - text: "Leopold: Local density preservation"
+            href: articles/leopold.ipynb
+          - text: Stochastic metric MDS
+            href: articles/smmds.ipynb
+          - text: Approximating Isomap
+            href: articles/sikmmds.ipynb
+      - section: Text data
+        contents:
+          - text: Measuring Media Bias
+            href: articles/mediabias.ipynb
+          - text: Compression distance on 20 Newsgroups
+            href: articles/ncd-newsgroups.ipynb
+          - text: Renormalizing after TF-IDF + SVD
+            href: articles/tfidf-renorm.ipynb
 
 execute:
   enabled: false
@@ -72,6 +80,9 @@ execute:
 format:
   html:
     theme: cosmo
+    fontcolor: "#252b30"
+    linkcolor: "#12617d"
+    linestretch: 1.55
     toc: true
     code-fold: true
     code-tools: true

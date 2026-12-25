@@ -1,6 +1,71 @@
 <style>
   :root {
-    --drnb-sidebar-width: 20rem;
+    --drnb-sidebar-width: 260px;
+  }
+
+  #quarto-header {
+    border-bottom: 1px solid #e0e4e7;
+  }
+
+  #quarto-header .navbar-nav {
+    order: 3;
+  }
+
+  @media (max-width: 360px) {
+    #quarto-header .navbar {
+      padding-inline: 0;
+    }
+  }
+
+  /* Keep notebook figures and tables wider than the reading column. */
+  main.content > :is(p, ul, ol, blockquote),
+  main.content section > :is(p, ul, ol, blockquote) {
+    font: 1.06rem/1.6 Georgia, serif;
+    max-width: 68ch;
+  }
+
+  main.content h2 {
+    border-bottom: 0;
+  }
+
+  main.content .math.display {
+    display: block;
+    overflow-x: auto;
+  }
+
+  main.content details > summary {
+    font-size: 0.88rem;
+  }
+
+  main.content :not(pre) > code {
+    color: #374853;
+  }
+
+  /* Use #| classes: [main-results] on a cell to keep the standard Quarto table style. */
+  .cell:not(.main-results) table.drnb-eval {
+    --bs-table-striped-bg: transparent;
+    border: 0;
+    max-width: 36rem;
+    font-size: 0.88rem;
+    line-height: 1.35;
+  }
+
+  .cell:not(.main-results) table.drnb-eval :is(th, td) {
+    padding: 0.24em 0.5em;
+    border-color: #dee2e6;
+  }
+
+  .cell:not(.main-results) table.drnb-eval :is(thead, caption) {
+    border-color: #dee2e6;
+  }
+
+  .cell:not(.main-results) table.drnb-eval :is(.small, caption) {
+    color: #57616b;
+    opacity: 1;
+  }
+
+  #quarto-sidebar .sidebar-item-section {
+    margin-bottom: 0.65rem;
   }
 
   .drnb-fullsize-image-link {
@@ -14,15 +79,51 @@
   }
 
   .drnb-log-output {
-    margin: 0.5rem 0;
+    margin: 0.35rem 0 1.1rem;
   }
 
   .drnb-log-output > summary {
+    color: #57616b;
     cursor: pointer;
   }
 
-  .drnb-log-output .cell-output {
+  .drnb-log-output.has-warnings > summary {
+    color: #765011;
+  }
+
+  .drnb-warning {
+    display: block;
+    padding: 0.2rem 0 0.15rem 1rem;
+    color: #43484e;
+    overflow-wrap: anywhere;
+  }
+
+  .drnb-log-messages {
+    max-height: 21rem;
+    overflow: auto;
+    margin-top: 0.5rem;
+    border-left: 2px solid #ddd;
+    padding: 0.25rem 0.65rem;
+  }
+
+  /* Let the panel scroll instead of giving each Rich entry a scrollbar. */
+  .drnb-log-messages .cell-output-display {
+    width: max-content;
+  }
+
+  .drnb-log-messages .cell-output,
+  .drnb-log-messages pre {
     margin: 0;
+  }
+
+  .drnb-log-messages pre {
+    font-size: 0.78rem;
+  }
+
+  .drnb-log-messages .cell-output-stderr pre,
+  .drnb-log-messages .cell-output-stderr code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
 
   @media (min-width: 992px) {
@@ -31,7 +132,7 @@
         [screen-start screen-start-inset page-start page-start-inset body-start-outset]
         var(--drnb-sidebar-width)
         [body-start] 1.5em
-        [body-content-start] minmax(500px, calc(1000px - 3em))
+        [body-content-start] minmax(0, calc(1000px - 3em))
         [body-content-end] 1.5em
         [body-end] 50px
         [body-end-outset] minmax(50px, 100px)
@@ -98,10 +199,14 @@
   (() => {
     const sidebarStorageKey = "drnb-sidebar-width";
     const sidebarMinWidth = 240;
-    const sidebarDefaultWidth = 320;
+    const sidebarDefaultWidth = 260;
     const sidebarMaxWidth = 560;
+    const timingPattern =
+      /^time: [\d.]+(?: µs| ms| s|min(?: \d+s)?) \(started: .+\)$/;
     const logLevelPattern =
-      /^\s*(?:\[[0-2]?\d:[0-5]\d:[0-5]\d\]\s*)?(?:TRACE|DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL|FATAL)\b/m;
+      /^(?:\[\d\d?:\d\d:\d\d\]\s*)?(TRACE|DEBUG|INFO|WARNING|WARN)\b/;
+    const pythonWarning =
+      /^(?:[^\n]+:\d+: )?\w*Warning:\s*(.+)(?:\n  \S.*)?$/gm;
 
     function fullsizeUrl(img) {
       const src = img.currentSrc || img.getAttribute("src");
@@ -111,43 +216,99 @@
       return new URL(src, window.location.href).href;
     }
 
-    function isRichLogOutput(element) {
+    // Return null for visible output, or the warnings to summarize for a log entry.
+    function logWarnings(element) {
       if (
-        !element.matches(".cell-output.cell-output-display") ||
-        element.children.length !== 1
+        !element.matches(".cell-output-display, .cell-output-stderr") ||
+        !element.querySelector(":scope > pre:only-child")
       ) {
-        return false;
+        return null;
       }
 
-      const pre = element.firstElementChild;
-      if (pre.tagName !== "PRE") {
-        return false;
+      const text = element.textContent.trim();
+      if (/\b(?:ERROR|CRITICAL|FATAL|Traceback)\b|^\s*\w*Error:/m.test(text)) {
+        return null;
+      }
+      if (element.matches(".cell-output-stderr")) {
+        if (/^OMP: Info #\d+: .+$/.test(text)) {
+          return [];
+        }
+        // Keep mixed or unrecognized stderr visible, even if it includes warnings.
+        const messages = Array.from(text.matchAll(pythonWarning), (m) => m[1]);
+        return messages.length && !text.replace(pythonWarning, "").trim()
+          ? messages
+          : null;
       }
 
-      return logLevelPattern.test(pre.textContent || "");
+      const level = text.match(logLevelPattern);
+      if (!level || !element.querySelector("pre span")) {
+        return null;
+      }
+      if (!level[1].startsWith("WARN")) {
+        return [];
+      }
+      // Rich inserts a source location at the end of the first wrapped line.
+      const message = text
+        .slice(level[0].length)
+        .replace(/[ \t]+\S+\.py:\d+[ \t]*$/m, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      return [message];
     }
 
-    function collapseLogRun(outputs) {
+    function collapseLogRun(run) {
       const details = document.createElement("details");
       const summary = document.createElement("summary");
-      const logCount = outputs.length;
+      const messages = document.createElement("div");
+      const warnings = run.flatMap((entry) => entry.warnings);
+      details.className = "drnb-log-output";
+      if (warnings.length) {
+        details.classList.add("has-warnings");
+        summary.textContent =
+          `Run details · ${warnings.length} warning${warnings.length === 1 ? "" : "s"}`;
+        const counts = new Map();
+        for (const warning of warnings) {
+          counts.set(warning, (counts.get(warning) || 0) + 1);
+        }
+        for (const [warning, count] of counts) {
+          const note = document.createElement("span");
+          note.className = "drnb-warning";
+          note.textContent =
+            counts.size > 1 && count > 1 ? `${warning} (×${count})` : warning;
+          summary.appendChild(note);
+        }
+      } else {
+        summary.textContent =
+          run.length === 1 ? "Log output" : `Log output (${run.length} entries)`;
+      }
 
-      details.className = "drnb-log-output code-fold";
-      summary.textContent =
-        logCount === 1 ? "Log output" : `Log output (${logCount} entries)`;
-
-      outputs[0].parentNode.insertBefore(details, outputs[0]);
-      details.appendChild(summary);
-      outputs.forEach((output) => details.appendChild(output));
+      messages.className = "drnb-log-messages";
+      messages.tabIndex = 0;
+      run[0].output.before(details);
+      details.append(summary, messages);
+      for (const { output } of run) {
+        messages.appendChild(output);
+      }
     }
 
-    function collapseLogOutputs() {
+    function foldCellOutputs() {
       document.querySelectorAll("main.content .cell").forEach((cell) => {
+        const codeFold = cell.querySelector(":scope > details.code-fold");
         let run = [];
 
         Array.from(cell.children).forEach((child) => {
-          if (isRichLogOutput(child)) {
-            run.push(child);
+          const warnings = logWarnings(child);
+          if (warnings !== null) {
+            run.push({ output: child, warnings });
+            return;
+          }
+
+          if (
+            codeFold &&
+            child.matches(".cell-output-stdout") &&
+            timingPattern.test(child.textContent.trim())
+          ) {
+            codeFold.appendChild(child);
             return;
           }
 
@@ -195,6 +356,25 @@
       } catch {
         return;
       }
+    }
+
+    function setupArticlesMenu() {
+      const toggle = document.querySelector(
+        '.quarto-secondary-nav button[aria-controls="quarto-sidebar"]',
+      );
+      const nav = document.querySelector("#quarto-header .navbar-nav");
+      if (!toggle || !nav) {
+        return;
+      }
+
+      // Reuse Quarto's sidebar toggle while the desktop sidebar is hidden.
+      const item = document.createElement("li");
+      item.className = "nav-item d-lg-none";
+      toggle.classList.add("nav-link", "dropdown-toggle");
+      toggle.removeAttribute("aria-label");
+      toggle.textContent = "Articles";
+      item.appendChild(toggle);
+      nav.prepend(item);
     }
 
     function setupSidebarResizer() {
@@ -269,6 +449,7 @@
     }
 
     document.addEventListener("DOMContentLoaded", () => {
+      setupArticlesMenu();
       setupSidebarResizer();
 
       document
@@ -295,7 +476,7 @@
           link.appendChild(img);
         });
 
-      collapseLogOutputs();
+      foldCellOutputs();
     });
   })();
 </script>
