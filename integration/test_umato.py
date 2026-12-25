@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from drnb.embed import embedder
+from drnb.embed import embedder, get_coords
 from drnb.embed.factory import create_single_embedder
 
 
@@ -19,6 +19,6 @@ def test_umato_uses_precomputed_hub_coordinates():
         "local_learning_rate": 0,
     }
     method = embedder("umato", precomputed_init=init, params=params)
-    coords = create_single_embedder(method).embed(x)["coords"]
+    coords = get_coords(create_single_embedder(method).embed(x))
     assert np.isfinite(coords).all()
     assert np.corrcoef(coords.T)[0, 1] < -0.99
