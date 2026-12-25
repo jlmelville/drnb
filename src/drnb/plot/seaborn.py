@@ -23,18 +23,15 @@ from drnb.plot.util import (
     panel_point_style,
     plot_axes,
     plot_coordinates,
-    point_style,
 )
 from drnb.types import EmbedResult
-
-DEFAULT_OTHER_COLOR = "#b8c5cf"
 
 
 def sns_embed_plot(
     coords: np.ndarray,
     color_col: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
-    cex: float = 10.0,
-    alpha_scale: float = 1.0,
+    cex: float | None = None,
+    alpha_scale: float | None = None,
     palette: Palette | None = None,
     hue_norm: tuple[float, float] | plt.Normalize | None = None,
     title: str | None = "",
@@ -47,7 +44,7 @@ def sns_embed_plot(
     equal_axes: bool = DEFAULT_EQUAL_AXES,
     ax: Axes | None = None,
     highlight: Highlight | None = None,
-    other_color: str | None = DEFAULT_OTHER_COLOR,
+    other_color: str | None = themes.DEFAULT_OTHER_COLOR,
     label_centers: bool = False,
     callouts: Sequence[Callout] = (),
 ) -> Axes:
@@ -56,8 +53,8 @@ def sns_embed_plot(
     Args:
         coords: The embedded data.
         color_col: The color column for the plot.
-        cex: The size of the points in the plot.
-        alpha_scale: The alpha scale of the points in the plot.
+        cex: Marker area in square points, estimated from panel size and point count.
+        alpha_scale: Opacity from 0 to 1, estimated from marker area and spacing.
         palette: The palette to use for the plot.
         hue_norm: Optional normalization for numeric hues.
         title: The title of the plot.
@@ -117,6 +114,7 @@ def sns_embed_plot(
             legend = False
 
     ax = plot_axes(ax, figsize)
+    cex, alpha_scale = panel_point_style(ax, len(coords), cex, alpha_scale)
     if keep is not None:
         if other_color is not None and not keep.all():
             ax.scatter(
@@ -168,11 +166,11 @@ def sns_embed_plot(
 
 @dataclass
 class SeabornPlotter:
-    """A Seaborn plotter object.
+    """Draw a static embedding with Seaborn on Matplotlib axes.
 
     Attributes:
-        cex: The size of the points in the plot (default None).
-        alpha_scale: The alpha scale of the points in the plot (default None).
+        cex: Marker area in square points. Uses panel size and point count by default.
+        alpha_scale: Opacity from 0 to 1, estimated from marker area and spacing.
         title: The title of the plot (default None).
         figsize: The size of the figure (default None).
         legend: Whether to show the legend (default True).
@@ -186,10 +184,13 @@ class SeabornPlotter:
         show_axes: Whether to show the axes (default False).
         equal_axes: Use the same scale on both axes (default True).
         show: Display standalone plots immediately (default True).
-        adaptive_points: Estimate missing size and opacity from panel size and point count.
         theme: Matplotlib presentation preset or custom Theme.
         colorbar: Show a diagnostic bar, hide it with False, or pass a function
             that places the resolved Matplotlib ScalarMappable in a layout.
+        highlight: Labels to draw in front, optionally mapped to colors.
+        other_color: Color of unselected points, or None to hide them.
+        label_centers: Label each group at its coordinate-wise median.
+        callouts: Annotate subsets using masks in original point order.
     """
 
     cex: float | None = None
@@ -208,10 +209,9 @@ class SeabornPlotter:
     equal_axes: bool = DEFAULT_EQUAL_AXES
     show: bool = True
     colorbar: bool | Callable[[ScalarMappable], object] = True
-    adaptive_points: bool = False
     theme: themes.ThemeSpec = themes.default
     highlight: Highlight | None = None
-    other_color: str | None = DEFAULT_OTHER_COLOR
+    other_color: str | None = themes.DEFAULT_OTHER_COLOR
     label_centers: bool = False
     callouts: Sequence[Callout] = ()
 
@@ -265,19 +265,11 @@ class SeabornPlotter:
 
         style = themes.resolve(self.theme)
         with themes.context(style):
-            panel = ax
-            if self.adaptive_points:
-                panel = plot_axes(ax, self.figsize or (6, 4))
-                cex, alpha_scale = panel_point_style(
-                    panel, len(coords), self.cex, self.alpha_scale
-                )
-            else:
-                cex, alpha_scale = point_style(len(coords), self.cex, self.alpha_scale)
             ax_out = sns_embed_plot(
                 kabsch_best_align(fixed, coords),
                 color_col=y,
-                cex=cex,
-                alpha_scale=alpha_scale,
+                cex=self.cex,
+                alpha_scale=self.alpha_scale,
                 palette=palette,
                 title=title,
                 figsize=self.figsize,
@@ -285,7 +277,7 @@ class SeabornPlotter:
                 pc_axes=self.pc_axes,
                 flipx=self.flipx,
                 flipy=self.flipy,
-                ax=panel,
+                ax=ax,
                 show_axes=self.show_axes,
                 equal_axes=self.equal_axes,
                 hue_norm=hue_norm,

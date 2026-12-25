@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from drnb.embed import check_embed_method, get_embedder_name
 from drnb.eval.factory import create_evaluators
@@ -49,11 +49,19 @@ from drnb.experiment.report import (
 from drnb.experiment.runner import result_progress, run_missing_evaluations
 from drnb.io.dataset import prepared_input_digest
 from drnb.log import log
+from drnb.plot.themes import DEFAULT_OTHER_COLOR, ThemeSpec
 from drnb.util import dts_to_str
 
 if TYPE_CHECKING:
+    import numpy as np
+    import pandas as pd
+    from matplotlib.axes import Axes
+    from matplotlib.cm import ScalarMappable
+
+    from drnb.plot.annotations import Callout
+    from drnb.plot.colorby import ColorByLike
     from drnb.plot.grid import GridAxes
-    from drnb.plot.themes import ThemeSpec
+    from drnb.plot.palette import Highlight, Palette
 
 __all__ = [
     "Experiment",
@@ -462,13 +470,50 @@ class Experiment:
         methods: Sequence[str],
         metric: str,
         datasets: Sequence[str] | str | None = None,
-        **kwargs,
+        *,
+        sort: Literal["difference", "left", "right"] | None = None,
+        show_values: bool = True,
+        value_format: str = ".3f",
+        theme: ThemeSpec = "default",
+        title: str | None = None,
+        subtitle: str = "",
+        footer: str = "",
+        figsize: tuple[float, float] | None = None,
+        ax: Axes | None = None,
+        show: bool = False,
     ):
         """Compare one saved metric for two methods, with one row per dataset.
 
-        Use a full metric label or an unambiguous short name such as "nnp-15".
-        The first method is left and the second is right. Pass plotting options
-        to drnb.plot.plot_paired, including sort="difference" or show_values=False.
+        Parameters
+        ----------
+        methods : pair of str
+            Method names in left, right order.
+        metric : str
+            Stored score label or unique short name, e.g. "nnp-15".
+        datasets : str or sequence of str, optional
+            Dataset names in display order. Defaults to all datasets.
+        sort : {"difference", "left", "right"}, optional
+            Sort ascending by right minus left or either score. Missing
+            values sort last. By default, keep dataset order.
+        show_values : bool, default True
+            Print both values alongside each pair.
+        value_format : str, default ".3f"
+            Format specifier for displayed scores, e.g. ".1%" for fractions.
+        theme : {"default", "paper", "dark"} or Theme, optional
+            Style the figure and labels.
+        title, subtitle, footer : str, optional
+            Text for a new figure. The title defaults to the metric name.
+        figsize : pair of float, optional
+            Width and height of a new figure in inches.
+        ax : Axes, optional
+            Existing panel. Set size and annotations on its parent figure.
+        show : bool, default False
+            Display the plot immediately and return None.
+
+        Returns
+        -------
+        matplotlib.axes.Axes or None
+            Editable comparison unless show=True.
         """
         from drnb.plot import plot_paired
 
@@ -483,10 +528,22 @@ class Experiment:
             metrics=metric,
             require_known=True,
         )
-        if kwargs.get("ax") is None:
-            kwargs.setdefault("title", metric)
+        if title is None:
+            title = metric if ax is None else ""
         return plot_paired(
-            scores.droplevel("metric", axis=1), methods[0], methods[1], **kwargs
+            scores.droplevel("metric", axis=1),
+            methods[0],
+            methods[1],
+            sort=sort,
+            show_values=show_values,
+            value_format=value_format,
+            theme=theme,
+            title=title,
+            subtitle=subtitle,
+            footer=footer,
+            figsize=figsize,
+            ax=ax,
+            show=show,
         )
 
     def _version_for(self, method_name: str, dataset: str) -> Any:
@@ -605,35 +662,103 @@ class Experiment:
         column_titles: Mapping[str, str] | None = None,
         metric_format: str | None = None,
         metrics: Sequence[str] | str | None = None,
+        labels: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
+        palette: Palette | Literal[False] | None = None,
+        legend: bool | Literal["row", "force"] = "row",
+        highlight: Highlight | None = None,
+        other_color: str | None = DEFAULT_OTHER_COLOR,
+        label_centers: bool = False,
+        callouts: Sequence[Callout] = (),
+        color_by: ColorByLike | None = None,
+        data: np.ndarray | None = None,
+        vmin: float | None = None,
+        vmax: float | None = None,
+        colorbar: bool | Literal["row"] | Callable[[ScalarMappable], object] = "row",
+        cex: float | None = None,
+        alpha_scale: float | None = None,
+        pc_axes: bool = False,
+        flipx: bool = False,
+        flipy: bool = False,
+        show_axes: bool = False,
+        equal_axes: bool = True,
         show: bool | None = None,
-        **kwargs,
     ):
-        """Compare methods (columns) on one or more datasets (rows).
+        """Plot saved embeddings by dataset (rows) and method (columns).
 
-        Select each by name or an ordered sequence. For a large experiment,
-        pass one group at a time from itertools.batched(exp.datasets, 4, strict=False).
+        Parameters
+        ----------
+        datasets, methods : str or sequence of str, optional
+            Names in display order. Defaults to the complete experiment.
+            For a large experiment, select a few datasets at a time.
+        figsize : pair of float, optional
+            Width and height of a new figure in inches.
+        align : bool, default True
+            Rotate, reflect and translate each display to match the first
+            available fit in its row. Different recorded inputs trigger a
+            warning. Use False if the points differ or their order changed.
+        grid_color : color, optional
+            Vertical divider color. Use an empty string to hide the lines.
+        axes : Axes or array-like of Axes, optional
+            Existing panels matching the selected datasets and methods.
+        theme : {"default", "paper", "dark"} or Theme, optional
+            Style the figure without changing the class palette.
+        title, subtitle, footer : str, optional
+            Figure text. With existing axes, annotate their figure directly.
+        row_titles, column_titles : mapping, optional
+            Display names keyed by dataset and method, respectively.
+        metrics : str or sequence of str, optional
+            Stored labels or unique short names such as "nnp-15". Missing
+            scores get a dash. Displaying scores never recomputes them.
+        metric_format : str, optional
+            Template with {label} and {value}, e.g. "{value:.2%} retained".
+        labels : array-like or DataFrame, optional
+            Labels shared across panels, in point order. Defaults to the
+            last saved target column for each dataset.
+        palette : str, sequence, mapping or False, optional
+            Palette name, colors or label-to-color mapping. False ignores
+            saved palettes.
+        legend : {"row", True, False, "force"}, default "row"
+            Share a legend for matching targets, request one per panel,
+            hide legends or force large legends to appear.
+        highlight : sequence or mapping, optional
+            Labels to draw in front, optionally mapped to colors.
+        other_color : color or None, default "#b8c5cf"
+            Color of unselected points. None hides them.
+        label_centers : bool, default False
+            Label group medians in each panel.
+        callouts : sequence of Callout, optional
+            Annotate the same point masks across all panels.
+        color_by : str, tuple or callable, optional
+            Compute a diagnostic for the point colors. Choose "nbrpres",
+            "rte", "lid", "ko", "so", (name, options) or a callable
+            accepting (data, labels, coords, context).
+        data : ndarray, optional
+            Shared input features for diagnostics. Otherwise load as needed.
+        vmin, vmax : float, optional
+            Bounds for the diagnostic color scale.
+        colorbar : {"row", True, False} or callable, default "row"
+            Share compatible scales within a row, request separate bars,
+            hide bars or supply a function accepting a ScalarMappable.
+        cex, alpha_scale : float, optional
+            Marker area in square points and opacity from 0 to 1. Each
+            defaults to an estimate based on panel size and point count.
+        pc_axes : bool, default False
+            Display each embedding along its first two principal components.
+        flipx, flipy : bool, default False
+            Reflect the displayed x or y coordinates.
+        show_axes : bool, default False
+            Draw axis lines, ticks and labels.
+        equal_axes : bool, default True
+            Use the same physical scale on both axes.
+        show : bool, optional
+            Display immediately. Defaults to True for a new figure and
+            False for existing axes.
 
-        By default a new figure is displayed. Pass show=False or supply axes
-        from Matplotlib to return (figure, axes) for further editing. The
-        returned axes are always two-dimensional, even for a single panel.
-        Use legend="row" for one legend per dataset or True for each panel.
-        Diagnostic plots share a colorbar within a row by default. Use
-        colorbar=True for separate bars or False to hide them. Different input
-        sources and custom diagnostics keep separate guides.
-
-        Pass metrics="rte-5-euclidean" or a sequence to annotate panels with
-        stored scores. Short names must be unambiguous as in to_df(). Captions
-        show full metric labels and a dash for missing scores. Plotting never
-        recomputes the annotations.
-
-        Choose theme="paper", "dark" or a drnb.plot.themes.Theme. Supply title,
-        subtitle and footer when creating a figure. For caller-supplied axes,
-        set figure text and background on the enclosing figure. Map dataset
-        and method names to display labels with row_titles and column_titles.
-        Use metric_format="{value:.2%} retained" for a single fraction.
-
-        Different recorded inputs in a row trigger a warning. Use align=False
-        if the points do not correspond in the same order across methods.
+        Returns
+        -------
+        (Figure, ndarray) or None
+            The figure and a two-dimensional array of panels unless the
+            plot was displayed immediately.
         """
         return plot_report(
             self,
@@ -652,7 +777,25 @@ class Experiment:
             axes=axes,
             metrics=metrics,
             show=show,
-            **kwargs,
+            labels=labels,
+            palette=palette,
+            legend=legend,
+            highlight=highlight,
+            other_color=other_color,
+            label_centers=label_centers,
+            callouts=callouts,
+            color_by=color_by,
+            data=data,
+            vmin=vmin,
+            vmax=vmax,
+            colorbar=colorbar,
+            cex=cex,
+            alpha_scale=alpha_scale,
+            pc_axes=pc_axes,
+            flipx=flipx,
+            flipy=flipy,
+            show_axes=show_axes,
+            equal_axes=equal_axes,
         )
 
     @classmethod

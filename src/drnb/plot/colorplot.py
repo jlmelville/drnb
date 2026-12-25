@@ -15,21 +15,47 @@ def plot_color(
     values: np.ndarray | Sequence[float],
     *,
     backend: str = "seaborn",
+    label: str | None = None,
+    palette: str = "magma",
+    vmin: float | None = None,
+    vmax: float | None = None,
+    show: bool = True,
     **kwargs,
 ):
-    """Color an embedding by a numeric vector and attach a matching colorbar.
+    """Color an embedding by one numeric value per point.
 
-    Set show=False to edit the result before displaying it. Supply the same
-    vmin and vmax to compare the scale across panels.
+    Parameters
+    ----------
+    embed_result : ndarray or mapping
+        Coordinates or a result containing them.
+    values : array-like
+        Numeric values in the same order as the coordinates.
+    backend : {"seaborn", "plotly"}, default "seaborn"
+        Draw a static or interactive plot.
+    label : str, optional
+        Name of the quantity being plotted.
+    palette : str, default "magma"
+        Name of the continuous color map.
+    vmin, vmax : float, optional
+        Color limits. Use the same limits to compare different embeddings.
+    show : bool, default True
+        Display the standalone plot immediately.
+    **kwargs
+        Additional plot_embedding options, e.g. ax, title, cex or alpha_scale.
+        The values supplied here determine color_by.
+
+    Returns
+    -------
+    matplotlib.axes.Axes or plotly.graph_objects.Figure or FigureWidget
+        Editable panel, interactive figure or clickable widget.
     """
     from drnb.plot.color_helpers import FixedVectorColorBy, normalize_color_values
     from drnb.plot.scale import ColorScale
 
     values = normalize_color_values(values, len(get_coords(embed_result)))
-    palette = kwargs.setdefault("palette", "magma")
-    kwargs.setdefault("show", True)
+    kwargs.update(palette=palette, vmin=vmin, vmax=vmax, show=show)
     kwargs["color_by"] = FixedVectorColorBy(
-        values, scale=ColorScale(palette=palette), label=kwargs.pop("label", None)
+        values, scale=ColorScale(palette=palette), label=label
     )
     backend = backend.lower()
     if backend == "seaborn":

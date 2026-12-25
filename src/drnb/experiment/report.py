@@ -197,7 +197,7 @@ def plot_rows(
     metrics: Sequence[str] | str | None = None,
     metric_format: str | None = None,
     figsize: tuple[float, float] | None = None,
-    align: bool = False,
+    align: bool = True,
     grid_color: str | None = None,
     axes: GridAxes | None = None,
     theme: ThemeSpec = "default",

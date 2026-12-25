@@ -39,15 +39,28 @@ def test_alignment_changes_positions_only_for_a_coordinate_based_diagnostic():
     def highlight_right(_, __, coords, ctx):
         return np.where(coords[:, 0] > 11, "#ff0000", "#0000ff")
 
-    options = dict(data=moving, fixed=fixed, color_by=highlight_right, alpha_scale=1.0)
-    ax = plot_embedding(moving, backend="seaborn", ax=Figure().subplots(), **options)
+    ax = plot_embedding(
+        moving,
+        ax=Figure().subplots(),
+        data=moving,
+        fixed=fixed,
+        color_by=highlight_right,
+        alpha_scale=1.0,
+    )
     points = ax.collections[0]
     assert isinstance(points, PathCollection)
     np.testing.assert_allclose(np.asarray(points.get_offsets()), fixed, atol=1e-12)
     np.testing.assert_allclose(
         np.asarray(points.get_facecolor())[:, :3], [[0, 0, 1], [1, 0, 0], [0, 0, 1]]
     )
-    fig = plot_embedding(moving, backend="plotly", **options)
+    fig = plot_embedding(
+        moving,
+        backend="plotly",
+        data=moving,
+        fixed=fixed,
+        color_by=highlight_right,
+        alpha_scale=1.0,
+    )
     trace = fig.data[0]
     np.testing.assert_allclose(np.column_stack((trace.x, trace.y)), fixed, atol=1e-12)
     assert list(trace.marker.color) == ["#0000ff", "#ff0000", "#0000ff"]
@@ -307,14 +320,14 @@ def test_plotly_triplet_count_scale_has_natural_limits_and_respects_overrides():
     assert (zoom.layout.coloraxis.cmin, zoom.layout.coloraxis.cmax) == (4, 8)
 
 
-def test_adaptive_points_respect_physical_panel_size_and_explicit_options():
+def test_static_points_respect_physical_panel_size_and_explicit_options():
     from drnb.plot import themes
 
     coords = np.random.default_rng(100).normal(size=(2000, 2))
 
     def points(size, dpi=100, **kwargs):
         ax = Figure(figsize=(size, size), dpi=dpi).subplots()
-        plot_embedding(coords, ax=ax, adaptive_points=True, **kwargs)
+        plot_embedding(coords, ax=ax, **kwargs)
         dots = ax.collections[0]
         assert isinstance(dots, PathCollection)
         np.testing.assert_array_equal(dots.get_offsets(), coords)
@@ -347,8 +360,8 @@ def test_standalone_theme_preserves_label_colors_and_point_defaults():
         assert right.title.get_color() == themes.dark.accent
         a, b = left.collections[0], right.collections[0]
         assert isinstance(a, PathCollection) and isinstance(b, PathCollection)
-        np.testing.assert_array_equal(a.get_facecolors(), b.get_facecolors())
+        np.testing.assert_array_equal(a.get_facecolor(), b.get_facecolor())
         np.testing.assert_array_equal(a.get_sizes(), b.get_sizes())
     finally:
-        plt.close(left.figure)
-        plt.close(right.figure)
+        plt.close(left.get_figure(root=True))
+        plt.close(right.get_figure(root=True))

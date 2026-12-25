@@ -1,5 +1,6 @@
 """Matplotlib composition for rows of embedding results."""
 
+import re
 from collections.abc import Sequence
 
 import matplotlib.pyplot as plt
@@ -133,6 +134,40 @@ def grid_axes(
     return figure, panels
 
 
+def _score_caption(label: str, value: float | None, template: str | None) -> str:
+    """Keep the full stored label available to custom format strings."""
+    if template is not None:
+        if value is None:
+            return f"{label}  —"
+        return template.format(label=label, value=value)
+
+    match = re.fullmatch(r"nnp-(\d+)(?:-(self|noself)-(.+))?", label)
+    if match:
+        k, include_self, metric = match.groups()
+        details = []
+        if metric and metric != "euclidean":
+            details.append(metric)
+        if include_self == "self":
+            details.append("including self")
+        label = f"{k}-NN overlap"
+        if details:
+            label += f" ({', '.join(details)})"
+        score = "—" if value is None else f"{value:.1%}"
+        return f"{label}   {score}"
+
+    match = re.fullmatch(r"(rte|rpc)-(\d+)-(.+)", label)
+    if match:
+        kind, count, metric = match.groups()
+        distance = "" if metric == "euclidean" else f", {metric.replace('-to-', ' → ')}"
+        if kind == "rte":
+            score = "—" if value is None else f"{value:.1%}"
+            return f"Triplet accuracy ({count} per point{distance})  {score}"
+        label = f"Pair correlation ({count} triplets per point{distance})"
+
+    score = "—" if value is None else f"{value:.3f}"
+    return f"{label}  {score}"
+
+
 def _caption(
     ax: Axes,
     scores: dict[str, float | None],
@@ -141,12 +176,8 @@ def _caption(
 ) -> None:
     if not scores:
         return
-    template = "{label}  {value:.3f}" if metric_format is None else metric_format
     caption = "\n".join(
-        template.format(label=label, value=value)
-        if value is not None
-        else f"{label}  —"
-        for label, value in scores.items()
+        _score_caption(label, value, metric_format) for label, value in scores.items()
     )
     style: dict = {"fontsize": theme.caption_size}
     if theme.muted:
@@ -193,9 +224,11 @@ def _panel_options(
         bar.set_label(str(color), fontsize="small")
 
     for col, panel in panels.items():
-        legend = panel.get("legend", False)
+        legend = panel.get("legend", "row")
         if legend == "row":
-            legend = not same_source or color is not None or col == last
+            legend = color is not None or (
+                panel.get("labels") is not None and (not same_source or col == last)
+            )
         bar = panel.get("colorbar", "row")
         if bar == "row":
             bar = True
@@ -219,6 +252,11 @@ def plot_row(
     options: dict,
 ) -> None:
     """Draw one dataset, aligning to the first available method in this row."""
+    if align and len({len(get_coords(r)) for r in results if r is not None}) > 1:
+        raise ValueError(
+            f"Cannot align row {dataset!r}: expected the same points in the same "
+            "order. Use align=False to compare different point sets."
+        )
     fixed = None
     panels = _panel_options(axes, results, options)
     for col, (ax, result, values) in enumerate(zip(axes, results, scores, strict=True)):

@@ -8,6 +8,7 @@ import pytest
 from matplotlib.figure import Figure
 
 from drnb.experiment import Experiment
+from drnb.plot import plot_grid
 
 
 @pytest.fixture
@@ -101,10 +102,11 @@ def test_grid_captions_distinguish_stored_scores_and_missing_values(
         assert [ax.get_title() for ax in axes[1]] == ["", ""]
         for row, dataset in zip(axes, ["two", "one"], strict=True):
             assert dataset in [text.get_text() for text in row[0].texts]
-        assert f"{cosine}  0.875\n{euclidean}  0.000" in [
+        mixed = "Triplet accuracy (5 per point, cosine → euclidean)"
+        assert f"{mixed}  87.5%\nTriplet accuracy (5 per point)  0.0%" in [
             t.get_text() for t in axes[0, 0].texts
         ]
-        assert f"{cosine}  —\n{euclidean}  —" in [
+        assert f"{mixed}  —\nTriplet accuracy (5 per point)  —" in [
             t.get_text() for t in axes[0, 1].texts
         ]
     finally:
@@ -160,7 +162,7 @@ def test_row_legend_respects_different_saved_targets(comparison, tmp_path):
     ]:
         comparison.results["b"]["one"]["context"].target_suffix = suffix
         left, right = Figure().subplots(1, 2)
-        comparison.plot(datasets="one", axes=[left, right], legend="row")
+        comparison.plot(datasets="one", axes=[left, right])
         labels = [
             [text.get_text() for text in ax.get_legend().get_texts()]
             if ax.get_legend()
@@ -168,6 +170,59 @@ def test_row_legend_respects_different_saved_targets(comparison, tmp_path):
             for ax in (left, right)
         ]
         assert labels == expected
+
+
+def test_grid_defaults_align_and_share_labels_but_keep_metric_variants():
+    from drnb.eval.base import EvalResult
+
+    x = np.array([[0.0, 2.0], [1.0, 0.0], [3.0, 2.0]])
+    scores = [
+        EvalResult("NNP", "nnp-15-noself-euclidean", 0.349),
+        EvalResult("NNP", "nnp-15-noself-cosine", 0.0),
+    ]
+    rows = {"Digits": {"A": x, "B": {"coords": x + 4, "evaluations": scores}}}
+    axes = Figure().subplots(1, 2)
+    plot_grid(
+        rows,
+        axes=axes,
+        labels=np.array(["a", "b", "b"]),
+        metrics=[s.label for s in scores],
+    )
+    left, right = axes
+    assert left.get_legend() is None and right.get_legend() is not None
+    np.testing.assert_allclose(right.collections[0].get_offsets(), x, atol=1e-12)
+    assert "15-NN overlap   34.9%\n15-NN overlap (cosine)   0.0%" in [
+        t.get_text() for t in right.texts
+    ]
+    assert "15-NN overlap   —\n15-NN overlap (cosine)   —" in [
+        t.get_text() for t in left.texts
+    ]
+
+
+def test_unmatched_panels_require_alignment_opt_out():
+    x = np.eye(4, 2)
+    rows = {"": {"A": x, "B": x[:3]}}
+    axes = Figure().subplots(1, 2)
+    with pytest.raises(ValueError, match="align=False"):
+        plot_grid(rows, axes=axes)
+    assert not any(ax.collections for ax in axes)
+    plot_grid(rows, axes=axes, align=False)
+    assert all(ax.get_legend() is None for ax in axes)
+    np.testing.assert_array_equal(axes[1].collections[0].get_offsets(), x[:3])
+
+
+def test_grid_reports_stored_correlations_and_preserves_custom_captions():
+    from drnb.eval.base import EvalResult
+
+    score = EvalResult("RPC", "rpc-5-euclidean", -0.375)
+    rows = {"": {"A": {"coords": np.eye(3, 2), "evaluations": [score]}}}
+    left, right = Figure().subplots(1, 2)
+    plot_grid(rows, axes=left, metrics="rpc-5")
+    plot_grid(rows, axes=right, metrics="rpc-5", metric_format="{label} = {value:.2f}")
+    assert "Pair correlation (5 triplets per point)  -0.375" in [
+        t.get_text() for t in left.texts
+    ]
+    assert "rpc-5-euclidean = -0.38" in [t.get_text() for t in right.texts]
 
 
 def test_custom_diagnostics_keep_independent_color_scales(comparison):
@@ -242,7 +297,6 @@ def test_themed_experiment_uses_display_labels_without_changing_data(comparison)
 
 def test_result_grid_reuses_scores_and_keeps_each_panels_coordinates():
     from drnb.eval.base import EvalResult
-    from drnb.plot import plot_grid
 
     x = np.eye(3, 2)
     saved = {
@@ -250,9 +304,15 @@ def test_result_grid_reuses_scores_and_keeps_each_panels_coordinates():
         "evaluations": [EvalResult("nnp", "nnp-15-noself-euclidean", 0.12254)],
     }
     rows = {"First": {"A": saved, "B": x + 2}, "Second": {"C": None, "D": saved}}
-    fig, axes = plot_grid(
-        rows, theme="paper", metrics="nnp-15", metric_format="{value:.2%} retained"
+    grid = plot_grid(
+        rows,
+        theme="paper",
+        metrics="nnp-15",
+        metric_format="{value:.2%} retained",
+        align=False,
     )
+    assert grid is not None
+    fig, axes = grid
     try:
         fig.canvas.draw()
         assert [ax.get_title() for ax in axes.flat] == list("ABCD")
@@ -267,7 +327,6 @@ def test_result_grid_reuses_scores_and_keeps_each_panels_coordinates():
 
 def test_grid_validates_themes_layout_and_metrics_before_drawing(comparison):
     from drnb.eval.base import EvalResult
-    from drnb.plot import plot_grid
 
     x = np.eye(3, 2)
     axes = Figure().subplots(1, 2)

@@ -17,8 +17,18 @@ if TYPE_CHECKING:
 class Callout:
     """Point to the median position of a group of rows in each panel.
 
-    Supply a boolean mask in the original row order. The text offset is
-    measured in points from the arrow tip, positive to the right and up.
+    Parameters
+    ----------
+    text : str
+        Label at the tail of the arrow.
+    mask : array-like of bool
+        Select at least one visible point in original row order. In a grid
+        the same mask applies to every panel, including after alignment.
+    offset : pair of float, default (0, 32)
+        Horizontal and vertical text offsets in points from the arrow tip.
+        Positive offsets move the label right and up.
+    color : color, optional
+        Arrow and text color. Defaults to the theme's text color.
     """
 
     text: str

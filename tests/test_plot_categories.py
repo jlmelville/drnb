@@ -49,7 +49,7 @@ def test_subset_keeps_full_palette_without_showing_absent_categories():
         pd.Categorical(["C", "B", "C"], categories=["A", "B", "C"]), index=[9, 2, 9]
     )
     palette = ["red", "green", "blue"]
-    ax = sns_embed_plot(coords, labels, palette=palette)
+    ax = sns_embed_plot(coords, labels, palette=palette, alpha_scale=1)
     try:
         scatter = ax.collections[0]
         assert isinstance(scatter, PathCollection)
