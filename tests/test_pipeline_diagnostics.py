@@ -10,7 +10,7 @@ from matplotlib.figure import Figure
 from scipy.spatial.distance import cdist
 
 from drnb.embed.pipeline import create_pipeline
-from drnb.plot import plot_recipe
+from drnb.plot import plot_grid, plot_recipe
 from drnb.triplets import TripletsRequest
 
 
@@ -174,7 +174,9 @@ def test_grid_compares_the_same_triplets_across_methods_and_respects_feature_fil
             }
         }
 
-    fig, axes = exp.plot(show=False, color_by="rte", alpha_scale=1)
+    grid = plot_grid(exp.select(), color_by="rte", alpha_scale=1)
+    assert grid is not None
+    fig, axes = grid
     try:
         first, different, reversed_points, same = axes[0]
 

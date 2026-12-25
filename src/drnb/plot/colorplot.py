@@ -6,7 +6,7 @@ from typing import Any
 import numpy as np
 
 from drnb.embed import get_coords
-from drnb.plot.common import plot_embedding
+from drnb.plot.common import plot_embedding, plot_interactive
 from drnb.types import EmbedResult
 
 
@@ -41,8 +41,8 @@ def plot_color(
     show : bool, default True
         Display the standalone plot immediately.
     **kwargs
-        Additional plot_embedding options, e.g. ax, title, cex or alpha_scale.
-        The values supplied here determine color_by.
+        Options for plot_embedding or plot_interactive, e.g. title,
+        cex or alpha_scale. The supplied values determine color_by.
 
     Returns
     -------
@@ -61,5 +61,5 @@ def plot_color(
     if backend == "seaborn":
         return plot_embedding(embed_result, **kwargs)
     if backend == "plotly":
-        return plot_embedding(embed_result, backend="plotly", **kwargs)
+        return plot_interactive(embed_result, **kwargs)
     raise ValueError(f"Unknown plot backend {backend!r}")

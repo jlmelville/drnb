@@ -82,10 +82,6 @@ To plot the results:
 fig, axes = plot_grid(rows, theme="paper", palette="tab10", metrics="nnp-15")
 ```
 
-What happens if you look at the 50 nearest neighbors instead of 15? Change `nnp-15` to
-`nnp-50` and rerun just the plotting cell. You can also try `nnp-150`. For the other
-plotting options, run `plot_grid?` in a notebook.
-
 ## Dimensionality Reduction Packages
 
 Where possible, **drnb** uses the original implementations of the dimensionality reduction

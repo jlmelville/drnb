@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -37,9 +37,7 @@ from drnb.experiment.persistence import (
     manifest_path,
     shard_dir,
 )
-from drnb.experiment.report import (
-    plot as plot_report,
-)
+from drnb.experiment.report import ExperimentSelection
 from drnb.experiment.report import (
     status as status_report,
 )
@@ -49,19 +47,11 @@ from drnb.experiment.report import (
 from drnb.experiment.runner import result_progress, run_missing_evaluations
 from drnb.io.dataset import prepared_input_digest
 from drnb.log import log
-from drnb.plot.themes import DEFAULT_OTHER_COLOR, ThemeSpec
+from drnb.plot.themes import ThemeSpec
 from drnb.util import dts_to_str
 
 if TYPE_CHECKING:
-    import numpy as np
-    import pandas as pd
     from matplotlib.axes import Axes
-    from matplotlib.cm import ScalarMappable
-
-    from drnb.plot.annotations import Callout
-    from drnb.plot.colorby import ColorByLike
-    from drnb.plot.grid import GridAxes
-    from drnb.plot.palette import Highlight, Palette
 
 __all__ = [
     "Experiment",
@@ -445,13 +435,50 @@ class Experiment:
     def result(self, method: str, dataset: str) -> dict:
         """Return one complete pipeline result, loading only that run if saved.
 
-        For example, plot_embedding(exp.result("umap", "iris"), backend="plotly").
+        For example, plot_interactive(exp.result("umap", "iris")).
         """
         try:
             result = self.results[method][dataset]
         except KeyError:
             raise KeyError(f"No result for {method!r} on {dataset!r}") from None
         return result.materialize() if isinstance(result, LazyResult) else result
+
+    def select(
+        self,
+        datasets: Sequence[str] | str | None = None,
+        methods: Sequence[str] | str | None = None,
+    ) -> ExperimentSelection:
+        """Select results by dataset and method for use with plot_grid.
+
+        Parameters
+        ----------
+        datasets : str or sequence of str, optional
+            Dataset names in row order. Defaults to all datasets.
+        methods : str or sequence of str, optional
+            Method names in column order. Defaults to all methods.
+
+        Returns
+        -------
+        dict
+            Each dataset maps method names to results. Missing runs have
+            the value None. Saved coordinates stay on disk until accessed.
+            The selection retains the configured metrics, even when none
+            of the selected runs has a score for one of them.
+
+        Raises
+        ------
+        ValueError
+            If a name is unknown or the selection has no rows or columns.
+
+        Examples
+        --------
+        Compare two methods on one dataset, then retrieve a single result.
+
+            rows = exp.select(datasets="iris", methods=["pca", "umap"])
+            fig, axes = plot_grid(rows, metrics="nnp-15")
+            result = rows["iris"]["umap"]
+        """
+        return ExperimentSelection(self, datasets, methods)
 
     def to_df(
         self,
@@ -644,159 +671,6 @@ class Experiment:
             "component",
         ]
         return pd.DataFrame(rows, columns=columns)
-
-    def plot(
-        self,
-        datasets: Sequence[str] | str | None = None,
-        methods: Sequence[str] | str | None = None,
-        figsize: tuple[float, float] | None = None,
-        align: bool = True,
-        grid_color: str | None = None,
-        *,
-        axes: GridAxes | None = None,
-        theme: ThemeSpec = "default",
-        title: str = "",
-        subtitle: str = "",
-        footer: str = "",
-        row_titles: Mapping[str, str] | None = None,
-        column_titles: Mapping[str, str] | None = None,
-        metric_format: str | None = None,
-        metrics: Sequence[str] | str | None = None,
-        labels: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
-        palette: Palette | Literal[False] | None = None,
-        legend: bool | Literal["row", "force"] = "row",
-        highlight: Highlight | None = None,
-        other_color: str | None = DEFAULT_OTHER_COLOR,
-        label_centers: bool = False,
-        callouts: Sequence[Callout] = (),
-        color_by: ColorByLike | None = None,
-        data: np.ndarray | None = None,
-        vmin: float | None = None,
-        vmax: float | None = None,
-        colorbar: bool | Literal["row"] | Callable[[ScalarMappable], object] = "row",
-        cex: float | None = None,
-        alpha_scale: float | None = None,
-        pc_axes: bool = False,
-        flipx: bool = False,
-        flipy: bool = False,
-        show_axes: bool = False,
-        equal_axes: bool = True,
-        show: bool | None = None,
-    ):
-        """Plot saved embeddings by dataset (rows) and method (columns).
-
-        Parameters
-        ----------
-        datasets, methods : str or sequence of str, optional
-            Names in display order. Defaults to the complete experiment.
-            For a large experiment, select a few datasets at a time.
-        figsize : pair of float, optional
-            Width and height of a new figure in inches.
-        align : bool, default True
-            Rotate, reflect and translate each display to match the first
-            available fit in its row. Different recorded inputs trigger a
-            warning. Use False if the points differ or their order changed.
-        grid_color : color, optional
-            Vertical divider color. Use an empty string to hide the lines.
-        axes : Axes or array-like of Axes, optional
-            Existing panels matching the selected datasets and methods.
-        theme : {"default", "paper", "dark"} or Theme, optional
-            Style the figure without changing the class palette.
-        title, subtitle, footer : str, optional
-            Figure text. With existing axes, annotate their figure directly.
-        row_titles, column_titles : mapping, optional
-            Display names keyed by dataset and method, respectively.
-        metrics : str or sequence of str, optional
-            Stored labels or unique short names such as "nnp-15". Missing
-            scores get a dash. Displaying scores never recomputes them.
-        metric_format : str, optional
-            Template with {label} and {value}, e.g. "{value:.2%} retained".
-        labels : array-like or DataFrame, optional
-            Labels shared across panels, in point order. Defaults to the
-            last saved target column for each dataset.
-        palette : str, sequence, mapping or False, optional
-            Palette name, colors or label-to-color mapping. False ignores
-            saved palettes.
-        legend : {"row", True, False, "force"}, default "row"
-            Share a legend for matching targets, request one per panel,
-            hide legends or force large legends to appear.
-        highlight : sequence or mapping, optional
-            Labels to draw in front, optionally mapped to colors.
-        other_color : color or None, default "#b8c5cf"
-            Color of unselected points. None hides them.
-        label_centers : bool, default False
-            Label group medians in each panel.
-        callouts : sequence of Callout, optional
-            Annotate the same point masks across all panels.
-        color_by : str, tuple or callable, optional
-            Compute a diagnostic for the point colors. Choose "nbrpres",
-            "rte", "lid", "ko", "so", (name, options) or a callable
-            accepting (data, labels, coords, context).
-        data : ndarray, optional
-            Shared input features for diagnostics. Otherwise load as needed.
-        vmin, vmax : float, optional
-            Bounds for the diagnostic color scale.
-        colorbar : {"row", True, False} or callable, default "row"
-            Share compatible scales within a row, request separate bars,
-            hide bars or supply a function accepting a ScalarMappable.
-        cex, alpha_scale : float, optional
-            Marker area in square points and opacity from 0 to 1. Each
-            defaults to an estimate based on panel size and point count.
-        pc_axes : bool, default False
-            Display each embedding along its first two principal components.
-        flipx, flipy : bool, default False
-            Reflect the displayed x or y coordinates.
-        show_axes : bool, default False
-            Draw axis lines, ticks and labels.
-        equal_axes : bool, default True
-            Use the same physical scale on both axes.
-        show : bool, optional
-            Display immediately. Defaults to True for a new figure and
-            False for existing axes.
-
-        Returns
-        -------
-        (Figure, ndarray) or None
-            The figure and a two-dimensional array of panels unless the
-            plot was displayed immediately.
-        """
-        return plot_report(
-            self,
-            datasets=datasets,
-            methods=methods,
-            figsize=figsize,
-            align=align,
-            grid_color=grid_color,
-            theme=theme,
-            title=title,
-            subtitle=subtitle,
-            footer=footer,
-            row_titles=row_titles,
-            column_titles=column_titles,
-            metric_format=metric_format,
-            axes=axes,
-            metrics=metrics,
-            show=show,
-            labels=labels,
-            palette=palette,
-            legend=legend,
-            highlight=highlight,
-            other_color=other_color,
-            label_centers=label_centers,
-            callouts=callouts,
-            color_by=color_by,
-            data=data,
-            vmin=vmin,
-            vmax=vmax,
-            colorbar=colorbar,
-            cex=cex,
-            alpha_scale=alpha_scale,
-            pc_axes=pc_axes,
-            flipx=flipx,
-            flipy=flipy,
-            show_axes=show_axes,
-            equal_axes=equal_axes,
-        )
 
     @classmethod
     def _from_manifest(cls, manifest_path: Path) -> Experiment:

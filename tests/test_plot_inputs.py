@@ -8,7 +8,7 @@ from matplotlib.figure import Figure
 
 from drnb.embed.context import EmbedContext
 from drnb.neighbors.compute import get_exact_neighbors
-from drnb.plot import embedding_frame, plot_embedding
+from drnb.plot import embedding_frame, plot_embedding, plot_grid, plot_interactive
 from drnb.plot.color_helpers import FixedVectorColorBy
 from drnb.plot.colorplot import plot_color
 from drnb.plot.common import result_plot
@@ -53,9 +53,8 @@ def test_alignment_changes_positions_only_for_a_coordinate_based_diagnostic():
     np.testing.assert_allclose(
         np.asarray(points.get_facecolor())[:, :3], [[0, 0, 1], [1, 0, 0], [0, 0, 1]]
     )
-    fig = plot_embedding(
+    fig = plot_interactive(
         moving,
-        backend="plotly",
         data=moving,
         fixed=fixed,
         color_by=highlight_right,
@@ -94,9 +93,7 @@ def test_compose_embedding_from_positional_labels():
     palette = {"A": "blue", "B": "red"}
     ax = Figure().subplots()
     assert plot_embedding(coords, ax=ax, labels=labels, palette=palette) is ax
-    fig = plot_embedding(
-        coords, backend="plotly", labels=labels, palette=palette, renderer="unused"
-    )
+    fig = plot_interactive(coords, labels=labels, palette=palette, renderer="unused")
     fig.update_layout(title="Custom")
     assert fig.layout.title.text == "Custom"
     assert fig.data[1].name == "B"
@@ -172,7 +169,7 @@ def test_replacing_labels_does_not_reuse_the_saved_palette(tmp_path):
     labels = pd.Series(["A", "B", "A"], name="treatment")
     ax = plot_embedding(result, labels=labels, ax=Figure().subplots())
     assert ax.get_legend().get_title().get_text() == "treatment"
-    fig = plot_embedding(result, labels=labels, backend="plotly")
+    fig = plot_interactive(result, labels=labels)
     assert [t.name for t in fig.data] == ["A", "B"]
 
 
@@ -297,7 +294,9 @@ def test_grid_uses_the_same_color_for_the_same_neighbor_overlap(tmp_path):
             }
         }
 
-    fig, axes = exp.plot(show=False, color_by="nbrpres", data=data, alpha_scale=1)
+    grid = plot_grid(exp.select(), color_by="nbrpres", data=data, alpha_scale=1)
+    assert grid is not None
+    fig, axes = grid
     try:
         assert len(fig.axes) == 3
         assert fig.axes[-1].get_ylim() == (0, 1)
@@ -312,11 +311,9 @@ def test_grid_uses_the_same_color_for_the_same_neighbor_overlap(tmp_path):
 def test_plotly_triplet_count_scale_has_natural_limits_and_respects_overrides():
     coords = np.random.default_rng(9).normal(size=(15, 2))
     spec = ("rte", {"normalize": False, "random_state": 42, "n_triplets_per_point": 7})
-    fig = plot_embedding(coords, data=coords, backend="plotly", color_by=spec)
+    fig = plot_interactive(coords, data=coords, color_by=spec)
     assert (fig.layout.coloraxis.cmin, fig.layout.coloraxis.cmax) == (0, 7)
-    zoom = plot_embedding(
-        coords, data=coords, backend="plotly", color_by=spec, vmin=4, vmax=8
-    )
+    zoom = plot_interactive(coords, data=coords, color_by=spec, vmin=4, vmax=8)
     assert (zoom.layout.coloraxis.cmin, zoom.layout.coloraxis.cmax) == (4, 8)
 
 

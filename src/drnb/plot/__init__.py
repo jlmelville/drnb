@@ -8,6 +8,7 @@ from drnb.plot.common import (
     embedding_labels,
     plot_embedding,
     plot_grid,
+    plot_interactive,
     plot_recipe,
 )
 from drnb.plot.paired import plot_paired
@@ -19,6 +20,7 @@ __all__ = [
     "plot_color",
     "plot_embedding",
     "plot_grid",
+    "plot_interactive",
     "plot_paired",
     "plot_recipe",
     "themes",

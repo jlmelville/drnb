@@ -1,5 +1,6 @@
 """Public composition and selection behavior of experiment grids."""
 
+from inspect import Parameter, signature
 from itertools import batched
 
 import matplotlib.pyplot as plt
@@ -8,7 +9,24 @@ import pytest
 from matplotlib.figure import Figure
 
 from drnb.experiment import Experiment
-from drnb.plot import plot_grid
+from drnb.plot import plot_embedding, plot_grid, plot_interactive
+
+
+def test_plot_options_are_explicit_and_share_defaults():
+    single = signature(plot_embedding).parameters
+    grid = signature(plot_grid).parameters
+    interactive = signature(plot_interactive).parameters
+    for params in (single, grid, interactive):
+        assert all(p.kind != Parameter.VAR_KEYWORD for p in params.values())
+        assert "backend" not in params
+    assert "hover" in interactive and "hover" not in single
+    assert "ax" in single and "ax" not in interactive
+    for params in (grid, interactive):
+        shared = single.keys() & params.keys()
+        assert [k for k in single if k in shared] == [k for k in params if k in shared]
+        exceptions = {"legend", "colorbar", "title"} if params is grid else set()
+        for name in shared - exceptions:
+            assert single[name].default == params[name].default, name
 
 
 @pytest.fixture
@@ -23,6 +41,31 @@ def comparison(tmp_path):
     return exp
 
 
+def test_select_keeps_missing_runs_and_requested_order(comparison):
+    del comparison.results["b"]["three"]
+    rows = comparison.select(datasets=["three", "two"], methods=["b", "a"])
+    assert list(rows) == ["three", "two"]
+    assert list(rows["three"]) == ["b", "a"]
+    assert rows["three"]["b"] is None
+    assert rows["two"]["a"] is comparison.results["a"]["two"]
+    with pytest.raises(ValueError, match="Unknown dataset"):
+        comparison.select(datasets="none")
+    with pytest.raises(ValueError, match="at least one"):
+        comparison.select(methods=[])
+
+
+def test_show_displays_the_whole_selection_once(comparison, monkeypatch):
+    shown = []
+    monkeypatch.setattr(plt, "show", lambda: shown.append(plt.gcf()))
+    try:
+        assert plot_grid(comparison.select(), show=True) is None
+        (figure,) = shown
+        assert len(figure.axes) == 6
+    finally:
+        for figure in shown:
+            plt.close(figure)
+
+
 def test_pages_fit_supplied_subplots_without_displaying(comparison, monkeypatch):
     monkeypatch.setattr(plt, "show", lambda: pytest.fail("unexpected display"))
     initial = plt.get_fignums()
@@ -32,7 +75,9 @@ def test_pages_fit_supplied_subplots_without_displaying(comparison, monkeypatch)
         side = cells[0, -1]
         side.set_title("Notes")
         panels = cells[:, :2].squeeze()
-        owner, axes = comparison.plot(datasets=group, axes=panels)
+        grid = plot_grid(comparison.select(datasets=group), axes=panels)
+        assert grid is not None
+        owner, axes = grid
         assert owner is fig and axes.shape == (len(group), 2)
         np.testing.assert_array_equal(axes, cells[:, :2])
         assert side.get_title() == "Notes" and not side.collections
@@ -53,9 +98,9 @@ def test_grid_validates_axes_before_drawing(comparison):
         [[left], [right]],
     ):
         with pytest.raises(ValueError, match="axes"):
-            comparison.plot(datasets="one", axes=panels)
+            plot_grid(comparison.select(datasets="one"), axes=panels)
     with pytest.raises(ValueError, match="figsize"):
-        comparison.plot(datasets="one", axes=[left, right], figsize=(8, 3))
+        plot_grid(comparison.select(datasets="one"), axes=[left, right], figsize=(8, 3))
     assert not left.collections and not right.collections
 
 
@@ -64,7 +109,7 @@ def test_failed_grid_closes_only_its_own_figure(comparison):
     try:
         open_figures = plt.get_fignums()
         with pytest.raises(ValueError, match="Unknown color_by"):
-            comparison.plot(color_by="misspelled")
+            plot_grid(comparison.select(), color_by="misspelled")
         assert plt.get_fignums() == open_figures
     finally:
         plt.close(original)
@@ -86,16 +131,21 @@ def test_grid_captions_distinguish_stored_scores_and_missing_values(
     ]
     comparison.save()
     reopened = read_experiment("grid")
+    # No method on this page has a stored score for either metric.
+    page = reopened.select(datasets="one", methods="a")
+    ax = Figure().subplots()
+    plot_grid(page, metrics=cosine, axes=ax)
+    assert any(t.get_text().endswith("—") for t in ax.texts)
     with pytest.raises(ValueError, match="Ambiguous metric"):
-        reopened.plot(metrics="rte-5")
+        plot_grid(page, metrics="rte-5")
     with pytest.raises(ValueError, match="Unknown metric"):
-        reopened.plot(metrics="rte-50")
-    fig, axes = reopened.plot(
-        datasets=("two", "one"),
-        methods=["b", "a"],
+        plot_grid(reopened.select(), metrics="rte-50")
+    grid = plot_grid(
+        reopened.select(datasets=("two", "one"), methods=["b", "a"]),
         metrics=[cosine, euclidean],
-        show=False,
     )
+    assert grid is not None
+    fig, axes = grid
     try:
         fig.canvas.draw()
         assert [ax.get_title() for ax in axes[0]] == ["b", "a"]
@@ -136,7 +186,9 @@ def test_only_visible_methods_with_different_known_inputs_warn(
     assert not caplog.messages
 
     axes = Figure().subplots(1, 2)
-    saved.plot(datasets="one", axes=axes, labels=np.arange(3), metrics="score")
+    plot_grid(
+        saved.select(datasets="one"), axes=axes, labels=np.arange(3), metrics="score"
+    )
     assert all(ax.collections for ax in axes)
     (warning,) = caplog.messages
     assert "'one'" in warning and "different inputs (a vs b)" in warning
@@ -162,7 +214,7 @@ def test_row_legend_respects_different_saved_targets(comparison, tmp_path):
     ]:
         comparison.results["b"]["one"]["context"].target_suffix = suffix
         left, right = Figure().subplots(1, 2)
-        comparison.plot(datasets="one", axes=[left, right])
+        plot_grid(comparison.select(datasets="one"), axes=[left, right])
         labels = [
             [text.get_text() for text in ax.get_legend().get_texts()]
             if ax.get_legend()
@@ -236,8 +288,11 @@ def test_custom_diagnostics_keep_independent_color_scales(comparison):
 
     comparison.results["b"]["one"]["coords"] *= 10
     fig = Figure()
-    comparison.plot(
-        datasets="one", axes=fig.subplots(1, 2), color_by=Magnitude(), data=np.eye(3)
+    plot_grid(
+        comparison.select(datasets="one"),
+        axes=fig.subplots(1, 2),
+        color_by=Magnitude(),
+        data=np.eye(3),
     )
     assert [bar.get_ylim() for bar in fig.axes[2:]] == [(0, 2), (0, 20)]
 
@@ -251,9 +306,8 @@ def test_themed_experiment_uses_display_labels_without_changing_data(comparison)
 
     style = replace(themes.dark, accent="#e5c879", title_size=19)
     before = plt.rcParams.copy()
-    fig, axes = comparison.plot(
-        datasets=["two", "one"],
-        methods=["b", "a"],
+    grid = plot_grid(
+        comparison.select(datasets=["two", "one"], methods=["b", "a"]),
         theme=style,
         title="Two projections",
         subtitle="Same points in each row",
@@ -262,8 +316,9 @@ def test_themed_experiment_uses_display_labels_without_changing_data(comparison)
         row_titles={"one": "First\nsample"},
         color_by=("rte", {"random_state": 42}),
         data=np.eye(3),
-        show=False,
     )
+    assert grid is not None
+    fig, axes = grid
     try:
         fig.canvas.draw()
         assert axes.shape == (2, 2)
@@ -331,9 +386,9 @@ def test_grid_validates_themes_layout_and_metrics_before_drawing(comparison):
     x = np.eye(3, 2)
     axes = Figure().subplots(1, 2)
     with pytest.raises(ValueError, match="theme"):
-        comparison.plot(datasets="one", axes=axes, theme="unknown")
+        plot_grid(comparison.select(datasets="one"), axes=axes, theme="unknown")
     with pytest.raises(ValueError, match="figure"):
-        comparison.plot(datasets="one", axes=axes, title="Not my figure")
+        plot_grid(comparison.select(datasets="one"), axes=axes, title="Not my figure")
     with pytest.raises(ValueError, match="same number"):
         plot_grid({"A": {"a": x}, "B": {"b": x, "c": x}}, axes=axes)
     with pytest.raises(ValueError, match="Ambiguous metric"):
@@ -353,15 +408,15 @@ def test_grid_validates_themes_layout_and_metrics_before_drawing(comparison):
 
 
 def test_figure_text_wraps_inside_a_single_panel_export(comparison):
-    fig, axes = comparison.plot(
-        datasets="one",
-        methods="a",
+    grid = plot_grid(
+        comparison.select(datasets="one", methods="a"),
         theme="paper",
         title="What does this comparison show?",
         subtitle="What happened to the distances as we changed the settings?",
         footer="Percentages show retained neighbors at k = 15.",
-        show=False,
     )
+    assert grid is not None
+    fig, axes = grid
     try:
         fig.canvas.draw()
         notes = [t for ax in fig.axes if ax is not axes[0, 0] for t in ax.texts]

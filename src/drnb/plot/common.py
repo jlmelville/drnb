@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from typing import TYPE_CHECKING, Literal, overload
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import pandas as pd
@@ -101,255 +101,288 @@ def embedding_frame(
     )
 
 
-@overload
+def _embedding_inputs(result: EmbeddingInput, labels, palette, color_by):
+    """Resolve the data source and colors before choosing how to draw the points."""
+    from drnb.plot.color_helpers import get_ctx_from_embed_result
+    from drnb.plot.colorby import create_color_by
+
+    if labels is not None and palette is None and color_by is None:
+        # The saved palette describes the saved target, not new labels.
+        palette = False
+    diagnostic = create_color_by(color_by) if color_by is not None else None
+    return get_coords(result), get_ctx_from_embed_result(result), palette, diagnostic
+
+
 def plot_embedding(
     result: EmbeddingInput,
     *,
-    backend: Literal["seaborn"] = "seaborn",
     ax: Axes | None = None,
+    fixed: np.ndarray | None = None,
+    labels: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
+    palette: Palette | Literal[False] | None = None,
     legend: bool | Literal["force"] = True,
-    theme: ThemeSpec = "default",
-    colorbar: bool | Callable[[ScalarMappable], object] = True,
     highlight: Highlight | None = None,
     other_color: str | None = DEFAULT_OTHER_COLOR,
     label_centers: bool = False,
     callouts: Sequence[Callout] = (),
-    labels: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
-    data: np.ndarray | None = None,
-    fixed: np.ndarray | None = None,
     color_by: ColorByLike | None = None,
-    palette: Palette | Literal[False] | None = None,
+    data: np.ndarray | None = None,
     vmin: float | None = None,
     vmax: float | None = None,
+    colorbar: bool | Callable[[ScalarMappable], object] = True,
     cex: float | None = None,
     alpha_scale: float | None = None,
-    title: str | None = None,
-    figsize: tuple[float, float] | None = None,
-    pc_axes: bool = False,
-    flipx: bool = False,
-    flipy: bool = False,
-    show_axes: bool = False,
-    equal_axes: bool = True,
-    show: bool = False,
-) -> Axes: ...
-
-
-@overload
-def plot_embedding(
-    result: EmbeddingInput,
-    *,
-    backend: Literal["plotly"],
-    legend: bool = True,
-    hover: list[str] | None = None,
-    renderer: str = "jupyterlab",
-    clickable: bool = False,
-    clickable_n_neighbors: int = 15,
-    clickable_metric: str = "euclidean",
-    labels: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
-    data: np.ndarray | None = None,
-    fixed: np.ndarray | None = None,
-    color_by: ColorByLike | None = None,
-    palette: Palette | Literal[False] | None = None,
-    vmin: float | None = None,
-    vmax: float | None = None,
-    cex: float | None = None,
-    alpha_scale: float | None = None,
-    title: str | None = None,
-    figsize: tuple[float, float] | None = None,
-    pc_axes: bool = False,
-    flipx: bool = False,
-    flipy: bool = False,
-    show_axes: bool = False,
-    equal_axes: bool = True,
-    show: bool = False,
-) -> go.Figure | go.FigureWidget: ...
-
-
-def plot_embedding(
-    result: EmbeddingInput,
-    *,
-    backend: Literal["seaborn", "plotly"] = "seaborn",
-    ax: Axes | None = None,
-    labels: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
-    data: np.ndarray | None = None,
-    fixed: np.ndarray | None = None,
-    color_by: ColorByLike | None = None,
-    palette: Palette | Literal[False] | None = None,
-    legend: bool | Literal["force"] = True,
-    vmin: float | None = None,
-    vmax: float | None = None,
-    cex: float | None = None,
-    alpha_scale: float | None = None,
-    title: str | None = None,
-    figsize: tuple[float, float] | None = None,
     pc_axes: bool = False,
     flipx: bool = False,
     flipy: bool = False,
     show_axes: bool = False,
     equal_axes: bool = True,
     theme: ThemeSpec = "default",
-    colorbar: bool | Callable[[ScalarMappable], object] = True,
-    highlight: Highlight | None = None,
-    other_color: str | None = DEFAULT_OTHER_COLOR,
-    label_centers: bool = False,
-    callouts: Sequence[Callout] = (),
-    hover: list[str] | None = None,
-    renderer: str = "jupyterlab",
-    clickable: bool = False,
-    clickable_n_neighbors: int = 15,
-    clickable_metric: str = "euclidean",
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
     show: bool = False,
-) -> Axes | go.Figure | go.FigureWidget:
-    """Draw one embedding as a static or interactive scatter plot.
+) -> Axes:
+    """Draw one embedding on Matplotlib axes.
 
     Parameters
     ----------
     result : ndarray or mapping
         Coordinates of shape (n_points, 2), a pipeline result or a saved fit.
-    backend : {"seaborn", "plotly"}, default "seaborn"
-        Use Matplotlib through Seaborn or create an interactive Plotly figure.
     ax : Axes, optional
-        Existing Matplotlib panel for a static plot.
+        Existing panel to draw on. By default, create a new figure.
+    fixed : ndarray, optional
+        Align the display to these reference coordinates by translation,
+        rotation and possible reflection. Points must match in order.
+        Diagnostics use the original coordinates.
     labels : array-like or DataFrame, optional
         Labels in point order. Defaults to the saved target. For a table,
         the last column determines the colors.
-    data : ndarray, optional
-        Input features for diagnostics. Read from the result when needed.
-    fixed : ndarray, optional
-        Align the display to these reference coordinates by translation,
-        rotation and possible reflection. Both arrays must have the same
-        points in the same order. Diagnostics use the original coordinates.
-    color_by : str, tuple or callable, optional
-        Diagnostic to compute instead of coloring by label. Use "nbrpres",
-        "rte", "lid", "ko", "so", (name, options), or a function accepting
-        (data, labels, coords, context) and returning one value per point.
     palette : str, sequence, mapping or False, optional
         Palette name, colors or label-to-color mapping. False ignores the
         saved palette, as does supplying new labels.
     legend : bool or "force", default True
-        Show the legend. Use "force" to keep large legends on static plots.
+        Show the legend. Use "force" to keep large legends.
+    highlight : sequence or mapping, optional
+        Labels to draw in front, optionally mapped to colors. Use the
+        stored label type, e.g. ["3", "5"] for MNIST.
+    other_color : color or None, default "#b8c5cf"
+        Color of unselected points when highlighting. None hides them.
+    label_centers : bool, default False
+        Write each visible group name at its coordinate-wise median.
+    callouts : sequence of Callout, optional
+        Annotate subsets using Boolean masks in the original point order.
+    color_by : str, tuple or callable, optional
+        Color by a diagnostic instead of class labels. Choose "nbrpres",
+        "rte", "lid", "ko" or "so", or pass (name, options). A callable
+        receives (data, labels, coords, context) and returns one value per
+        point. Incompatible with highlight and label_centers.
+    data : ndarray, optional
+        Input features for diagnostics. Read from the result when needed.
     vmin, vmax : float, optional
-        Limits of the diagnostic color scale.
+        Lower and upper limits of the diagnostic color scale.
+    colorbar : bool or callable, default True
+        Show a diagnostic colorbar or pass a function to place the
+        Matplotlib ScalarMappable on custom axes.
     cex : float, optional
-        Marker area in square points for static plots. Plotly uses its
-        square root as the marker diameter in pixels.
+        Marker area in square points. Estimated from the point count and
+        the shorter side of the initial panel.
     alpha_scale : float, optional
-        Opacity from 0 to 1. Missing marker settings depend on point count
-        and, for static plots, the initial panel dimensions.
-    title : str, optional
-        Panel heading. A diagnostic can supply a default heading.
-    figsize : pair of float, optional
-        Width and height in inches. Plotly uses 100 pixels per inch.
+        Marker opacity from 0 to 1. Estimated from marker area, panel
+        size and point count. Either marker setting can be overridden.
     pc_axes : bool, default False
-        Project the display onto the first two principal components.
+        Project onto the first two principal components after alignment.
     flipx, flipy : bool, default False
         Reflect the displayed x or y coordinates after projection.
     show_axes : bool, default False
-        Draw axes and tick labels.
+        Show axis lines, tick marks and tick labels.
     equal_axes : bool, default True
-        Keep the same physical scale on both axes.
-    theme : {"default", "paper", "dark"} or Theme, optional
-        Static plot style, independent of the class palette.
-    colorbar : bool or callable, default True
-        Show a static diagnostic colorbar or pass a function to place
-        the Matplotlib ScalarMappable on custom axes.
-    highlight : sequence or mapping, optional
-        Labels to draw in front on a static plot, optionally mapped to
-        colors. Use with labels instead of a diagnostic.
-    other_color : color or None, default "#b8c5cf"
-        Background color for unselected points. None hides them.
-    label_centers : bool, default False
-        Label group medians on a static plot.
-    callouts : sequence of Callout, optional
-        Annotate subsets on a static plot using masks in original row order.
-    hover : list of str, optional
-        Target columns to show in Plotly tooltips.
-    renderer : str, default "jupyterlab"
-        Plotly renderer for immediate display.
-    clickable : bool, default False
-        With Plotly and a dataset context, click to highlight neighbors.
-    clickable_n_neighbors : int, default 15
-        Number of input neighbors to highlight.
-    clickable_metric : str, default "euclidean"
-        Input distance metric for the clickable plot.
+        Use the same physical scale on both axes. False fills the panel.
+    theme : {"default", "paper", "dark"} or Theme, default "default"
+        Style the background and text independently of the class palette.
+    title : str, optional
+        Panel heading. A diagnostic can supply a default heading.
+    figsize : pair of float, optional
+        Width and height in inches for a new figure.
     show : bool, default False
-        Display a standalone plot immediately.
+        Display the standalone plot immediately.
 
     Returns
     -------
-    matplotlib.axes.Axes or plotly.graph_objects.Figure or FigureWidget
-        Editable panel, interactive plot or clickable widget.
+    matplotlib.axes.Axes
+        The panel containing the embedding.
+
+    See Also
+    --------
+    plot_grid : Compare several embeddings side by side.
+    plot_interactive : Explore an embedding in Plotly.
 
     Examples
     --------
     >>> xy = np.array([[0, 0], [1, 0], [0, 1]])
     >>> ax = plot_embedding(xy, labels=np.array(["A", "B", "B"]), theme="paper")
     """
-    from drnb.plot.color_helpers import get_ctx_from_embed_result
-    from drnb.plot.colorby import create_color_by
-    from drnb.plot.factory import plotter_class
+    from drnb.plot.seaborn import SeabornPlotter
 
-    coords = get_coords(result)
-    ctx = get_ctx_from_embed_result(result)
-    if labels is not None and palette is None and color_by is None:
-        # The saved palette describes the saved target, not new labels.
-        palette = False
-    if backend == "seaborn":
-        if (
-            hover is not None
-            or clickable
-            or renderer != "jupyterlab"
-            or clickable_n_neighbors != 15
-            or clickable_metric != "euclidean"
-        ):
-            raise ValueError(
-                "Hover, click and renderer options require backend='plotly'"
-            )
-        options = dict(
-            theme=theme,
-            colorbar=colorbar,
-            highlight=highlight,
-            other_color=other_color,
-            label_centers=label_centers,
-            callouts=callouts,
-        )
-    else:
-        if (
-            theme != "default"
-            or colorbar is not True
-            or highlight is not None
-            or label_centers
-            or callouts
-            or legend == "force"
-            or other_color != DEFAULT_OTHER_COLOR
-        ):
-            raise ValueError("Static styling and annotations require backend='seaborn'")
-        options = dict(
-            hover=hover,
-            renderer=renderer,
-            clickable=clickable,
-            clickable_n_neighbors=clickable_n_neighbors,
-            clickable_metric=clickable_metric,
-        )
-    plotter = plotter_class(backend)(
-        color_by=create_color_by(color_by) if color_by is not None else None,
+    coords, ctx, palette, diagnostic = _embedding_inputs(
+        result, labels, palette, color_by
+    )
+    plotter = SeabornPlotter(
         palette=palette,
         legend=legend,
+        highlight=highlight,
+        other_color=other_color,
+        label_centers=label_centers,
+        callouts=callouts,
+        color_by=diagnostic,
         vmin=vmin,
         vmax=vmax,
+        colorbar=colorbar,
         cex=cex,
         alpha_scale=alpha_scale,
-        title=title,
-        figsize=figsize,
         pc_axes=pc_axes,
         flipx=flipx,
         flipy=flipy,
         show_axes=show_axes,
         equal_axes=equal_axes,
+        theme=theme,
+        title=title,
+        figsize=figsize,
         show=show,
-        **options,
     )
     return plotter.plot(coords, data, labels, ctx, ax, fixed=fixed)
+
+
+def plot_interactive(
+    result: EmbeddingInput,
+    *,
+    fixed: np.ndarray | None = None,
+    labels: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
+    palette: Palette | Literal[False] | None = None,
+    legend: bool = True,
+    color_by: ColorByLike | None = None,
+    data: np.ndarray | None = None,
+    vmin: float | None = None,
+    vmax: float | None = None,
+    cex: float | None = None,
+    alpha_scale: float | None = None,
+    pc_axes: bool = False,
+    flipx: bool = False,
+    flipy: bool = False,
+    show_axes: bool = False,
+    equal_axes: bool = True,
+    title: str | None = None,
+    figsize: tuple[float, float] | None = None,
+    hover: list[str] | None = None,
+    renderer: str = "jupyterlab",
+    clickable: bool = False,
+    clickable_n_neighbors: int = 15,
+    clickable_metric: str = "euclidean",
+    show: bool = False,
+) -> go.Figure | go.FigureWidget:
+    """Explore one embedding in Plotly, optionally highlighting neighbors on click.
+
+    Parameters
+    ----------
+    result : ndarray or mapping
+        Coordinates of shape (n_points, 2), a pipeline result or a saved fit.
+    fixed : ndarray, optional
+        Align the display to these reference coordinates by translation,
+        rotation and possible reflection. Points must match in order.
+        Diagnostics use the original coordinates.
+    labels : array-like or DataFrame, optional
+        Labels in point order. Defaults to the saved target. For a table,
+        the last column determines the colors.
+    palette : str, sequence, mapping or False, optional
+        Palette name, colors or label-to-color mapping. False ignores the
+        saved palette, as does supplying new labels.
+    legend : bool, default True
+        Show the class legend.
+    color_by : str, tuple or callable, optional
+        Color by a diagnostic instead of class labels. Choose "nbrpres",
+        "rte", "lid", "ko" or "so", or pass (name, options). A callable
+        receives (data, labels, coords, context) and returns one value per
+        point.
+    data : ndarray, optional
+        Input features for diagnostics. Read from the result when needed.
+    vmin, vmax : float, optional
+        Lower and upper limits of the diagnostic color scale.
+    cex : float, optional
+        Marker size. Plotly uses its square root as the diameter in pixels.
+        The default depends on the number of points.
+    alpha_scale : float, optional
+        Marker opacity from 0 to 1. Defaults to an estimate based on point count.
+    pc_axes : bool, default False
+        Project onto the first two principal components after alignment.
+    flipx, flipy : bool, default False
+        Reflect the displayed x or y coordinates after projection.
+    show_axes : bool, default False
+        Show axis lines, tick marks and tick labels.
+    equal_axes : bool, default True
+        Use the same physical scale on both axes.
+    title : str, optional
+        Panel heading. A diagnostic can supply a default heading.
+    figsize : pair of float, optional
+        Width and height in inches, converted at 100 pixels per inch.
+    hover : list of str, optional
+        Columns from the labels DataFrame to show in tooltips.
+    renderer : str, default "jupyterlab"
+        Plotly renderer for immediate display of a regular figure.
+    clickable : bool, default False
+        Click a point to highlight its neighbors in the input space.
+        Requires a result with dataset context, saved neighbors and a
+        widget-capable notebook.
+    clickable_n_neighbors : int, default 15
+        Number of input neighbors to highlight.
+    clickable_metric : str, default "euclidean"
+        Input distance metric for the neighbor search.
+    show : bool, default False
+        Display immediately. Assign the return value to avoid displaying
+        the figure twice in a notebook.
+
+    Returns
+    -------
+    plotly.graph_objects.Figure or FigureWidget
+        An editable figure, or a widget when clickable=True and the
+        requested neighbors are available.
+
+    See Also
+    --------
+    plot_embedding : Draw a single Matplotlib panel.
+    plot_grid : Compare several embeddings side by side.
+
+    Examples
+    --------
+    >>> xy = np.array([[0, 0], [1, 0], [0, 1]])
+    >>> fig = plot_interactive(xy, labels=np.array(["A", "B", "B"]))
+    """
+    from drnb.plot.plotly import PlotlyPlotter
+
+    coords, ctx, palette, diagnostic = _embedding_inputs(
+        result, labels, palette, color_by
+    )
+    plotter = PlotlyPlotter(
+        palette=palette,
+        legend=legend,
+        color_by=diagnostic,
+        vmin=vmin,
+        vmax=vmax,
+        cex=cex,
+        alpha_scale=alpha_scale,
+        pc_axes=pc_axes,
+        flipx=flipx,
+        flipy=flipy,
+        show_axes=show_axes,
+        equal_axes=equal_axes,
+        title=title,
+        figsize=figsize,
+        hover=hover,
+        renderer=renderer,
+        clickable=clickable,
+        clickable_n_neighbors=clickable_n_neighbors,
+        clickable_metric=clickable_metric,
+        show=show,
+    )
+    return plotter.plot(coords, data, labels, ctx, fixed=fixed)
 
 
 def plot_grid(
@@ -397,10 +430,11 @@ def plot_grid(
     Parameters
     ----------
     rows : mapping
-        Each key names a row. Its value maps panel headings to pipeline
-        results, saved fits or arrays of shape (n_points, 2). Insertion
-        order determines layout. Give each row the same number of entries.
-        Use None for a missing panel. Matching headings appear only once.
+        Use exp.select() or supply your own rows. Each key names a row.
+        Its value maps panel headings to pipeline results, saved fits
+        or arrays of shape (n_points, 2). Insertion order determines
+        layout. Give each row the same number of entries. Use None for
+        a missing panel. Matching headings appear only once.
     align : bool, default True
         Translate, rotate and, if helpful, reflect each embedding to match
         the first in its row. Points must correspond in the same order.
@@ -500,7 +534,8 @@ def plot_grid(
 
     See Also
     --------
-    plot_embedding : Draw a single static or interactive embedding.
+    plot_embedding : Draw a single Matplotlib panel.
+    plot_interactive : Explore an embedding in Plotly.
     plot_paired : Compare two columns of scores across datasets.
 
     Examples
@@ -508,7 +543,7 @@ def plot_grid(
     Compare two existing results with their stored neighbor scores.
 
         rows = {"MNIST": {"t-SNE": tsne_result, "UMAP": umap_result}}
-        fig, axes = plot_grid(rows, metrics="nnp-15", theme="dark")
+        fig, axes = plot_grid(rows, metrics="nnp-15", theme="paper")
 
     To see the original orientation of two coordinate arrays, turn off
     alignment.
@@ -519,25 +554,22 @@ def plot_grid(
     >>> axes.shape
     (1, 2)
     """
-    from drnb.experiment.report import plot_rows
+    import matplotlib.pyplot as plt
 
-    def result(value: EmbeddingInput | None):
-        if value is None or isinstance(value, Mapping):
-            return value
-        return {"coords": get_coords(value)}
+    from drnb.experiment.persistence import has_coordinates
+    from drnb.experiment.report import grid_scores, warn_if_inputs_differ
+    from drnb.plot import themes
+    from drnb.plot.grid import grid_axes, plot_row
 
-    return plot_rows(
-        [
-            (name, list(row), [result(r) for r in row.values()])
-            for name, row in rows.items()
-        ],
-        theme=theme,
-        title=title,
-        subtitle=subtitle,
-        footer=footer,
-        metrics=metrics,
-        metric_format=metric_format,
-        align=align,
+    widths = {len(row) for row in rows.values()}
+    if len(widths) != 1 or 0 in widths:
+        raise ValueError(
+            "Supply a non-empty grid with the same number of panels in each row"
+        )
+    scores = grid_scores(rows, metrics)
+    first_headings = list(next(iter(rows.values())))
+    shared_headings = all(list(row) == first_headings for row in rows.values())
+    options = dict(
         labels=labels,
         palette=palette,
         legend=legend,
@@ -557,13 +589,59 @@ def plot_grid(
         flipy=flipy,
         show_axes=show_axes,
         equal_axes=equal_axes,
-        row_titles=row_titles,
-        column_titles=column_titles,
-        grid_color=grid_color,
-        axes=axes,
-        figsize=figsize,
-        show=show,
     )
+    owns_figure = axes is None
+    style = themes.resolve(theme)
+    if grid_color is None:
+        grid_color = "" if style.row_dividers else style.rule
+    with themes.context(style):
+        fig, axes = grid_axes(
+            len(rows),
+            len(first_headings),
+            axes,
+            figsize,
+            theme=style,
+            title=title,
+            subtitle=subtitle,
+            footer=footer,
+        )
+        try:
+            for i, (dataset, row) in enumerate(rows.items()):
+                visible = [
+                    None if isinstance(r, Mapping) and not has_coordinates(r) else r
+                    for r in row.values()
+                ]
+                warn_if_inputs_differ(
+                    dataset,
+                    {
+                        name: r
+                        for name, r in zip(row, visible, strict=True)
+                        if isinstance(r, Mapping)
+                    },
+                )
+                plot_row(
+                    axes[i],
+                    (row_titles or {}).get(dataset, dataset),
+                    visible,
+                    headings=[(column_titles or {}).get(m, m) for m in row]
+                    if i == 0 or not shared_headings
+                    else None,
+                    scores=scores[i],
+                    align=align,
+                    grid_color=grid_color,
+                    theme=style,
+                    metric_format=metric_format,
+                    options=options,
+                )
+        except Exception:
+            if owns_figure:
+                plt.close(fig)
+            raise
+
+    if show:
+        plt.show()
+        return None
+    return fig, axes
 
 
 def plot_recipe(
@@ -652,7 +730,7 @@ def result_plot(
     if plot_type == "sns":
         return plot_embedding(embed_result, show=show, **kwargs)
     if plot_type == "plotly":
-        fig = plot_embedding(embed_result, backend="plotly", show=show, **kwargs)
+        fig = plot_interactive(embed_result, show=show, **kwargs)
         # Returning a displayed figure would render it twice at the end of a cell.
         return None if show else fig
     raise ValueError(f"Unknown plot_type {plot_type}")

@@ -14,6 +14,7 @@ from drnb.eval.base import EvalResult
 from drnb.experiment import Experiment, merge_experiments, read_experiment
 from drnb.experiment.common import expected_eval_labels, param_signature
 from drnb.experiment.persistence import LazyResult
+from drnb.plot import plot_grid
 
 
 def _install_dummy_pipeline(monkeypatch, calls):
@@ -370,7 +371,7 @@ def test_rerun_on_mismatch_and_clear(monkeypatch, tmp_path):
 def test_select_and_plot_one_reopened_result(monkeypatch, tmp_path):
     from matplotlib import pyplot as plt
 
-    from drnb.plot import embedding_frame, plot_embedding
+    from drnb.plot import embedding_frame, plot_interactive
 
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
     exp = Experiment(name="saved", datasets=["toy", "other"])
@@ -392,23 +393,28 @@ def test_select_and_plot_one_reopened_result(monkeypatch, tmp_path):
     other.rename(other.with_suffix(".offline"))
     reopened = read_experiment("saved")
 
-    saved = reopened.results["pca"]["toy"]
+    rows = reopened.select()
+    assert rows["other"]["pca"] is reopened.results["pca"]["other"]
+    saved = rows["toy"]["pca"]
+    assert saved is reopened.results["pca"]["toy"]
     np.testing.assert_array_equal(embedding_frame(saved)[["x", "y"]], coords)
-    fig = plot_embedding(saved, backend="plotly")
+    fig = plot_interactive(saved)
     np.testing.assert_array_equal(fig.data[0].marker.color, [2, 3, 5])
     result = reopened.result("pca", "toy")
     assert isinstance(result, dict) and result["context"].dataset_name == "toy"
     np.testing.assert_array_equal(result["coords"], exp.result("pca", "toy")["coords"])
     scores = reopened.to_df(methods="pca", datasets="toy", metrics="score")
     assert scores.shape == (1, 1) and scores.iloc[0, 0] == 0.5
-    figure, axes = reopened.plot(methods="pca", datasets="toy", show=False)
+    grid = plot_grid(reopened.select(methods="pca", datasets="toy"))
+    assert grid is not None
+    figure, axes = grid
     try:
         assert axes.shape == (1, 1)
         np.testing.assert_array_equal(axes[0, 0].collections[0].get_offsets(), coords)
     finally:
         plt.close(figure)
     with pytest.raises(ValueError, match="Unknown method.*missing"):
-        reopened.plot(methods="missing", show=False)
+        reopened.select(methods="missing")
     with pytest.raises(ValueError, match="Unknown dataset.*typo"):
         reopened.to_df(datasets="typo")
 
@@ -471,9 +477,11 @@ def test_plot_aligns_to_first_available_result(monkeypatch, tmp_path):
         name: {"toy": {"coords": points, "context": EmbedContext("toy", name)}}
         for name, points in [("first", coords), ("second", coords[:, ::-1] + 10)]
     }
-    fig, axes = exp.plot(
-        datasets=["toy"], methods=["missing", "first", "second"], show=False
+    grid = plot_grid(
+        exp.select(datasets=["toy"], methods=["missing", "first", "second"])
     )
+    assert grid is not None
+    fig, axes = grid
     try:
         missing, first, second = axes[0]
         assert missing.texts[0].get_text() == "No result"
@@ -663,7 +671,7 @@ def test_merge_raises_on_method_config_conflict(monkeypatch, tmp_path):
 
 def test_resume_and_replot_keep_scores_with_their_input_rows(monkeypatch, tmp_path):
     from drnb.io.pipeline import create_data_pipeline
-    from drnb.plot import plot_embedding
+    from drnb.plot import plot_interactive
 
     home = tmp_path / "original"
     home.mkdir()
@@ -689,9 +697,9 @@ def test_resume_and_replot_keep_scores_with_their_input_rows(monkeypatch, tmp_pa
     with pytest.raises(ValueError, match="toy"):
         read_experiment("partial").run()
     with pytest.raises(ValueError, match="toy"):
-        saved.plot(show=False, color_by=metric)
+        plot_grid(saved.select(), color_by=metric)
     with pytest.raises(ValueError, match="toy"):
-        plot_embedding(old, backend="plotly", color_by=metric)
+        plot_interactive(old, color_by=metric)
 
     # A new score must use the same rows that produced the saved coordinates.
     saved.add_evaluations([("rpc", {"random_state": 42})])
@@ -710,7 +718,7 @@ def test_resume_and_replot_keep_scores_with_their_input_rows(monkeypatch, tmp_pa
     partial.run()
     assert read_experiment("partial").to_df().iloc[0, 0] == 1
     restored = read_experiment("original").result("pca", "toy")
-    fig = plot_embedding(restored, backend="plotly", color_by=metric)
+    fig = plot_interactive(restored, color_by=metric)
     np.testing.assert_array_equal(fig.data[0].marker.color, np.ones(len(data)))
 
 

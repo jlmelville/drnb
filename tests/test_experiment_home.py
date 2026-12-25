@@ -95,7 +95,7 @@ def test_merged_scores_follow_each_saved_home_without_cached_triplets(
 
 @pytest.mark.parametrize("saved_home", [None, Path(".")])
 def test_legacy_diagnostics_use_the_opened_home(monkeypatch, tmp_path, saved_home):
-    from drnb.plot import plot_embedding
+    from drnb.plot import plot_interactive
 
     rows = np.random.default_rng(84).normal(size=(32, 2))
     for folder, data in (("first", rows), ("second", rows[::-1])):
@@ -111,9 +111,8 @@ def test_legacy_diagnostics_use_the_opened_home(monkeypatch, tmp_path, saved_hom
     reopened = read_experiment("saved")
 
     monkeypatch.chdir(tmp_path / "second")
-    fig = plot_embedding(
+    fig = plot_interactive(
         reopened.result("pca", "toy"),
-        backend="plotly",
         color_by=("rte", {"random_state": 42}),
     )
     np.testing.assert_array_equal(fig.data[0].marker.color, np.ones(len(rows)))

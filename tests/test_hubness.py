@@ -116,7 +116,7 @@ def test_diagnostic_colors_use_the_requested_graph_without_loading_features(tmp_
 
     from drnb.embed.pipeline import diag_plots
     from drnb.neighbors.compute import get_exact_neighbors
-    from drnb.plot import plot_embedding
+    from drnb.plot import plot_interactive
 
     data = np.random.default_rng(432).normal(size=(40, 3))
     get_exact_neighbors("toy", 16, metric="cosine", data=data, drnb_home=tmp_path)
@@ -130,5 +130,5 @@ def test_diagnostic_colors_use_the_requested_graph_without_loading_features(tmp_
     expected = {"ko": edges.sum(axis=0), "so": (edges & edges.T).sum(axis=0)}
     specs = {spec[0]: spec for spec in diag_plots("cosine") if isinstance(spec, tuple)}
     for name, counts in expected.items():
-        fig = plot_embedding(result, backend="plotly", color_by=specs[name])
+        fig = plot_interactive(result, color_by=specs[name])
         np.testing.assert_allclose(fig.data[0].marker.color, counts / 15)
