@@ -1,26 +1,24 @@
 # drnb
 
-I use drnb to compare dimensionality reduction methods across datasets. I can prepare
-the data once, reuse the same nearest neighbors and initialization where possible,
-then compare the embeddings with plots and quality measures.
+Notebooks and Python code for comparing dimensionality reduction methods. Prepare a dataset
+once, reuse the same nearest neighbors and initialization where possible, and compare the
+embeddings using plots and various measures of embedding quality.
 
-How well do two methods unroll a Swiss roll?
+To avoid frightening you too quickly, here are the reassuring sights of t-SNE and UMAP applied to
+the MNIST and Fashion-MNIST datasets as an example of the sort of output you can expect:
 
-![The same points form a spiral in PCA and a long strip in Isomap. The colors run from purple at the inner end of the roll to yellow at the outer end.](docs/images/swiss-roll.png)
+![Mean overlap of the 15 nearest neighbors before and after embedding. On MNIST, t-SNE retained
+34.9% and UMAP 11.9%. On Fashion-MNIST, t-SNE retained 32.6% and
+UMAP 13.3%.](docs/images/mnist-fashion.png)
 
-PCA gives us a nice view down the end of the roll. But if you wanted to see
-how far apart two points are *along* the sheet, I'd go with Isomap here.
-The colors show where each point started on the spiral. Neither method saw
-the colors.
-
-[Read the experiments](https://jlmelville.github.io/drnb/) or reproduce this comparison below.
+The captions below each plot show what fraction of each point's 15 nearest neighbors in the
+original space are still among its 15 nearest neighbors in 2D. On average, t-SNE manages about five
+out of the 15 and UMAP about two. More exotic datasets, methods and evaluations await you within
+the repo.
 
 ## Installing
 
-Use [uv](https://docs.astral.sh/uv/) from a clone of this repository. The core
-uses Python 3.13 and looks for the plugin directories in the checkout.
-The history includes a lot of notebook output. If you only want the current
-version, a shallow clone saves downloading the older versions.
+The core of **drnb** uses Python 3.13 and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone --depth 1 https://github.com/jlmelville/drnb.git
@@ -28,89 +26,107 @@ cd drnb
 uv sync --locked
 ```
 
-## First embedding
+A shallow clone avoids downloading older versions of the notebooks. Omit `--depth 1` if you want
+the full Git history (you don't).
 
-Run this from the repository root with just the core install. It generates
-1,500 points in three dimensions and writes `swiss-roll.png` in the current
-directory. You can also run the Python part in a notebook with the project's
-`.venv` as your kernel.
+Before starting Jupyter, set [`DRNB_HOME`](docs/environment-variables.md) to an existing directory
+where you'd like **drnb** to put the datasets and results:
 
 ```bash
-uv run --locked python - <<'PY'
-import matplotlib.pyplot as plt
-
-from drnb.embed.pipeline import embed
-from drnb.synthetic import swissroll
-
-x, target = swissroll(n=1_500, seed=42)
-pca = embed(x, "pca")
-iso = embed(x, "isomap", params={"n_neighbors": 10})
-
-fig, axes = plt.subplots(1, 2, figsize=(10, 3.2), width_ratios=[1, 2.3])
-for ax, coords, title in zip(axes, (pca, iso), ("PCA", "Isomap")):
-    ax.scatter(*coords.T, c=target["phi"], cmap="viridis", s=11, linewidths=0)
-    ax.set_title(title, fontsize=14, weight="bold", color="#26334a")
-    ax.set_aspect("equal", adjustable="datalim")
-    ax.set_axis_off()
-fig.tight_layout(pad=1.6)
-fig.savefig("swiss-roll.png", dpi=140)
-PY
+export DRNB_HOME="$HOME/drnb-data"
+mkdir -p "$DRNB_HOME"
 ```
 
-Try changing `n_neighbors`. What happens when a point on one turn of the
-spiral can reach across to the next turn? The [synthetic data guide](docs/synthetic.md)
-shows how to get the coordinates of the unrolled sheet for comparison.
+Use the project's `.venv` as your [Jupyter kernel](docs/notebook-site.md#running-notebooks).
 
 ## Importing data
 
-For the notebook walkthrough, set [`DRNB_HOME`](docs/environment-variables.md)
-to a fresh directory before starting Jupyter. Use the same home and kernel
-for all three notebooks.
+You only need to run the [data-pipeline](notebooks/data-pipeline) notebook for each dataset once.
+As well as the data and labels, **drnb** saves the nearest neighbors and a sample of triplets
+used to evaluate the embedding.
 
-1. Run [Iris](notebooks/data-pipeline/iris.ipynb) and [s1k](notebooks/data-pipeline/s1k.ipynb)
-   to save features, labels, neighbors and triplets with `create_default_pipeline()`.
-   These examples keep datasets that are already listed.
-2. Run [Experiments](notebooks/basics/experiments.ipynb) to compare PCA and
-   random projection on both datasets. The notebook starts a new experiment,
-   clears its Iris PCA result and resumes it. Keep the printed experiment name.
+To start with, run [Iris](notebooks/data-pipeline/iris.ipynb) and
+[s1k](notebooks/data-pipeline/s1k.ipynb). Then run
+[Experiments](notebooks/basics/experiments.ipynb) to compare PCA and random projection on both
+datasets. The core install is all you need for this.
 
-If the features or row order change, use a new dataset name and start a new
-experiment. Replacing data under an existing name requires refreshing the
-graphs, triplets and labels together. See [prepared datasets](docs/prepared-data.md)
-and [sharing data between computers](docs/shared-data.md).
+## Comparing t-SNE and UMAP
 
-## Embedding
+To reproduce the plot at the top of the page, run the [MNIST](notebooks/data-pipeline/mnist.ipynb)
+and [Fashion-MNIST](notebooks/data-pipeline/fashion.ipynb) notebooks. These download the data from
+OpenML and calculate the nearest neighbors.
 
-Use `embed` for one method on an array, `create_pipeline` for a prepared
-dataset and `Experiment` to save a comparison you can resume.
-[Reopen a comparison](docs/experiment-checkpointing.md) with
-`read_experiment(name)` or `read_experiment(name, drnb_home=folder)`.
-You can [add a score](docs/experiment-checkpointing.md#adding-a-score) without
-refitting if you keep the method and existing evaluations unchanged.
+UMAP comes with the core install. The first time you run t-SNE, `uv` sets up
+[openTSNE](plugins/tsne) in its own Python environment.
 
-See [comparison grids and themes](docs/comparison-plots.md),
-[plot options](notebooks/basics/plot-options.ipynb) and the
-[embedding examples](notebooks/embed-pipeline). To try the optional merge in
-the Experiments notebook, prepare [Penguins](notebooks/data-pipeline/penguins.ipynb),
-install the t-SNE plugin and set `run_penguins = True` in the final section.
+Run the following in a notebook using the same `DRNB_HOME`.
 
-## Optional packages
+```python
+from drnb.embed.pipeline import standard_pipeline
+from drnb.plot import plot_grid
 
-Some methods need conflicting dependencies. Run `./scripts/install.sh` from
-the checkout to install the core and set up plugins in separate environments.
-Check the summary for any plugins that couldn't be installed. See the
-[installer options](docs/maintenance.md#installation-policy) for reinstalling
-individual plugins. The optional ncvis plugin doesn't work on ARM Macs.
+tsne = standard_pipeline(
+    "tsne", params={"random_state": 42, "n_jobs": 4}, extra_plot=False
+)
+umap = standard_pipeline("umap", params={"random_state": 42}, extra_plot=False)
 
-For new exact Euclidean and cosine searches, drnb tries a prepared
-[TorchKNN](nn-plugins/torchknn/README.md) runner first. [Faiss](nn-plugins/faiss/README.md)
-is optional. You can reuse saved neighbor graphs without installing either.
-On macOS, [check older Annoy builds and cosine graphs](docs/prepared-data.md#neighbor-graphs)
-before reusing them.
+rows = {
+    "MNIST": {"t-SNE": tsne.run("mnist"), "UMAP": umap.run("mnist")},
+    "Fashion-MNIST": {"t-SNE": tsne.run("fashion"), "UMAP": umap.run("fashion")},
+}
+```
+
+To plot the results:
+
+```python
+fig, axes = plot_grid(
+    rows,
+    theme="dark",
+    palette="pastel",
+    legend="row",
+    align=True,
+    adaptive_points=True,
+    metrics="nnp-15",
+    metric_format="15-NN overlap   {value:.1%}",
+    figsize=(9.5, 7),
+)
+```
+
+## Dimensionality Reduction Packages
+
+Where possible, **drnb** uses the original implementations of the dimensionality reduction
+methods. Unfortunately, getting all these packages to coexist in one Python environment proved
+to be a bit much. A few methods run in the core environment and the rest run as plugins in
+separate Python environments.
+
+Run `./scripts/install.sh` to install all the plugins in one go or
+[select individual plugins](docs/maintenance.md#installation-policy). Some plugins use an older
+version of Python than the core. I recommend using [pyenv](https://github.com/pyenv/pyenv) to keep
+things straight.
+
+### Nearest Neighbors
+
+Nearest neighbor search is often the bottleneck in these methods. The data pipeline calculates
+exact nearest neighbors by default. I usually use a GPU for this, but you don't need one.
+
+For exact Euclidean and cosine searches, **drnb** tries [TorchKNN](nn-plugins/torchknn/README.md)
+first, then [Faiss](nn-plugins/faiss/README.md), skipping any plugins you haven't installed.
+If neither is available, it uses one of the built-in CPU methods.
+
+I've had varying degrees of success with Faiss, mainly due to me using an elderly unsupported
+GPU. On the CPU, I suspect approximate nearest neighbor search with PyNNDescent is perfectly good
+for most datasets.
 
 ## Documentation
 
-- [Running notebooks and using Plotly](docs/notebook-site.md#running-notebooks)
-- [Previewing and publishing the notebook site](docs/notebook-site.md#local-setup)
-- [Embedding plugin protocol](docs/plugin-protocol.md) and [nearest-neighbor plugin protocol](docs/nn-plugin-protocol.md)
-- [Development checks](docs/maintenance.md#linting-and-type-checking) and [notebook checks](docs/maintenance.md#checking-notebooks)
+The [basics](notebooks/basics) notebooks cover most of how to get going. See also the guides to
+[comparing embeddings](docs/comparison-plots.md), [prepared datasets](docs/prepared-data.md) and
+[saving and resuming experiments](docs/experiment-checkpointing.md).
+
+The [embed-pipeline](notebooks/embed-pipeline) notebooks show how different embedding methods
+are adapted to work in **drnb** to give a more uniform interface.
+
+More elaborate comparisons and investigations are in the [articles](notebooks/articles)
+notebooks. You can also [read the articles online](https://jlmelville.github.io/drnb/).
+
+See the [docs](docs) folder for other documentation.
