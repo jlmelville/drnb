@@ -81,8 +81,9 @@ Use JSON `null` to disable repulsion.
 
 The runner requests one `projection_method` (default `"MAP"`) and uses
 `multiscale=True` by default. Set `multiscale=False` for the single-time
-scaffold. Leave `projection_methods` unset and `cache` disabled. This keeps
-the fit from generating additional projections. Earlier versions always
+scaffold. Leave `projection_methods` unset to keep the fit from generating
+additional projections. The runner passes `cache` through to TopOMetry when
+supplied. Earlier versions always
 used the multiscale scaffold, even when the request specified `False`.
 
 ### t-SNE initialization and optimization

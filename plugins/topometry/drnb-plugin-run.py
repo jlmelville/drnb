@@ -24,13 +24,11 @@ def run_topometry(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
         raise ValueError(
             "Leave projection_methods unset and select one projection_method"
         )
-    if params.get("cache", False) is not False:
-        raise ValueError("The TopOMetry runner requires cache=False")
-    params.update(projection_methods=None, cache=False)
+    params["projection_methods"] = None
 
     x = np.load(resolve_x_path(req), allow_pickle=False)
     if "min_eigs" not in params:
-        # TopOMetry 1.1 requires this to be strictly below min(X.shape).
+        # TopOMetry’s default of 128 can exceed the input dimensions.
         min_eigs = max(1, min(min(x.shape) - 1, 128))
         log(f"Setting min_eigs to {min_eigs}")
         params["min_eigs"] = min_eigs
