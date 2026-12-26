@@ -151,6 +151,7 @@ jobs:
           - name: trimap
             workspace: plugins/trimap
             python: "3.13.14"
+            cache_suffix: trimap-portable-annoy
           - name: tsne
             workspace: plugins/tsne
             python: "3.13.14"
@@ -160,6 +161,7 @@ jobs:
           - name: annoy
             workspace: nn-plugins/annoy
             python: "3.13.14"
+            cache_suffix: annoy-portable
           - name: hnsw
             workspace: nn-plugins/hnsw
             python: "3.13.14"
@@ -193,6 +195,8 @@ jobs:
         env:
           # Cached wheels must run on runners with different CPU features.
           HNSWLIB_NO_NATIVE: "1"
+          # Annoy and TriMap both build Annoy with -march=native by default.
+          ANNOY_COMPILER_ARGS: "-O3,-std=c++14,-DANNOYLIB_MULTITHREADED_BUILD,-include,functional"
         run: uv sync --locked --python "${PYTHON_VERSION}"
 
       - name: Type-check t-SNE against its plugin environment
