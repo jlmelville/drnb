@@ -155,14 +155,15 @@ def _score_caption(label: str, value: float | None, template: str | None) -> str
         score = "—" if value is None else f"{value:.1%}"
         return f"{label}   {score}"
 
-    match = re.fullmatch(r"(rte|rpc)-(\d+)-(.+)", label)
+    match = re.fullmatch(r"(rte|rpc|rpc-spearman)-(\d+)-(.+)", label)
     if match:
         kind, count, metric = match.groups()
         distance = "" if metric == "euclidean" else f", {metric.replace('-to-', ' → ')}"
         if kind == "rte":
             score = "—" if value is None else f"{value:.1%}"
             return f"Triplet accuracy ({count} per point{distance})  {score}"
-        label = f"Pair correlation ({count} triplets per point{distance})"
+        name = "Spearman" if kind == "rpc-spearman" else "Pair"
+        label = f"{name} correlation ({count} triplets per point{distance})"
 
     score = "—" if value is None else f"{value:.3f}"
     return f"{label}  {score}"

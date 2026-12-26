@@ -4,6 +4,7 @@ from numpy.testing import assert_array_equal
 
 from drnb.embed.context import EmbedContext
 from drnb.embed.pipeline import EmbedPipelineExporter
+from drnb.eval.factory import create_evaluators
 from drnb.eval.rpc import RandomPairCorrelEval, random_pair_correl_eval, random_pairv
 from drnb.eval.rte import RandomTripletEval, random_triplet_eval, random_triplet_evalv
 from drnb.triplets import TripletsRequest, find_precomputed_triplets, write_triplets
@@ -15,6 +16,31 @@ IDX = np.array([[[1, 2]], [[0, 2]], [[1, 0]]])
 
 def distances(x, idx):
     return np.abs(x[:, None, :] - x[idx, 0])
+
+
+def test_rpc_ranks_all_sampled_distances_together_with_average_ranks_for_ties():
+    data = np.array([[0.0], [1.0], [5.0]])
+    coords = np.arange(3.0)[:, None]
+    # The three edges, each sampled twice, have lengths (1, 4, 5) and (1, 1, 2).
+    pearson = 5 / np.sqrt(52)
+    assert random_pair_correl_eval(data, coords, triplets=IDX) == pytest.approx(pearson)
+    assert random_pair_correl_eval(
+        data, coords, triplets=IDX, method="pearson"
+    ) == pytest.approx(pearson)
+
+    result = random_pair_correl_eval(
+        data, coords, triplets=IDX, method="spearman", return_triplets=True
+    )
+    assert isinstance(result, tuple)
+    rho, idx, original = result
+    assert rho == pytest.approx(np.sqrt(3) / 2)
+    assert_array_equal(idx, IDX)
+    assert_array_equal(original, distances(data, IDX))
+
+
+def test_rpc_rejects_unknown_correlation_before_running():
+    with pytest.raises(ValueError, match="pearson.*spearman"):
+        create_evaluators(("rpc", {"method": "kendall"}))
 
 
 @pytest.fixture

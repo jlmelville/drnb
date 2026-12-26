@@ -100,6 +100,22 @@ identical pairs, score each set of coordinates separately on the original
 rows with the same explicit seed and `use_precomputed_triplets=False`.
 Keep the old scores for reference.
 
+### Choosing a pair correlation
+
+RPC uses Pearson correlation by default. Spearman correlation compares the
+ordering of distances across the whole sample, giving ties their average
+rank. To calculate both on the same pairs, pass these evaluations to the
+pipeline.
+
+```python
+eval_metrics = ["rpc", ("rpc", {"method": "spearman"})]
+```
+
+With five triplets per point and Euclidean distances, the scores are
+`rpc-5-euclidean` and `rpc-spearman-5-euclidean`. To add Spearman to an
+existing experiment with default RPC, use
+`exp.add_evaluations(("rpc", {"method": "spearman"}))` and `exp.run()`.
+
 ## Storage Layout
 
 All files live under `DRNB_HOME/experiments/<name>/`:

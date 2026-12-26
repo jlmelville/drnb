@@ -267,13 +267,15 @@ def test_grid_reports_stored_correlations_and_preserves_custom_captions():
     from drnb.eval.base import EvalResult
 
     score = EvalResult("RPC", "rpc-5-euclidean", -0.375)
-    rows = {"": {"A": {"coords": np.eye(3, 2), "evaluations": [score]}}}
+    rank = EvalResult("RPC", "rpc-spearman-5-euclidean", -0.5)
+    rows = {"": {"A": {"coords": np.eye(3, 2), "evaluations": [score, rank]}}}
     left, right = Figure().subplots(1, 2)
-    plot_grid(rows, axes=left, metrics="rpc-5")
+    plot_grid(rows, axes=left, metrics=["rpc-5", "rpc-spearman"])
     plot_grid(rows, axes=right, metrics="rpc-5", metric_format="{label} = {value:.2f}")
-    assert "Pair correlation (5 triplets per point)  -0.375" in [
-        t.get_text() for t in left.texts
-    ]
+    assert (
+        "Pair correlation (5 triplets per point)  -0.375\n"
+        "Spearman correlation (5 triplets per point)  -0.500"
+    ) in [t.get_text() for t in left.texts]
     assert "rpc-5-euclidean = -0.38" in [t.get_text() for t in right.texts]
 
 
