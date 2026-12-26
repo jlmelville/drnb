@@ -1,7 +1,6 @@
 import numpy as np
-from numba import njit
+from numba import njit, prange
 
-from drnb._numba import prange
 from drnb.distances import distance_function
 from drnb.neighbors.nbrinfo import validate_neighbor_indices
 from drnb.types import DistanceFunc

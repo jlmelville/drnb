@@ -5,11 +5,11 @@ from typing import Literal
 import numba
 import numpy as np
 import sklearn.preprocessing
+from numba import prange
 from umap.utils import tau_rand_int
 
 import drnb.embed
 import drnb.embed.base
-from drnb._numba import prange
 from drnb.embed.context import EmbedContext
 from drnb.embed.mixins import set_neighbor_params
 from drnb.embed.umap.utils import clip, rdist
@@ -134,7 +134,7 @@ def leopold(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=False)
+@numba.njit(fastmath=True, parallel=False)
 def _leopold(
     Y: np.ndarray,
     n_epochs: int,
@@ -199,7 +199,7 @@ def _leopold(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _leopold_nbrs(
     Y: np.ndarray,
     knn_j: np.ndarray,
@@ -222,7 +222,7 @@ def _leopold_nbrs(
                 grads[i, d] = grads[i, d] + clip(grad_coeff * (Yi[d] - Y[j, d]))
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _leopold_non_nbrs(
     Y: np.ndarray,
     n_samples: int,

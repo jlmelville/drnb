@@ -17,7 +17,7 @@ def setup_rngn(n: int, random_state=42) -> np.ndarray:
     return random_state.randint(INT32_MIN, INT32_MAX, (n, 3)).astype(np.int64)
 
 
-@numba.jit(nopython=True, fastmath=True)
+@numba.njit(fastmath=True)
 def tau_rand_norm(rng_state: np.ndarray, mean: float = 0.0, sdev: float = 1.0) -> float:
     """Return normally distributed random number"""
     u1 = tau_rand(rng_state)
@@ -25,7 +25,7 @@ def tau_rand_norm(rng_state: np.ndarray, mean: float = 0.0, sdev: float = 1.0) -
     return (bmr(u1, u2) * sdev) + mean
 
 
-@numba.jit(nopython=True, fastmath=True)
+@numba.njit(fastmath=True)
 def bmr(u1: float, u2: float) -> float:
     """Rectangular Box-Muller Transform converting two uniformly distributed random
     numbers to one normally distributed"""

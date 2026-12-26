@@ -4,10 +4,9 @@ from pathlib import Path
 from typing import Self
 
 import numpy as np
-from numba import jit
+from numba import njit, prange
 
 import drnb.io as nbio
-from drnb._numba import prange
 from drnb.log import log
 from drnb.types import DistanceFunc
 from drnb.util import FromDict
@@ -50,7 +49,7 @@ def get_triplets(
     return triplets
 
 
-@jit(nopython=True, parallel=True)
+@njit(parallel=True)
 def calc_distances(
     X: np.ndarray, idx: np.ndarray, dist_fun: DistanceFunc
 ) -> np.ndarray:

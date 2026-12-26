@@ -1,9 +1,8 @@
 """Select neighbors by distance relative to the local scale at both endpoints."""
 
 import numpy as np
-from numba import njit
+from numba import njit, prange
 
-from drnb._numba import prange
 from drnb.neighbors.nbrinfo import validate_neighbor_indices
 
 

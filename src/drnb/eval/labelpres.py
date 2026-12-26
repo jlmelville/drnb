@@ -2,9 +2,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 import pandas as pd
-from numba import njit
+from numba import njit, prange
 
-from drnb._numba import prange
 from drnb.embed.context import EmbedContext
 from drnb.eval.base import EmbeddingEval, EvalResult, EvalResults
 from drnb.io import read_data

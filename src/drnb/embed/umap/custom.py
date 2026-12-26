@@ -7,6 +7,7 @@ import numba
 import numpy as np
 import scipy.sparse
 import umap
+from numba import prange
 from numpy.random import RandomState
 from sklearn.decomposition import PCA, TruncatedSVD
 from sklearn.neighbors import KDTree
@@ -20,7 +21,6 @@ from umap.spectral import spectral_layout, tswspectral_layout
 from umap.umap_ import make_epochs_per_sample
 
 import drnb.embed.umap
-from drnb._numba import prange
 from drnb.embed import fit_transform_embed
 from drnb.embed.context import EmbedContext
 from drnb.rng import setup_rngn

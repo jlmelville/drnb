@@ -16,6 +16,7 @@ import matplotlib.pyplot as plt
 import numba
 import numpy as np
 import seaborn as sns
+from numba import prange
 from scipy.sparse import csr_matrix
 from sklearn.decomposition import TruncatedSVD
 from umap.utils import tau_rand_int
@@ -23,7 +24,6 @@ from umap.utils import tau_rand_int
 import drnb.embed
 import drnb.embed.base
 import drnb.neighbors.random
-from drnb._numba import prange
 from drnb.embed.context import EmbedContext
 from drnb.embed.mixins import InitMixin, KNNMixin
 from drnb.embed.umap.utils import euclidean, rdist
@@ -398,7 +398,7 @@ def _lcmmds(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _glcmmds_nbrs(
     Y: np.ndarray,
     graph_j: np.ndarray,
@@ -535,7 +535,7 @@ def _skmmds(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _skmmds_nbrs(
     Y: np.ndarray,
     graph_j: np.ndarray,
@@ -1010,7 +1010,7 @@ def _create_glcmmds_nbrs2(delta1: float, delta2: float) -> Callable:
     t1 = 1.2311 / delta1
     t2 = 1.2311 / delta2
 
-    @numba.jit(nopython=True, fastmath=True, parallel=True)
+    @numba.njit(fastmath=True, parallel=True)
     def _glcmmds_nbrs(
         Y: np.ndarray,
         graph_j: np.ndarray,
@@ -1041,7 +1041,7 @@ def _create_glcmmds_nbrs(delta: float) -> Callable:
     t = 1.2311 / delta
     delta2 = -2.0 * delta
 
-    @numba.jit(nopython=True, fastmath=True, parallel=True)
+    @numba.njit(fastmath=True, parallel=True)
     def _glcmmds_nbrs(
         Y: np.ndarray,
         graph_j: np.ndarray,
@@ -1072,7 +1072,7 @@ def _create_glcmmds_iso_nbrs(delta: float) -> Callable:
     t = 1.2311 / delta
     delta2 = -2.0 * delta
 
-    @numba.jit(nopython=True, fastmath=True, parallel=True)
+    @numba.njit(fastmath=True, parallel=True)
     def _glcmmds_iso_nbrs(
         Y: np.ndarray,
         graph_j: np.ndarray,
@@ -1105,7 +1105,7 @@ def _create_glcmmds_iso_nnbrs(delta: float) -> Callable:
     t = 1.2311 / delta
     delta2 = -2.0 * delta
 
-    @numba.jit(nopython=True, fastmath=True, parallel=True)
+    @numba.njit(fastmath=True, parallel=True)
     def _glcmmds_non_nbrs(
         radii: np.ndarray,
         Y: np.ndarray,
@@ -1149,7 +1149,7 @@ def _create_glcmmds_nnbrs(delta: float) -> Callable:
     t = 1.2311 / delta
     delta2 = -2.0 * delta
 
-    @numba.jit(nopython=True, fastmath=True, parallel=True)
+    @numba.njit(fastmath=True, parallel=True)
     def _glcmmds_non_nbrs(
         radii: np.ndarray,
         Y: np.ndarray,
@@ -1190,7 +1190,7 @@ def _create_glcmmds_nnbrs2(delta1: float, delta2: float) -> Callable:
     t1 = 1.2311 / delta1
     t2 = 1.2311 / delta2
 
-    @numba.jit(nopython=True, fastmath=True, parallel=True)
+    @numba.njit(fastmath=True, parallel=True)
     def _glcmmds_non_nbrs(
         radii: np.ndarray,
         Y: np.ndarray,
@@ -1227,7 +1227,7 @@ def _create_glcmmds_nnbrs2(delta1: float, delta2: float) -> Callable:
     return _glcmmds_non_nbrs
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _rsikmmds_nbrs(
     Y: np.ndarray,
     graph_j: np.ndarray,
@@ -1253,7 +1253,7 @@ def _rsikmmds_nbrs(
                 grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _rsikmmds_non_nbrs(
     radii: np.ndarray,
     Y: np.ndarray,
@@ -1290,7 +1290,7 @@ def _rsikmmds_non_nbrs(
                 grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _rskmmds_non_nbrs(
     radii: np.ndarray,
     Y: np.ndarray,
@@ -1416,7 +1416,7 @@ def _mrsikmmds(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _mrsikmmds_non_nbrs(
     radii: np.ndarray,
     lradii: np.ndarray,

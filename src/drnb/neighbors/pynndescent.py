@@ -1,9 +1,8 @@
 import numpy as np
 import pynndescent
-from numba import jit
+from numba import njit, prange
 from pynndescent.utils import deheap_sort, make_heap, simple_heap_push
 
-from drnb._numba import prange
 from drnb.distances import distance_function
 from drnb.types import DistanceFunc
 
@@ -99,7 +98,7 @@ def pynndescent_exact_neighbors(
     return nbrs[0]
 
 
-@jit(nopython=True, parallel=True)
+@njit(parallel=True)
 def _brute_force_knn(
     data: np.ndarray,
     n_neighbors: int,
