@@ -213,6 +213,36 @@ def test_sikmmds_pulls_distinct_observations_at_distance_zero_together():
 
 
 @pytest.mark.parametrize("method", [skmmds, sikmmds, lcmmds])
+def test_local_mean_counts_zero_distances_and_skips_isolated_rows(method):
+    x = np.array([[0, 0], [0, 0], [4, 0], [9, 0], [14, 0]], dtype=np.float32)
+    idx = np.array([[1, 2], [0, 3], [0, 3], [0, 4], [0, 1]])
+    dist = np.linalg.norm(x[:, None] - x[idx], axis=2)
+    init = np.array([[0, 0], [1, 0], [4, 0], [7, 0], [9, 0]], dtype=np.float32)
+    with np.errstate(invalid="raise", divide="raise"):
+        coords = method(
+            x,
+            idx,
+            dist,
+            symmetrize="and",
+            nbr_dist_strategy="localmean",
+            init=init,
+            init_scale=None,
+            opt="steepd",
+            learning_rate=0.25,
+            n_epochs=1,
+            n_samples=0,
+        )
+    # Only 0–1 and 0–2 are mutual. Their targets from row 0 are both 2.
+    # Rows 1 and 2 keep targets 0 and 4. Rows 3 and 4 have no edges.
+    forces = np.array([-1, 2, -1])
+    if method is lcmmds:
+        forces = np.tanh(forces)
+    a, b, c = forces
+    expected = init[:, 0] + 0.25 * np.array([a + b, c, 0, 0, 0])
+    np.testing.assert_allclose(coords[:, 0], expected - expected.mean(), atol=1e-6)
+
+
+@pytest.mark.parametrize("method", [skmmds, sikmmds, lcmmds])
 @pytest.mark.parametrize("samples", [0, 1])
 def test_mds_fixed_negatives_reach_every_row(method, samples):
     # Two positive edges per point. One sample per edge covers the entire

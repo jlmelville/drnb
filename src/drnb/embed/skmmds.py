@@ -39,6 +39,8 @@ from drnb.sampling import create_sample_plan
 from drnb.types import EmbedResult
 from drnb.yinit import landmark_isomap_init, standard_neighbor_init
 
+type NeighborStrategy = Literal["localmean", "mean", "raw"]
+
 # The legacy dynamic and fixed options both leave sampled distances unchanged.
 type NonNeighborStrategy = Literal["dynamic", "fixed", "localmean", "mean", "raw"]
 
@@ -159,6 +161,24 @@ def symmetrize_nn(
 ) -> csr_matrix:
     """Retain every distinct neighbor, even at distance zero."""
     return neighbor_graph(nbr_idx, nbr_dist, symmetrize, exclude_self=True)
+
+
+def _set_neighbor_distances(
+    graph: csr_matrix, strategy: NeighborStrategy | None
+) -> None:
+    """Apply the requested distances after symmetrization, including zero edges."""
+    if strategy is None or strategy == "raw":
+        return
+    if strategy == "localmean":
+        counts = np.diff(graph.indptr)
+        # Isolated rows repeat zero times, so their divisor can safely be one.
+        means = np.asarray(graph.sum(axis=1)).ravel() / np.maximum(counts, 1)
+        graph.data = np.repeat(means, counts)
+    elif strategy == "mean":
+        if graph.nnz:
+            graph.data.fill(graph.data.mean())
+    else:
+        raise ValueError(f"Unknown nbr_dist_strategy: {strategy}")
 
 
 def symmetrized_random_neighbors(
@@ -316,7 +336,7 @@ def lcmmds(
     eps: float = 1e-10,
     n_random_neighbors: int = 0,
     nnbr_dist_strategy: NonNeighborStrategy = "dynamic",
-    nbr_dist_strategy: Literal["localmean", "mean", "raw"] | None = None,
+    nbr_dist_strategy: NeighborStrategy | None = None,
     tnbr: float = 1.0,
     tnnbr: float = 1.0,
 ) -> np.ndarray:
@@ -341,18 +361,7 @@ def lcmmds(
         X, n_random_neighbors, nnbr_dist_strategy, symmetrize
     )
 
-    if nbr_dist_strategy is None:
-        nbr_dist_strategy = "raw"
-    if nbr_dist_strategy == "localmean":
-        nnz = np.diff(nbr_graph.indptr)
-        row_means = np.array(nbr_graph.sum(axis=1)).flatten() / nnz
-        nbr_graph.data = row_means[np.repeat(np.arange(nbr_graph.shape[0]), nnz)]
-    elif nbr_dist_strategy == "mean":
-        nbr_graph.data = np.full_like(nbr_graph.data, np.mean(nbr_graph.data))
-    elif nbr_dist_strategy == "raw":
-        pass
-    else:
-        raise ValueError(f"Unknown nbr_dist_strategy: {nbr_dist_strategy}")
+    _set_neighbor_distances(nbr_graph, nbr_dist_strategy)
 
     rng_state = setup_rngn(nobs, random_state)
     return _lcmmds(
@@ -459,7 +468,7 @@ def skmmds(
     eps: float = 1e-10,
     n_random_neighbors: int = 0,
     nnbr_dist_strategy: NonNeighborStrategy = "dynamic",
-    nbr_dist_strategy: Literal["localmean", "mean", "raw"] | None = None,
+    nbr_dist_strategy: NeighborStrategy | None = None,
 ) -> np.ndarray:
     """Stochastic k-Metric Multidimensional Scaling"""
     nobs = X.shape[0]
@@ -482,18 +491,7 @@ def skmmds(
         X, n_random_neighbors, nnbr_dist_strategy, symmetrize
     )
 
-    if nbr_dist_strategy is None:
-        nbr_dist_strategy = "raw"
-    if nbr_dist_strategy == "localmean":
-        nnz = np.diff(nbr_graph.indptr)
-        row_means = np.array(nbr_graph.sum(axis=1)).flatten() / nnz
-        nbr_graph.data = row_means[np.repeat(np.arange(nbr_graph.shape[0]), nnz)]
-    elif nbr_dist_strategy == "mean":
-        nbr_graph.data = np.full_like(nbr_graph.data, np.mean(nbr_graph.data))
-    elif nbr_dist_strategy == "raw":
-        pass
-    else:
-        raise ValueError(f"Unknown nbr_dist_strategy: {nbr_dist_strategy}")
+    _set_neighbor_distances(nbr_graph, nbr_dist_strategy)
 
     rng_state = setup_rngn(nobs, random_state)
     return _skmmds(
@@ -649,7 +647,7 @@ def sikmmds(
     eps: float = 1e-10,
     n_random_neighbors: int = 0,
     nnbr_dist_strategy: NonNeighborStrategy = "dynamic",
-    nbr_dist_strategy: Literal["localmean", "mean", "raw"] | None = None,
+    nbr_dist_strategy: NeighborStrategy | None = None,
     repulsion_strength: float | np.ndarray | None = None,
     n_landmarks: int = 8,
     normalize_grad: bool = False,
@@ -726,18 +724,7 @@ def sikmmds(
 
     rng_state = setup_rngn(nobs, random_state)
 
-    if nbr_dist_strategy is None:
-        nbr_dist_strategy = "raw"
-    if nbr_dist_strategy == "localmean":
-        nnz = np.diff(nbr_graph.indptr)
-        row_means = np.array(nbr_graph.sum(axis=1)).flatten() / nnz
-        nbr_graph.data = row_means[np.repeat(np.arange(nbr_graph.shape[0]), nnz)]
-    elif nbr_dist_strategy == "mean":
-        nbr_graph.data = np.full_like(nbr_graph.data, np.mean(nbr_graph.data))
-    elif nbr_dist_strategy == "raw":
-        pass
-    else:
-        raise ValueError(f"Unknown nbr_dist_strategy: {nbr_dist_strategy}")
+    _set_neighbor_distances(nbr_graph, nbr_dist_strategy)
 
     return _sikmmds(
         X,
