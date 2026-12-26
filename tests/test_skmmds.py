@@ -1,6 +1,7 @@
 """Check the first MDS update against the requested input graph."""
 
 from functools import partial
+from inspect import unwrap
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -402,7 +403,7 @@ def test_isometric_bound_skips_only_inactive_dynamic_distances(monkeypatch):
     monkeypatch.setattr(mds, "euclidean", record_distance)
     monkeypatch.setattr(mds, "tau_rand_int", lambda _: next(draws))
     grads = np.zeros_like(y)
-    mds._sample_negatives.py_func(
+    unwrap(mds._sample_negatives)(
         x,
         y,
         fixed[0],

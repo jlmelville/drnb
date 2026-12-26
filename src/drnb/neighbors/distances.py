@@ -1,11 +1,10 @@
-from collections.abc import Callable
-
 import numpy as np
 from numba import njit
 
 from drnb._numba import prange
 from drnb.distances import distance_function
 from drnb.neighbors.nbrinfo import validate_neighbor_indices
+from drnb.types import DistanceFunc
 
 
 def neighbor_distances(
@@ -21,7 +20,7 @@ def neighbor_distances(
 def _neighbor_distances(
     data: np.ndarray,
     idx: np.ndarray,
-    dist_fun: Callable[[np.ndarray, np.ndarray], float],
+    dist_fun: DistanceFunc,
 ) -> np.ndarray:
     """Compute the distances between the data points and the neighbors in `idx`."""
     n_items = data.shape[0]

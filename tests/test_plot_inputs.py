@@ -283,7 +283,8 @@ def test_grid_uses_the_same_color_for_the_same_neighbor_overlap(tmp_path):
         coords = data + noise * rng.normal(size=data.shape)
         neighbors = cdist(coords, coords).argsort(axis=1)[:, 1:16]
         overlap = [
-            len(set(a) & set(b)) / 15 for a, b in zip(original, neighbors, strict=True)
+            np.intersect1d(a, b).size / 15
+            for a, b in zip(original, neighbors, strict=True)
         ]
         expected.append(colormaps["Spectral"](overlap))
         exp.add_method("pca", name=method)
