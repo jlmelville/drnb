@@ -1,0 +1,310 @@
+/*-- scss:defaults --*/
+// Quarto's navigation, Articles toggle and page grid all change at lg.
+$grid-breakpoints: (xs: 0, sm: 576px, md: 768px, lg: 1200px, xl: 1280px, xxl: 1400px);
+$web-font-path: false;
+$font-family-sans-serif: system-ui, sans-serif;
+$reading-font: "STIX Two Text", Georgia, serif;
+$body-color: #242832;
+$headings-color: #141c28;
+$primary: #174c9d;
+$link-color: $primary;
+$link-hover-color: #8b392b;
+$border-color: #c5cbd2;
+$body-secondary-color: #515966;
+
+/*-- scss:rules --*/
+@font-face {
+  font-family: "STIX Two Text";
+  src: url("styles/stix-two-text-latin.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+}
+
+:root {
+  --drnb-sidebar-width: 240px;
+}
+
+#quarto-header {
+  border-bottom: 1px solid $headings-color;
+}
+
+#quarto-header .navbar-title {
+  font: 600 1.9rem/1.08 $reading-font;
+  letter-spacing: -0.028em;
+  color: $headings-color;
+}
+
+#quarto-header .navbar-nav {
+  order: 3;
+  font-size: 0.88rem;
+}
+
+#quarto-header .nav-link {
+  color: $body-color;
+}
+
+#quarto-header .nav-link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 480px) {
+  #quarto-header .navbar {
+    padding-inline: 0;
+  }
+
+  #quarto-header .navbar-container {
+    padding-inline: 12px 4px;
+  }
+
+  #quarto-header .navbar-brand {
+    margin-right: 0.3rem;
+  }
+
+  #quarto-header .navbar-title {
+    font-size: 1.5rem;
+  }
+
+  #quarto-header .navbar-nav {
+    font-size: 0.78rem;
+  }
+
+  #quarto-header .nav-link {
+    padding-inline: 0.28rem;
+    white-space: nowrap;
+  }
+}
+
+/* Keep notebook figures and tables wider than the reading column. */
+main.content > :is(p, ul, ol, blockquote),
+main.content section > :is(p, ul, ol, blockquote) {
+  font: 400 19px/1.6 $reading-font;
+  max-width: 68ch;
+
+  @include media-breakpoint-down(md) {
+    font-size: 18px;
+  }
+}
+
+main.content :is(h1, h2, h3, h4) {
+  font-family: $reading-font;
+  font-weight: 600;
+  letter-spacing: -0.021em;
+  line-height: 1.12;
+  text-wrap: balance;
+  border-bottom: 0;
+}
+
+@include media-breakpoint-down(lg) {
+  #title-block-header {
+    margin-block: 0.4rem 1rem;
+  }
+}
+
+@include media-breakpoint-down(md) {
+  #title-block-header .quarto-title-block > div:has(> h1.title) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35rem;
+  }
+
+  #title-block-header .code-tools-button {
+    margin-left: 0;
+    padding-left: 0;
+    font-size: 0.88rem;
+  }
+}
+
+main.content a {
+  overflow-wrap: anywhere;
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
+}
+
+#quarto-sidebar .sidebar-menu-container {
+  min-width: 0;
+  max-width: 100vw;
+  white-space: normal;
+}
+
+#quarto-sidebar .sidebar-item {
+  font-size: 0.84rem;
+}
+
+#quarto-sidebar .sidebar-link {
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  padding-right: 0.5rem;
+  white-space: normal;
+}
+
+#quarto-sidebar .menu-text {
+  white-space: normal;
+}
+
+#quarto-sidebar .sidebar-item a:not(.active):not(:hover),
+#TOC .nav-link:not(.active):not(:hover) {
+  color: $body-secondary-color;
+}
+
+main.content .math.display {
+  display: block;
+  overflow-x: auto;
+}
+
+main.content details > summary {
+  font-size: 0.88rem;
+}
+
+.drnb-parameter {
+  display: inline-block;
+  max-width: 100%;
+  color: #374853;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cell + .cell > details.code-fold:has(.drnb-parameter) {
+  padding-top: 0.8rem;
+}
+
+main.content :not(pre) > code {
+  color: #374853;
+}
+
+/* Use #| classes: [main-results] on a cell to keep the standard Quarto table style. */
+.cell:not(.main-results) table.drnb-eval {
+  --bs-table-striped-bg: transparent;
+  border: 0;
+  max-width: 36rem;
+  font-size: 0.88rem;
+  line-height: 1.35;
+}
+
+.cell:not(.main-results) table.drnb-eval :is(th, td) {
+  padding: 0.24em 0.5em;
+  border-color: $border-color;
+}
+
+.cell:not(.main-results) table.drnb-eval :is(thead, caption) {
+  border-color: $border-color;
+}
+
+.cell:not(.main-results) table.drnb-eval :is(.small, caption) {
+  color: $body-secondary-color;
+  opacity: 1;
+}
+
+#quarto-sidebar .sidebar-item-section {
+  margin-bottom: 0.65rem;
+}
+
+.drnb-fullsize-image-link {
+  cursor: zoom-in;
+  display: inline-block;
+}
+
+.drnb-fullsize-image-link:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+
+.drnb-log-output {
+  margin: 0.35rem 0 1.1rem;
+}
+
+.drnb-log-output > summary {
+  color: $body-secondary-color;
+  cursor: pointer;
+}
+
+.drnb-log-output.has-warnings > summary {
+  color: #765011;
+}
+
+.drnb-warning {
+  display: block;
+  padding: 0.2rem 0 0.15rem 1rem;
+  color: #43484e;
+  overflow-wrap: anywhere;
+}
+
+.drnb-log-messages {
+  max-height: 21rem;
+  overflow: auto;
+  margin-top: 0.5rem;
+  border-left: 2px solid $border-color;
+  padding: 0.25rem 0.65rem;
+}
+
+/* Let the panel scroll instead of giving each Rich entry a scrollbar. */
+.drnb-log-messages .cell-output-display {
+  width: max-content;
+}
+
+.drnb-log-messages .cell-output,
+.drnb-log-messages pre {
+  margin: 0;
+}
+
+.drnb-log-messages pre {
+  font-size: 0.78rem;
+}
+
+.drnb-log-messages .cell-output-stderr pre,
+.drnb-log-messages .cell-output-stderr code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@include media-breakpoint-up(lg) {
+  body.docked .page-columns {
+    grid-template-columns:
+      [screen-start screen-start-inset page-start page-start-inset body-start-outset]
+      var(--drnb-sidebar-width)
+      [body-start] 1.5em
+      [body-content-start] minmax(0, calc(1000px - 3em))
+      [body-content-end] 1.5em
+      [body-end] 50px
+      [body-end-outset] minmax(50px, 100px)
+      [page-end-inset] 50px
+      [page-end] 5fr
+      [screen-end-inset] 1.5em
+      [screen-end];
+  }
+
+  #quarto-sidebar {
+    position: sticky;
+  }
+
+  .drnb-sidebar-resizer {
+    bottom: 0;
+    cursor: col-resize;
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 0.5rem;
+    z-index: 2;
+  }
+
+  .drnb-sidebar-resizer::after {
+    background: transparent;
+    bottom: 0;
+    content: "";
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: 2px;
+  }
+
+  .drnb-sidebar-resizer:hover::after,
+  .drnb-sidebar-resizer:focus-visible::after,
+  body.drnb-sidebar-resizing .drnb-sidebar-resizer::after {
+    background: var(--bs-primary);
+  }
+
+  body.drnb-sidebar-resizing {
+    cursor: col-resize;
+    user-select: none;
+  }
+}

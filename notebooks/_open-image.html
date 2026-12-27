@@ -1,217 +1,7 @@
-<style>
-  :root {
-    --drnb-sidebar-width: 260px;
-  }
-
-  #quarto-header {
-    border-bottom: 1px solid #e0e4e7;
-  }
-
-  #quarto-header .navbar-nav {
-    order: 3;
-  }
-
-  @media (max-width: 360px) {
-    #quarto-header .navbar {
-      padding-inline: 0;
-    }
-  }
-
-  /* Keep notebook figures and tables wider than the reading column. */
-  main.content > :is(p, ul, ol, blockquote),
-  main.content section > :is(p, ul, ol, blockquote) {
-    font: 1.06rem/1.6 Georgia, serif;
-    max-width: 68ch;
-  }
-
-  main.content h2 {
-    border-bottom: 0;
-  }
-
-  main.content .math.display {
-    display: block;
-    overflow-x: auto;
-  }
-
-  main.content details > summary {
-    font-size: 0.88rem;
-  }
-
-  .drnb-parameter {
-    display: inline-block;
-    max-width: 100%;
-    color: #374853;
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-
-  .cell + .cell > details.code-fold:has(.drnb-parameter) {
-    padding-top: 0.8rem;
-  }
-
-  main.content :not(pre) > code {
-    color: #374853;
-  }
-
-  /* Use #| classes: [main-results] on a cell to keep the standard Quarto table style. */
-  .cell:not(.main-results) table.drnb-eval {
-    --bs-table-striped-bg: transparent;
-    border: 0;
-    max-width: 36rem;
-    font-size: 0.88rem;
-    line-height: 1.35;
-  }
-
-  .cell:not(.main-results) table.drnb-eval :is(th, td) {
-    padding: 0.24em 0.5em;
-    border-color: #dee2e6;
-  }
-
-  .cell:not(.main-results) table.drnb-eval :is(thead, caption) {
-    border-color: #dee2e6;
-  }
-
-  .cell:not(.main-results) table.drnb-eval :is(.small, caption) {
-    color: #57616b;
-    opacity: 1;
-  }
-
-  #quarto-sidebar .sidebar-item-section {
-    margin-bottom: 0.65rem;
-  }
-
-  .drnb-fullsize-image-link {
-    cursor: zoom-in;
-    display: inline-block;
-  }
-
-  .drnb-fullsize-image-link:focus-visible {
-    outline: 2px solid currentColor;
-    outline-offset: 4px;
-  }
-
-  .drnb-log-output {
-    margin: 0.35rem 0 1.1rem;
-  }
-
-  .drnb-log-output > summary {
-    color: #57616b;
-    cursor: pointer;
-  }
-
-  .drnb-log-output.has-warnings > summary {
-    color: #765011;
-  }
-
-  .drnb-warning {
-    display: block;
-    padding: 0.2rem 0 0.15rem 1rem;
-    color: #43484e;
-    overflow-wrap: anywhere;
-  }
-
-  .drnb-log-messages {
-    max-height: 21rem;
-    overflow: auto;
-    margin-top: 0.5rem;
-    border-left: 2px solid #ddd;
-    padding: 0.25rem 0.65rem;
-  }
-
-  /* Let the panel scroll instead of giving each Rich entry a scrollbar. */
-  .drnb-log-messages .cell-output-display {
-    width: max-content;
-  }
-
-  .drnb-log-messages .cell-output,
-  .drnb-log-messages pre {
-    margin: 0;
-  }
-
-  .drnb-log-messages pre {
-    font-size: 0.78rem;
-  }
-
-  .drnb-log-messages .cell-output-stderr pre,
-  .drnb-log-messages .cell-output-stderr code {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
-  @media (min-width: 992px) {
-    body.docked .page-columns {
-      grid-template-columns:
-        [screen-start screen-start-inset page-start page-start-inset body-start-outset]
-        var(--drnb-sidebar-width)
-        [body-start] 1.5em
-        [body-content-start] minmax(0, calc(1000px - 3em))
-        [body-content-end] 1.5em
-        [body-end] 50px
-        [body-end-outset] minmax(50px, 100px)
-        [page-end-inset] 50px
-        [page-end] 5fr
-        [screen-end-inset] 1.5em
-        [screen-end];
-    }
-
-    #quarto-sidebar {
-      position: sticky;
-    }
-
-    #quarto-sidebar .sidebar-menu-container {
-      min-width: 0;
-      white-space: normal;
-    }
-
-    #quarto-sidebar .sidebar-link {
-      line-height: 1.2;
-      overflow-wrap: anywhere;
-      padding-right: 1rem;
-      white-space: normal;
-    }
-
-    #quarto-sidebar .menu-text {
-      white-space: normal;
-    }
-
-    .drnb-sidebar-resizer {
-      bottom: 0;
-      cursor: col-resize;
-      position: absolute;
-      right: 0;
-      top: 0;
-      width: 0.5rem;
-      z-index: 2;
-    }
-
-    .drnb-sidebar-resizer::after {
-      background: transparent;
-      bottom: 0;
-      content: "";
-      position: absolute;
-      right: 0;
-      top: 0;
-      width: 2px;
-    }
-
-    .drnb-sidebar-resizer:hover::after,
-    .drnb-sidebar-resizer:focus-visible::after,
-    body.drnb-sidebar-resizing .drnb-sidebar-resizer::after {
-      background: var(--bs-primary);
-    }
-
-    body.drnb-sidebar-resizing {
-      cursor: col-resize;
-      user-select: none;
-    }
-  }
-</style>
-
 <script>
   (() => {
     const sidebarStorageKey = "drnb-sidebar-width";
-    const sidebarMinWidth = 240;
-    const sidebarDefaultWidth = 260;
+    const sidebarMinWidth = 220;
     const sidebarMaxWidth = 560;
     const timingPattern =
       /^time: [\d.]+(?: µs| ms| s|min(?: \d+s)?) \(started: .+\)$/;
@@ -438,9 +228,8 @@
     }
 
     function setupArticlesMenu() {
-      const toggle = document.querySelector(
-        '.quarto-secondary-nav button[aria-controls="quarto-sidebar"]',
-      );
+      const secondary = document.querySelector(".quarto-secondary-nav");
+      const toggle = secondary?.querySelector('button[aria-controls="quarto-sidebar"]');
       const nav = document.querySelector("#quarto-header .navbar-nav");
       if (!toggle || !nav) {
         return;
@@ -454,21 +243,30 @@
       toggle.textContent = "Articles";
       item.appendChild(toggle);
       nav.prepend(item);
+
+      // Keep long titles with the article, outside the fixed mobile toolbar.
+      const title = document.querySelector("main h1.title");
+      if (title) {
+        title.classList.remove("d-none");
+        secondary.remove();
+      }
     }
 
     function setupSidebarResizer() {
       const sidebar = document.getElementById("quarto-sidebar");
-      if (!sidebar || !window.matchMedia("(min-width: 992px)").matches) {
+      if (!sidebar) {
         return;
       }
 
-      const savedWidth = readStoredSidebarWidth();
-      if (savedWidth) {
-        setSidebarWidth(savedWidth);
-      }
+      const defaultWidth = parseInt(
+        getComputedStyle(document.documentElement).getPropertyValue(
+          "--drnb-sidebar-width",
+        ),
+        10,
+      );
 
       const resizer = document.createElement("div");
-      resizer.className = "drnb-sidebar-resizer";
+      resizer.className = "drnb-sidebar-resizer d-none d-lg-block";
       resizer.setAttribute("role", "separator");
       resizer.setAttribute("aria-label", "Resize sidebar");
       resizer.setAttribute("aria-orientation", "vertical");
@@ -483,7 +281,13 @@
         resizer.setAttribute("aria-valuenow", String(clampedWidth));
       }
 
-      updateWidth(savedWidth || sidebarDefaultWidth);
+      function restoreWidth() {
+        if (!resizer.offsetWidth) return;
+        const width = setSidebarWidth(readStoredSidebarWidth() || defaultWidth);
+        resizer.setAttribute("aria-valuenow", String(width));
+      }
+      restoreWidth();
+      window.addEventListener("resize", restoreWidth);
 
       resizer.addEventListener("pointerdown", (event) => {
         if (event.button !== 0) {
@@ -512,8 +316,7 @@
       });
 
       resizer.addEventListener("keydown", (event) => {
-        const currentWidth =
-          readStoredSidebarWidth() || sidebar.getBoundingClientRect().width;
+        const currentWidth = sidebar.getBoundingClientRect().width;
 
         if (event.key === "ArrowLeft") {
           event.preventDefault();
@@ -527,8 +330,18 @@
       });
     }
 
+    // Match the layout Quarto generates for articles without a contents panel.
+    const toc = document.getElementById("TOC");
+    if (toc?.querySelectorAll("a").length === 1) {
+      toc.parentElement.classList.add("zindex-bottom");
+      toc.remove();
+      document
+        .querySelector("main.content")
+        .classList.replace("column-body", "column-page-right");
+    }
+
+    setupArticlesMenu();
     document.addEventListener("DOMContentLoaded", () => {
-      setupArticlesMenu();
       setupSidebarResizer();
 
       document

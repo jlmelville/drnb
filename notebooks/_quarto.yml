@@ -1,6 +1,8 @@
 project:
   type: website
   output-dir: _site
+  resources:
+    - styles/STIX-LICENSE.txt
   render:
     - index.qmd
     - "articles/*.ipynb"
@@ -15,6 +17,8 @@ website:
     background: white
     collapse: false
     left:
+      - href: https://jlmelville.github.io/writing/
+        text: All writing
       - href: https://github.com/jlmelville/drnb
         text: GitHub
   sidebar:
@@ -79,9 +83,9 @@ execute:
 
 format:
   html:
-    theme: cosmo
-    fontcolor: "#252b30"
-    linkcolor: "#12617d"
+    theme:
+      - cosmo
+      - styles/drnb.scss
     linestretch: 1.55
     toc: true
     code-fold: true

@@ -74,11 +74,10 @@ To keep the static preview server running and rebuild when site inputs change:
 uv run --locked python scripts/preview_notebook_site.py --watch
 ```
 
-Watch mode rebuilds when files such as `notebooks/_quarto.yml`,
-`notebooks/index.qmd`, `notebooks/_open-image.html`, or notebooks under
-`notebooks/articles/` change. If a rebuild fails, the watcher waits for the next
-change. Save a watched file again to retry. Refresh the browser after a
-successful rebuild.
+Watch mode rebuilds when you edit the Quarto configuration, index, HTML
+include, theme files in `notebooks/styles/`, or notebooks in `notebooks/articles/`.
+If a rebuild fails, the watcher waits for the next change. Save a watched file
+again to retry. Refresh the browser after a successful rebuild.
 
 To serve an already-rendered site without re-rendering:
 
@@ -107,13 +106,21 @@ legible at the published size.
 The GitHub Pages workflow runs this optimizer after Quarto renders the site and
 before uploading the Pages artifact.
 
-## Rendered HTML tweaks
+## Theme and navigation
+
+Edit `notebooks/styles/drnb.scss` to change the typography, colors or layout.
+The theme uses the bundled STIX Two Text font for prose and headings. Figures
+and tables can use more space than the text. The sidebar can be resized on
+desktop and collapses into the Articles menu below 1200 pixels. Articles
+with just one contents link use that space for the article instead.
+
+## Notebook controls
 
 Quarto includes `notebooks/_open-image.html` after the body of each rendered
 HTML page. That include adds small client-side behavior for stored notebook
 outputs:
 
-- figure images open in a new tab at their published image size when clicked.
+- Click a figure to open it in a new tab at its published size.
 - Adjacent folded cells with the default "Code" label and no visible output
   share one disclosure. Each retains its own copy button. The "Code options"
   menu shows or hides all code independently of the logs.
@@ -123,8 +130,6 @@ outputs:
   warning stays visible once, with a count for repeats. Expand the disclosure
   to read the original messages in order. Errors and unrecognized stderr stay
   visible.
-- on desktop, the sidebar is wider, long sidebar titles wrap, and the sidebar
-  can be resized by dragging its right edge.
 
 To identify a comparison while its code is folded, put a Quarto option such as
 `#| code-summary: "Code · dof = 1.0, dens_scale = 0.5"` at the top of the cell.
@@ -184,10 +189,10 @@ or Chrome Headless Shell. Those are only needed for other workflows:
 ## GitHub Pages
 
 The [Notebook site workflow](../.github/workflows/notebooks-site.yml) runs
-when the article directory, index, Quarto configuration, HTML include, image
-optimizer or workflow changes. Pull requests check the sidebar, render the
-site and optimize the PNGs. Only pushes to `master` and manual runs upload
-the Pages artifact and deploy the site.
+when the article directory, index, Quarto configuration, HTML include, theme
+files, image optimizer or workflow changes. Pull requests check the sidebar,
+render the site and optimize the PNGs. Only pushes to `master` and manual runs
+upload the Pages artifact and deploy the site.
 
 Repository setup:
 
