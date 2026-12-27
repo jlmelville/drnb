@@ -11,20 +11,40 @@ from localscale import locally_scaled_neighbors
 from neighbor_pairs import create_neighbor_pairs, make_pacmap
 
 
-@pytest.mark.parametrize("model", [pacmap.PaCMAP, pacmap.LocalMAP])
-@pytest.mark.parametrize("iterations, final", [(5, 205), ((2, 2, 2), 6)])
-def test_snapshots_include_the_end_of_all_phases(model, iterations, final):
+@pytest.fixture
+def fit():
     runner = runpy.run_path(str(Path(__file__).parents[1] / "drnb-plugin-run.py"))
-    requested = [0, 5]
+    return runner["_fit"]
+
+
+@pytest.mark.parametrize("model", [pacmap.PaCMAP, pacmap.LocalMAP])
+@pytest.mark.parametrize(
+    "iterations, requested, expected",
+    [
+        (5, [0, 5], [0, 5, 205]),
+        ((2, 2, 2), [1, 3, 6], [1, 3, 6]),
+        ((2, 2, 2), None, [0, 6]),
+        (300, None, [0, 10, 30, 60, 100, 120, 140, 170, 200, 250, 300, 350, 450, 500]),
+    ],
+)
+def test_snapshots_follow_the_schedule(fit, model, iterations, requested, expected):
     embedder = model(
-        n_neighbors=4, num_iters=iterations, intermediate_snapshots=requested
+        n_neighbors=4, num_iters=iterations, intermediate=requested is None
     )
-    steps = runner["_configure_snapshots"](embedder, requested)
-    assert steps == [0, 5, final]
-    assert requested == [0, 5]
     data = np.random.default_rng(7).standard_normal((60, 5)).astype(np.float32)
-    snapshots = embedder.fit_transform(data)
-    np.testing.assert_array_equal(snapshots[-1], embedder.embedding_)
+    coords, snaps = fit(embedder, data, None, requested)
+    assert coords is embedder.embedding_
+    assert list(snaps) == [f"snap_{i}" for i in expected]
+    np.testing.assert_array_equal(coords, snaps[f"snap_{expected[-1]}"])
+    if requested == [1, 3, 6]:
+        np.testing.assert_array_equal(snaps["snap_1"], embedder.intermediate_states[1])
+
+
+@pytest.mark.parametrize("steps", [[], [-1], [1, 1], [5, 4], [7], [1.5], [True]])
+def test_invalid_snapshots(fit, steps):
+    model = pacmap.PaCMAP(num_iters=(2, 2, 2))
+    with pytest.raises(ValueError, match="intermediate_snapshots"):
+        fit(model, np.empty((0, 0)), None, steps)
 
 
 def test_plain_neighbors_without_precomputed_pairs():
