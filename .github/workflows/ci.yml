@@ -155,6 +155,9 @@ jobs:
           - name: tsne
             workspace: plugins/tsne
             python: "3.13.14"
+          - name: umap_legacy
+            workspace: plugins/umap0.5.12
+            python: "3.13.14"
           - name: umato
             workspace: plugins/umato
             python: "3.13.14"

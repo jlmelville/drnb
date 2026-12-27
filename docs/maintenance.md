@@ -27,6 +27,7 @@ Embedder plugin workspaces:
 | `plugins/topometry` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/topometry/uv.lock` | Lock check and manual host-launched smoke; heavier than selected CI plugin checks. |
 | `plugins/trimap` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/trimap/uv.lock` | Lock check and host-launched smoke on Python 3.13. |
 | `plugins/tsne` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/tsne/uv.lock` | Lock check and host integration on Python 3.13. |
+| `plugins/umap0.5.12` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/umap0.5.12/uv.lock` | Frozen comparison environment. Lock check and host integration on Python 3.13. |
 | `plugins/umato` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/umato/uv.lock` | Lock check and host integration on Python 3.13. |
 
 Nearest-neighbor plugin workspaces:
@@ -84,6 +85,27 @@ The full install path is:
 - `--reinstall-sdk` reinstalls the SDKs in the SDK workspaces, core and selected plugins.
   SDK workspaces and core always sync, even when selecting a single plugin.
 - `--fresh` removes each selected workspace's `.venv` before syncing.
+
+### Comparing UMAP versions
+
+Run `uv sync --locked --project plugins/umap0.5.12` to install the frozen
+estimator. Keep its lock when upgrading core UMAP. The two methods share
+drnb's input selection, including the metric, neighbor graph and any supplied
+initial coordinates. Each estimator computes its own default spectral start.
+
+```python
+from drnb.experiment import Experiment
+
+exp = Experiment(name="umap-versions", datasets=["s1k"])
+for method in ("umap", "umap0.5.12"):
+    exp.add_method(method, params={"random_state": 42})
+exp.run()
+print(exp.versions())
+```
+
+To hold the start fixed too, use the same `precomputed_init` array for both
+embedders or prepend the same PCA step to each method. The plugin returns
+coordinates only. Use core `umap` for density radii or graph output.
 
 ### Editing plugin SDKs
 
@@ -282,7 +304,7 @@ currently guarantee on hosted Ubuntu runners:
   `nn-plugin-sdks/drnb-nn-plugin-sdk-312`, and
   `nn-plugin-sdks/drnb-nn-plugin-sdk-313`.
 - Selected lightweight plugin checks for `plugins/pacmap`, `plugins/trimap`, `plugins/tsne`,
-  `plugins/umato`, `nn-plugins/annoy`, and `nn-plugins/hnsw`.
+  `plugins/umap0.5.12`, `plugins/umato`, `nn-plugins/annoy`, and `nn-plugins/hnsw`.
 - Plugin checks run `uv lock --check` and `uv sync --locked`, then exercise each plugin
   through the host on small synthetic arrays. Annoy also checks distinct neighbor
   counts and PaCMAP runs its focused pytest suite.

@@ -172,7 +172,28 @@ class ExternalEmbedder(Embedder):
         response_path = tmpdir / "response.json"
 
         init_path = None
-        if self.drnb_init is not None:
+        neighbors = PluginNeighbors()
+        if self.method == "umap0.5.12":
+            # Match the host's exact graph choice and initialization, including
+            # supplied arrays. Only the estimator runs in the frozen environment.
+            from drnb.embed.umap import Umap
+
+            wrapper = Umap(
+                use_precomputed_knn=use_knn,
+                drnb_init=str(self.drnb_init)
+                if isinstance(self.drnb_init, Path)
+                else self.drnb_init,
+                precomputed_init=self.precomputed_init,
+            )
+            params = wrapper.update_params(x, params.copy(), ctx)
+            knn = params.pop("precomputed_knn", None)
+            if knn is not None and knn[0] is not None:
+                neighbors = _write_neighbor_arrays(tmpdir, knn[0], knn[1])
+            if isinstance(params.get("init"), np.ndarray):
+                init_path = tmpdir / "init.npy"
+                np.save(init_path, params.pop("init"), allow_pickle=False)
+            use_knn = False  # Already resolved by the wrapper.
+        elif self.drnb_init is not None:
             init_path = Path(self.drnb_init).absolute()
             if not init_path.is_file():
                 workspace.fail(f"init path not found: {self.drnb_init}")
@@ -195,7 +216,6 @@ class ExternalEmbedder(Embedder):
             )
         x_path = source if source and not use_sandbox else write_features(tmpdir, x)
 
-        neighbors = PluginNeighbors()
         if use_knn:
             neighbors = _prepare_neighbor_paths(
                 tmpdir,
@@ -472,7 +492,13 @@ def _prepare_neighbor_paths(
         pre = get_neighbors_with_ctx(x, metric, n_neighbors, ctx=ctx)
         if pre is None or getattr(pre, "idx", None) is None:
             return PluginNeighbors()
-        return _write_neighbor_arrays(tmpdir, pre.idx, getattr(pre, "dist", None))
+        return _write_neighbor_arrays(
+            tmpdir,
+            np.asarray(pre.idx, dtype=np.int32, order="C"),
+            np.asarray(pre.dist, dtype=np.float32, order="C")
+            if pre.dist is not None
+            else None,
+        )
     except FileNotFoundError as exc:
         log.info(
             "[external:%s] KNN inputs missing; plugin will compute neighbors: %s",
@@ -504,11 +530,11 @@ def _write_neighbor_arrays(
     tmpdir: Path, idx: np.ndarray, dist: np.ndarray | None
 ) -> PluginNeighbors:
     idx_path = tmpdir / "knn_idx.npy"
-    np.save(idx_path, np.asarray(idx, dtype=np.int32, order="C"))
+    np.save(idx_path, idx, allow_pickle=False)
     dist_path = None
     if dist is not None:
         dist_path = tmpdir / "knn_dist.npy"
-        np.save(dist_path, np.asarray(dist, dtype=np.float32, order="C"))
+        np.save(dist_path, dist, allow_pickle=False)
     return PluginNeighbors(
         idx_path=str(idx_path),
         dist_path=str(dist_path) if dist_path else None,

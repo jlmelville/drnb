@@ -27,3 +27,6 @@ folder = "topometry"
 
 [plugins."cne"]
 folder = "cne"
+
+[plugins."umap0.5.12"]
+folder = "umap0.5.12"
