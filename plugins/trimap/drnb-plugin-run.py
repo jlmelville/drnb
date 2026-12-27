@@ -5,7 +5,6 @@ import logging
 from typing import Any
 
 import numpy as np
-import trimap
 from drnb_plugin_sdk import protocol as sdk_protocol
 from drnb_plugin_sdk.helpers.logging import log, summarize_params
 from drnb_plugin_sdk.helpers.paths import (
@@ -16,6 +15,7 @@ from drnb_plugin_sdk.helpers.paths import (
 from drnb_plugin_sdk.helpers.results import save_result_npz
 from drnb_plugin_sdk.helpers.runner import run_plugin
 from drnb_plugin_sdk.helpers.version import build_version_payload
+from trimap import TRIMAP, trimap_
 
 VERSION_INFO = build_version_payload(package="trimap")
 logger = logging.getLogger(__name__)
@@ -45,12 +45,12 @@ def run_trimap(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
         else params.pop("init", None)
     )
     return_every = params.pop("return_every", None)
-    orig_return_every = trimap.trimap_._RETURN_EVERY
+    orig_return_every = trimap_._RETURN_EVERY
     if return_every is None:
         return_every = orig_return_every
 
     log(f"Running TriMap with params={summarize_params(params)}")
-    embedder = trimap.TRIMAP(n_dims=2, **params)
+    embedder = TRIMAP(n_dims=2, **params)
     # TriMap only records complete intervals. The last snapshot supplies coords.
     if embedder.return_seq and (
         type(return_every) is not int
@@ -64,7 +64,7 @@ def run_trimap(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
 
     try:
         if embedder.return_seq and return_every != orig_return_every:
-            trimap.trimap_._RETURN_EVERY = return_every
+            trimap_._RETURN_EVERY = return_every
         knn_tuple = _neighbor_tuple(resolve_neighbors(req))
         if knn_tuple is not None:
             # TriMap skips self and estimates local scale from columns 3:6.
@@ -82,8 +82,8 @@ def run_trimap(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
                 log("Using precomputed KNN data for TriMap")
         result = embedder.fit_transform(x, init=init)
     finally:
-        if trimap.trimap_._RETURN_EVERY != orig_return_every:
-            trimap.trimap_._RETURN_EVERY = orig_return_every
+        if trimap_._RETURN_EVERY != orig_return_every:
+            trimap_._RETURN_EVERY = orig_return_every
 
     snapshots: dict[str, np.ndarray] = {}
     if embedder.return_seq:

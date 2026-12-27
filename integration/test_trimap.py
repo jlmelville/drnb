@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from drnb.embed import embedder, get_coords
 from drnb.embed.pipeline import create_pipeline, embed
 from drnb.neighbors.compute import get_exact_neighbors
 from drnb.plugins.external import PluginWorkspaceError
@@ -27,6 +28,23 @@ def test_trimap_requires_room_for_self_and_each_inlier(tmp_path, caplog, width):
     assert np.isfinite(coords).all()
     assert ("TriMap needs at least 5 columns" in caplog.text) == (width == 4)
     assert ("Using precomputed KNN data for TriMap" in caplog.text) == (width == 5)
+
+
+def test_trimap_starts_from_the_preceding_pca_map(tmp_path):
+    x = np.random.default_rng(124).normal(size=(96, 12)).astype(np.float32)
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", x)
+    pipeline = create_pipeline(
+        ["pca", embedder("trimap", params={"n_iters": 10, "return_seq": True})],
+        data_config={"drnb_home": tmp_path},
+        plot=False,
+    )
+    result = pipeline.run("toy")
+    # TriMap's own PCA start scales the coordinates by 0.01.
+    np.testing.assert_array_equal(
+        result["snapshots"]["it_0"], get_coords(embed(x, "pca"))
+    )
+    assert np.isfinite(result["coords"]).all()
 
 
 def test_trimap_last_snapshot_is_the_final_iteration():
