@@ -8,7 +8,8 @@ import pytest
 
 sys.path.append(str(Path(__file__).parent.parent))
 from localscale import locally_scaled_neighbors
-from neighbor_pairs import create_neighbor_pairs, make_pacmap
+from neighbor_pairs import _repair_self_neighbors, create_neighbor_pairs, make_pacmap
+from pacmap.pacmap import compute_nearest_neighbors
 
 
 @pytest.fixture
@@ -58,6 +59,40 @@ def test_plain_neighbors_without_precomputed_pairs():
     expected = distances.argsort(axis=1)[:, 1:5]
     actual = model.pair_neighbors[:, 1].reshape(len(data), 4)
     np.testing.assert_array_equal(np.sort(actual), np.sort(expected))
+
+
+@pytest.mark.parametrize(
+    "model, scaled",
+    [(pacmap.PaCMAP, True), (pacmap.PaCMAP, False), (pacmap.LocalMAP, True)],
+)
+def test_duplicate_after_pca_keeps_the_other_row(model, scaled):
+    data = np.random.default_rng(42).normal(size=(128, 101)).astype(np.float32)
+    data[-1] = data[4]
+    embedder = make_pacmap(
+        model=model, local_scale=scaled, random_state=42, num_iters=(2, 2, 2)
+    )
+    embedder.fit(data)
+    peers = embedder.pair_neighbors[:, 1].reshape(len(data), -1)
+    assert not np.any(peers == np.arange(len(data))[:, None])
+    assert peers[4, 0] == 127
+    assert peers[127, 0] == 4
+
+
+@pytest.mark.parametrize("metric", ["euclidean", "manhattan", "angular"])
+def test_repaired_distances_match_the_returned_peers(metric):
+    data = np.random.default_rng(12).normal(size=(80, 8)).astype(np.float32)
+    data[-2:] = data[0]
+    tree, ids, distances = compute_nearest_neighbors(data, 10, metric, "faiss", 42)
+    _repair_self_neighbors(tree, data, ids, distances, metric)
+    assert not np.any(ids == np.arange(len(data))[:, None])
+    assert set(ids[79, :2]) == {0, 78}
+    if metric == "angular":
+        data /= np.linalg.norm(data, axis=1, keepdims=True)
+    expected = np.linalg.norm(
+        data[:, None] - data[ids], ord=1 if metric == "manhattan" else 2, axis=2
+    )
+    # Compare squared chord distances to avoid amplifying roundoff near zero.
+    np.testing.assert_allclose(distances**2, expected**2, atol=1e-6, rtol=1e-6)
 
 
 def test_create_neighbor_pairs():

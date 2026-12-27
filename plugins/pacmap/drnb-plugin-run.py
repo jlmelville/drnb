@@ -226,7 +226,8 @@ def run_localmap(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
     requested = params.pop("intermediate_snapshots", None)
     summarized = summarize_params(params)
     log(f"Running LocalMAP with params={summarized}")
-    embedder = pacmap.LocalMAP(**params)
+    # LocalMAP uses PaCMAP's scaled search when no graph was supplied.
+    embedder = make_pacmap(model=pacmap.LocalMAP, local_scale=True, **params)
     coords, snaps = _fit(embedder, x, init, requested)
     return save_result_npz(
         req.output.result_path, coords, snapshots=snaps, version=VERSION_INFO
