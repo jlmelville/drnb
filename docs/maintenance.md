@@ -91,7 +91,9 @@ The full install path is:
 Run `uv sync --locked --project plugins/umap0.5.12` to install the frozen
 estimator. Keep its lock when upgrading core UMAP. The two methods share
 drnb's input selection, including the metric, neighbor graph and any supplied
-initial coordinates. Each estimator computes its own default spectral start.
+initial coordinates. Both default to spectral initialization and classic SGD.
+For recursive initialization and Adam, set `compatibility_layout=False` on
+core `umap`. The custom gradient methods require classic SGD.
 
 ```python
 from drnb.experiment import Experiment
@@ -99,12 +101,15 @@ from drnb.experiment import Experiment
 exp = Experiment(name="umap-versions", datasets=["s1k"])
 for method in ("umap", "umap0.5.12"):
     exp.add_method(method, params={"random_state": 42})
+exp.add_method(
+    "umap", name="modern", params={"random_state": 42, "compatibility_layout": False}
+)
 exp.run()
 print(exp.versions())
 ```
 
-To hold the start fixed too, use the same `precomputed_init` array for both
-embedders or prepend the same PCA step to each method. The plugin returns
+To supply the same start, use one `precomputed_init` array for all methods
+or prepend the same seeded PCA step to each method. The plugin returns
 coordinates only. Use core `umap` for density radii or graph output.
 
 ### Editing plugin SDKs

@@ -1,5 +1,7 @@
 """Check the frozen UMAP runner through the public host and experiment store."""
 
+from importlib.metadata import version
+
 import numpy as np
 from scipy.spatial.distance import cdist
 
@@ -19,25 +21,33 @@ def test_versions_share_an_experiment_and_survive_reopen(tmp_path, monkeypatch):
     get_exact_neighbors("toy", n_neighbors=24, metric="cosine", data=x)
 
     exp = Experiment(name="compare", datasets=["toy"], evaluations=["gs"])
+    params = dict(metric="cosine", n_neighbors=8, n_epochs=30, random_state=42)
     for method in ("umap", LEGACY):
-        exp.add_method(
-            method,
-            params=dict(metric="cosine", n_neighbors=8, n_epochs=30, random_state=42),
-        )
+        exp.add_method(method, params=params)
+    exp.add_method(
+        "umap", name="modern", params=params | {"compatibility_layout": False}
+    )
     exp.run()
 
     saved = read_experiment("compare")
     versions = saved.versions()
     assert versions[LEGACY] == {"package": "umap-learn", "version": "0.5.12"}
+    assert (
+        versions["umap"]
+        == versions["modern"]
+        == {
+            "package": "umap-learn",
+            "version": version("umap-learn"),
+        }
+    )
     assert saved.to_df().equals(exp.to_df())
-    for method in ("umap", LEGACY):
+    for method in ("umap", LEGACY, "modern"):
         coords = saved.result(method, "toy")["coords"]
         assert coords.shape == (len(x), 2) and np.isfinite(coords).all()
         np.testing.assert_array_equal(coords, exp.result(method, "toy")["coords"])
-    if versions["umap"] == versions[LEGACY]:
-        np.testing.assert_array_equal(
-            saved.result("umap", "toy")["coords"], saved.result(LEGACY, "toy")["coords"]
-        )
+    assert not np.array_equal(
+        saved.result("umap", "toy")["coords"], saved.result("modern", "toy")["coords"]
+    )
 
 
 def test_supplied_graph_and_start_reach_the_estimator():

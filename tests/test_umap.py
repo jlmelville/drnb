@@ -10,6 +10,27 @@ from drnb.embed.umap import Umap
 from drnb.embed.umap.umap import umap_knn
 
 
+@pytest.mark.filterwarnings("error:compatibility_layout was not set:FutureWarning")
+@pytest.mark.parametrize(
+    ("options", "classic"),
+    [
+        ({}, True),
+        ({"compatibility_layout": False}, False),
+        ({"optimizer": "adam"}, False),
+    ],
+)
+def test_umap_layout_matches_explicit_upstream_fit(options, classic):
+    from umap import UMAP
+
+    from drnb.embed.pipeline import embed
+
+    x = np.random.default_rng(61).normal(size=(96, 6)).astype(np.float32)
+    params = dict(n_neighbors=8, n_epochs=30, random_state=42, n_jobs=1)
+    expected = UMAP(compatibility_layout=classic, **params).fit_transform(x)
+    actual = embed(x, "umap", params | options)
+    np.testing.assert_array_equal(actual, expected)
+
+
 @pytest.mark.parametrize("densmap", [False, True])
 def test_density_output_survives_scoring_and_reopen(tmp_path, monkeypatch, densmap):
     from drnb.eval.globalscore import global_score

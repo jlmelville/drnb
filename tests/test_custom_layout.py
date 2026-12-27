@@ -9,6 +9,7 @@ from drnb.embed.umap.negtsne import NegTSNE, negtsne_epoch_func
 from drnb.rng import setup_rng
 
 
+@pytest.mark.filterwarnings("error:compatibility_layout was not set:FutureWarning")
 def test_zero_repulsion_leaves_only_attractive_updates():
     # Starts span [0, 10] on each axis. With a=b=1 and alpha <= 0.25,
     # each attraction moves at most halfway towards the other point.
@@ -54,6 +55,8 @@ def test_heavy_tail_attraction_uses_precision():
         ({"output_metric": "manhattan"}, "Euclidean output"),
         ({"densmap": True}, "densMAP"),
         ({"output_dens": True}, "density output"),
+        ({"compatibility_layout": False}, "classic SGD"),
+        ({"optimizer": "adam"}, "classic SGD"),
     ],
 )
 def test_custom_umap_rejects_unsupported_layouts(option, reason):

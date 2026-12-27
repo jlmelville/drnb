@@ -23,6 +23,7 @@ from umap.umap_ import make_epochs_per_sample
 import drnb.embed.umap
 from drnb.embed import fit_transform_embed
 from drnb.embed.context import EmbedContext
+from drnb.embed.umap.umap import set_layout_default
 from drnb.rng import setup_rngn
 from drnb.types import EmbedResult
 
@@ -376,6 +377,7 @@ class CustomGradientUMAP(umap.UMAP, abc.ABC):
         anneal_lr: bool = True,
         **kwargs,
     ):
+        set_layout_default(kwargs)
         super().__init__(**kwargs)
         self.custom_epoch_func = custom_epoch_func
         self.custom_attr_func = custom_attr_func
@@ -395,8 +397,7 @@ class CustomGradientUMAP(umap.UMAP, abc.ABC):
             raise ValueError("Custom UMAP does not support densMAP or density output")
         if self.output_metric not in ("euclidean", "l2"):
             raise ValueError("Custom UMAP requires Euclidean output")
-        # UMAP 0.6 resolves the optimizer and its defaults during validation.
-        if not getattr(self, "_compatibility_layout", True):
+        if not self._compatibility_layout:
             raise ValueError("Custom UMAP implements only the classic SGD layout")
 
     def _fit_embed_data(self, X, n_epochs, init, random_state, **_):
