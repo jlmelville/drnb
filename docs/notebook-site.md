@@ -27,9 +27,20 @@ import these packages need them in the kernel, even when a plugin has its own co
 
 Use a fresh `DRNB_HOME` when preparing data. The MNIST-1D, CIFAR-10 and
 Galaxy10 SDSS notebooks check download hashes. Other sources can change.
-The CIFAR-10 activation notebook requires trusted local weights. The Kazer
-and Stuart sections of `scrna-dr2020` need local string labels in feature
-row order. See the notes in those notebooks before running them.
+
+- For [CIFAR-10 activations](../notebooks/data-pipeline/cifar10act.ipynb), run
+  [CIFAR-10](../notebooks/data-pipeline/cifar10.ipynb) first. Download
+  [Huy Phan's backup](https://drive.google.com/file/d/17fmN8eQdLpq2jIMQ_X0IXDPXfI9oVWgq/view?usp=sharing),
+  extract `state_dicts/vgg13_bn.pt` and set `weights_path` to its location.
+  The notebook checks the file's SHA-256 before loading it.
+- [scrna-dr2020](../notebooks/data-pipeline/scrna-dr2020.ipynb) downloads the
+  Kazer and Stuart cell type labels directly from the authors' CSV files.
+- The SCE downloads for [Cytometry](../notebooks/data-pipeline/cytometry.ipynb)
+  and [Tomoradar](../notebooks/data-pipeline/tomoradar.ipynb) are unavailable.
+  Both notebooks require local copies of the original files.
+- [ICLR](../notebooks/data-pipeline/iclr.ipynb) makes anonymous requests, which
+  OpenReview rejects. The [TF-IDF preparation notebook](../notebooks/articles/_tfidf-renorm-prep.ipynb)
+  also needs the saved ICLR text, labels and palette.
 
 For interactive plots, the core install includes Plotly and `anywidget`.
 I use the VS Code notebook viewer with the project kernel. For
