@@ -2,14 +2,19 @@
 
 Faiss is optional. New exact Euclidean and cosine searches prefer a prepared
 [TorchKNN](../torchknn/README.md) runner. Use `method="faiss"` to request Faiss explicitly.
+
 For Euclidean data with one to three coordinates, the runner uses direct CPU distances
 even when `use_gpu=True`. This keeps tightly clustered points distinguishable when
-float32 matrix products would round their distances to zero. Cosine and higher-dimensional
-searches still use the GPU when requested and available.
+float32 matrix products would round their distances to zero. In higher dimensions the
+runner subtracts each feature's mean before indexing and querying. This reduces rounding
+errors when points share a large offset. It leaves the source data untouched.
+Cosine search normalizes the original rows without centering them. Both cosine and
+higher-dimensional Euclidean searches use the GPU when requested and available.
 
-Existing neighbor files are reused as saved. Recompute affected embedding-space
-neighbors and scores if an earlier search collapsed nearby points into ties.
-You can reuse the saved embedding coordinates.
+Existing neighbor files are reused as saved. If rounding affected an earlier Euclidean
+search, recompute that graph and any scores that depend on it. You can reuse the saved
+coordinates for an embedding-space search. If the affected graph was an input to a
+fit, rerun that fit with the corrected graph.
 
 The plugin declares its Python dependencies separately from Faiss. Choose a Faiss build
 compatible with your Python version and hardware. For a new environment, run the following

@@ -44,17 +44,23 @@ def _handler(req: NNPluginRequest) -> dict:
     metric = req.metric
     n_neighbors = int(req.n_neighbors)
     use_gpu = bool(params.get("use_gpu", True))
+    direct = metric == "euclidean" and X.shape[1] <= 3
 
     if metric == "cosine":
         faiss_space = faiss.IndexFlatIP
         faiss.normalize_L2(X)
     elif metric == "euclidean":
         faiss_space = faiss.IndexFlatL2
+        if not direct:
+            # Remove common offsets before Faiss rounds to float32 and uses
+            # norms and dot products. Reuse the runner's private float32 array.
+            center = X.mean(axis=0, dtype=np.float64)
+            out = X if X.dtype == np.float32 else np.empty(X.shape, dtype=np.float32)
+            X = np.subtract(X, center, out=out)
     else:
         raise ValueError(f"Unsupported metric for faiss: '{metric}'")
 
     index_flat = faiss_space(X.shape[1])
-    direct = metric == "euclidean" and X.shape[1] <= 3
 
     try:
         if use_gpu and not direct:
