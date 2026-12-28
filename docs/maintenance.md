@@ -185,6 +185,12 @@ Review each PR before merging.
 - Keep `ncvis` on Python 3.10 and NumPy <2 until a focused build/run spike proves the migration.
 - Treat Torch upgrades as a separate decision with explicit CPU, CUDA, MPS, and old-GPU notes.
 
+CNE, PyMDE and TorchKNN use the CUDA 12.6 wheels on Linux x86-64, including WSL.
+Torch 2.14 is the [last series with prebuilt Pascal support](https://dev-discuss.pytorch.org/t/notice-cuda-12-6-wheels-will-no-longer-be-published-from-pytorch-2-15-drops-maxwell-pascal-volta/3432).
+Keep TorchVision on the same CUDA index where needed. Test the GTX 1080 with
+an actual GPU computation in each runner. CNE's [PyKeOps compiler](../plugins/cne/README.md#select-a-cuda-toolkit-for-cne-on-linux-or-wsl)
+is selected separately. The Apple Silicon wheels require macOS 14 or later.
+
 Routine Python updates stay within the declared requirements and change only
 lockfiles. Dependabot groups compatible updates of the same package across
 projects. When adding an embedder, include its directory in the configuration.

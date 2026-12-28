@@ -6,7 +6,8 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "numpy",
     "pymde>=0.3.0",
-    "torch>=2.6,<2.7",
+    "torch>=2.14.1,<2.15",
+    "torchvision>=0.29.1,<0.30",
     "scipy",
     "drnb-plugin-sdk-313>=0.1.0",
 ]
@@ -17,3 +18,10 @@ build-backend = "setuptools.build_meta"
 
 [tool.uv.sources]
 drnb-plugin-sdk-313 = { path = "../../plugin-sdks/drnb-plugin-sdk-313", editable = true }
+torch = { index = "pytorch-cu126", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" }
+torchvision = { index = "pytorch-cu126", marker = "sys_platform == 'linux' and platform_machine == 'x86_64'" }
+
+[[tool.uv.index]]
+name = "pytorch-cu126"
+url = "https://download.pytorch.org/whl/cu126"
+explicit = true

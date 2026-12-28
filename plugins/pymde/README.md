@@ -13,7 +13,8 @@ In this case it meant I wanted to use CUDA version 12.6, which in turn meant 2.6
 get more complicated if you need a version that doesn't support Python 3.13 because you will then
 be unable to use the current drnb plugin SDK.
 
-The plugin currently uses `pymde` 0.3.0 but keeps `torch>=2.6,<2.7` for the local old-GPU profile.
+The plugin currently uses `pymde` 0.3.0 and `torch>=2.14.1,<2.15`. On Linux x86-64, including
+WSL, it uses the CUDA 12.6 build for the GTX 1080.
 You may be okay with a newer PyTorch build on newer hardware, but you may need to edit
 `pyproject.toml` to change the `requires-python` and torch dependency version together.
 Unfortunately, installation may look like it succeeds and then fail at runtime. MPS is also not yet
