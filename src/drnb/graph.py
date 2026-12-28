@@ -11,7 +11,8 @@ type Symmetrize = Literal["or", "and", "mean"] | None
 type NeighborInput = np.ndarray | list[np.ndarray] | tuple | NearestNeighbors
 
 
-def _neighbor_arrays(nbrs: NeighborInput) -> tuple[np.ndarray, np.ndarray | None]:
+def neighbor_arrays(nbrs: NeighborInput) -> tuple[np.ndarray, np.ndarray | None]:
+    """Unpack neighbor IDs and optional distances without changing row or rank order."""
     if isinstance(nbrs, np.ndarray):
         return nbrs, None
     if isinstance(nbrs, NearestNeighbors):
@@ -44,7 +45,7 @@ def nn_to_sparse(
     With no symmetrization, retain the order, repetitions and explicit zeros
     of the supplied lists. See `neighbor_graph` for the symmetrization rules.
     """
-    idx, dist = _neighbor_arrays(nbrs)
+    idx, dist = neighbor_arrays(nbrs)
     if symmetrize is None:
         return _entries(idx, dist)
     return neighbor_graph(idx, dist, symmetrize).tocoo()
@@ -136,7 +137,7 @@ def neighbor_graph(
 
 def undirected_neighbors(knn: NeighborInput) -> scipy.sparse.csr_matrix:
     """Take the union of neighbor lists, retaining any supplied self edges."""
-    idx, _ = _neighbor_arrays(knn)
+    idx, _ = neighbor_arrays(knn)
     return neighbor_graph(idx, symmetrize="or")
 
 
