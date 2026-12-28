@@ -6,6 +6,7 @@ import httpx
 import numpy as np
 import pytest
 
+from drnb import __version__
 from drnb.io.dataset import require_new_datasets
 from drnb.io.download import download_bytes, download_npy, verified_download
 
@@ -13,6 +14,8 @@ from drnb.io.download import download_bytes, download_npy, verified_download
 @pytest.fixture
 def dataset_server(monkeypatch):
     def serve(request):
+        if request.url.path == "/agent":
+            return httpx.Response(200, text=request.headers["User-Agent"])
         if request.url.path == "/data":
             return httpx.Response(302, headers={"Location": "/file"})
         if request.url.path == "/downgrade":
@@ -30,6 +33,12 @@ def dataset_server(monkeypatch):
         httpx, "Client", partial(httpx.Client, transport=httpx.MockTransport(serve))
     )
     return "https://example.org"
+
+
+def test_download_identifies_drnb(dataset_server):
+    agent = download_bytes(dataset_server + "/agent").decode()
+    assert agent.startswith(f"drnb/{__version__} ")
+    assert "https://github.com/jlmelville/drnb" in agent
 
 
 def test_download_npy_keeps_string_order_and_rejects_objects(dataset_server):
