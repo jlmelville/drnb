@@ -1,7 +1,8 @@
 # TorchKNN
 
-For new Euclidean and cosine searches, `method="exact"` tries a prepared TorchKNN runner
-first, then Faiss if enabled, then the built-in backends. Existing graphs remain reusable.
+By default, new Euclidean and cosine searches with `method="exact"` try a prepared TorchKNN
+runner first, then Faiss if enabled, then the built-in backends. Set
+`DRNB_NN_PREFER_FAISS=true` to try Faiss first. Existing graphs remain reusable.
 Automatic search uses an existing plugin environment or a configured runner. To prepare the
 standard environment, run `uv sync --locked` in `nn-plugins/torchknn`. Faiss is optional.
 

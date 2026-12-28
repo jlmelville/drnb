@@ -1,7 +1,8 @@
 # FAISS
 
 Faiss is optional. New exact Euclidean and cosine searches prefer a prepared
-[TorchKNN](../torchknn/README.md) runner. Use `method="faiss"` to request Faiss explicitly.
+[TorchKNN](../torchknn/README.md) runner by default. Set `DRNB_NN_PREFER_FAISS=true`
+to try Faiss first and keep TorchKNN as a fallback. Use `method="faiss"` to require Faiss.
 
 For Euclidean data with one to three coordinates, the runner uses direct CPU distances
 even when `use_gpu=True`. This keeps tightly clustered points distinguishable when

@@ -11,6 +11,7 @@ These are the `DRNB_` environment variables a user can set to change runtime beh
 | `DRNB_NN_PLUGINS_ROOT` | `nn-plugins` in the checkout | Directory containing a local `plugins.toml` with [nearest-neighbor plugin overrides](#local-plugin-overrides). |
 | `DRNB_NN_PLUGIN_KEEP_TMP` | `false` | Keep each NN plugin workspace instead of deleting it after a run. Useful for debugging plugin inputs/outputs. |
 | `DRNB_NN_FAISS` | `true` | Set to `false` to skip FAISS in automatic searches. Explicit FAISS searches report that it is disabled. |
+| `DRNB_NN_PREFER_FAISS` | `false` | Try Faiss before TorchKNN for new exact Euclidean and cosine searches. `DRNB_NN_FAISS=false` still disables Faiss. |
 | `DRNB_NN_PLUGIN_SANDBOX_INPUTS` | `false` | Copy NN plugin inputs into the workspace instead of reading data in place (zero-copy). Helpful when debugging or isolating runs. |
 | `DRNB_LOG_PLAIN` | `false` | Disable rich/colored logging and emit plain text. No real reason to change this. This is used by the core of drnb in all subprocesses to avoid accidentally coloring already colored output. |
 

@@ -512,16 +512,21 @@ def _is_exact_method(method):
     return method in ("faiss", "torchknn", "sklearn", "pynndescentbf")
 
 
+def _preferred_neighbor_plugins(*, faiss_first: bool) -> defaultdict[str, list[str]]:
+    plugins = [("faiss", _FAISS_METRICS), ("torchknn", _TORCHKNN_METRICS)]
+    if not faiss_first:
+        plugins.reverse()
+    metric_algs = defaultdict(list)
+    for method, metrics in plugins:
+        for metric in metrics:
+            metric_algs[metric].append(method)
+    return metric_algs
+
+
 def _preferred_fast_methods():
     from . import pynndescent as pynndescent_mod
 
-    metric_algs = defaultdict(list)
-    for metric, method in _zip_algs(_FAISS_METRICS, "faiss"):
-        metric_algs[metric].append(method)
-
-    for metric, method in _zip_algs(_TORCHKNN_METRICS, "torchknn"):
-        metric_algs[metric].append(method)
-
+    metric_algs = _preferred_neighbor_plugins(faiss_first=True)
     for metric, method in _zip_algs(
         pynndescent_mod.PYNNDESCENT_METRICS.keys(), "pynndescent"
     ):
@@ -537,11 +542,9 @@ def _preferred_exact_methods():
     from . import pynndescent as pynndescent_mod
     from . import sklearn as sknbrs
 
-    metric_algs = defaultdict(list)
-    for metric, method in _zip_algs(_TORCHKNN_METRICS, "torchknn"):
-        metric_algs[metric].append(method)
-    for metric, method in _zip_algs(_FAISS_METRICS, "faiss"):
-        metric_algs[metric].append(method)
+    metric_algs = _preferred_neighbor_plugins(
+        faiss_first=env_flag("DRNB_NN_PREFER_FAISS")
+    )
     for metric, method in _zip_algs(sknbrs.SKLEARN_METRICS.keys(), "sklearn"):
         metric_algs[metric].append(method)
     for metric, method in _zip_algs(

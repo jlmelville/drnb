@@ -19,6 +19,7 @@ def isolated_search(tmp_path, monkeypatch):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
     monkeypatch.setenv("DRNB_NN_PLUGINS_ROOT", str(tmp_path / "absent"))
     monkeypatch.setenv("DRNB_NN_FAISS", "1")
+    monkeypatch.delenv("DRNB_NN_PREFER_FAISS", raising=False)
     monkeypatch.setattr(registry, "_registry", None)
 
 
@@ -90,15 +91,22 @@ def test_automatic_search_without_registry_keeps_the_requested_mode(monkeypatch)
 
 @pytest.mark.parametrize("metric", ["euclidean", "cosine"])
 @pytest.mark.parametrize(
-    "method, expected",
+    "method, prefer_faiss, expected",
     [
-        ("exact", ["torchknn"]),
-        ("exact", ["torchknn", "faiss"]),
-        ("faiss", ["faiss"]),
-        ("approximate", ["faiss"]),
+        ("exact", False, ["torchknn"]),
+        ("exact", False, ["torchknn", "faiss"]),
+        ("exact", True, ["faiss"]),
+        ("exact", True, ["faiss", "torchknn"]),
+        ("torchknn", True, ["torchknn"]),
+        ("faiss", False, ["faiss"]),
+        ("approximate", False, ["faiss"]),
     ],
 )
-def test_prepared_plugin_order(tmp_path, monkeypatch, metric, method, expected):
+def test_prepared_plugin_order(
+    tmp_path, monkeypatch, metric, method, prefer_faiss, expected
+):
+    if prefer_faiss:
+        monkeypatch.setenv("DRNB_NN_PREFER_FAISS", "true")
     launches = []
 
     def lookup(method):
@@ -106,7 +114,7 @@ def test_prepared_plugin_order(tmp_path, monkeypatch, metric, method, expected):
 
     def run_plugin(*, spec, **kwargs):
         launches.append(spec.method)
-        if spec.method == "torchknn" and len(expected) > 1:
+        if len(expected) > 1 and spec.method == expected[0]:
             raise external.NNPluginWorkspaceError("unavailable")
         return compute.NearestNeighbors(
             idx=np.arange(len(X))[:, None], dist=np.zeros((len(X), 1))
@@ -121,9 +129,12 @@ def test_prepared_plugin_order(tmp_path, monkeypatch, metric, method, expected):
 
 def test_prepared_and_unprepared_plugins(tmp_path, monkeypatch):
     spec = registry.NNPluginSpec("torchknn", tmp_path)
-    monkeypatch.setattr(
-        compute, "_lookup_nn_plugin", lambda m: spec if m == spec.method else None
-    )
+    plugins = {
+        "torchknn": spec,
+        "faiss": registry.NNPluginSpec("faiss", tmp_path, [sys.executable]),
+    }
+    monkeypatch.setattr(compute, "_lookup_nn_plugin", plugins.get)
+    monkeypatch.setenv("DRNB_NN_PREFER_FAISS", "true")
     monkeypatch.setenv("DRNB_NN_FAISS", "0")
     launches = []
 
