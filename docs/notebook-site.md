@@ -105,7 +105,7 @@ does need Python/Jupyter execution.
 Optimize rendered PNG images before publishing:
 
 ```bash
-uv run --with pillow==11.1.0 --no-project python scripts/optimize_site_images.py notebooks/_site --max-edge 3200
+uv run --no-project scripts/optimize_site_images.py notebooks/_site --max-edge 3200
 ```
 
 The optimizer skips PNGs smaller than 64 KiB. It recompresses larger PNGs,

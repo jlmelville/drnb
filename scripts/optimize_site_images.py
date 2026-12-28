@@ -1,3 +1,8 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pillow==13.0.0"]
+# ///
+
 """Optimize rendered Quarto site PNG images in place."""
 
 from __future__ import annotations

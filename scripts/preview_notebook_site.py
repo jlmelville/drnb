@@ -111,10 +111,7 @@ def optimize_site(site_dir: Path, *, max_edge: int) -> None:
         [
             "uv",
             "run",
-            "--with",
-            "pillow==11.1.0",
             "--no-project",
-            "python",
             "scripts/optimize_site_images.py",
             str(site_dir.relative_to(REPO_ROOT)),
             "--max-edge",

@@ -84,7 +84,7 @@ jobs:
         run: quarto render notebooks
 
       - name: Optimize rendered images
-        run: uv run --with pillow==11.1.0 --no-project python scripts/optimize_site_images.py notebooks/_site --max-edge 3200
+        run: uv run --no-project scripts/optimize_site_images.py notebooks/_site --max-edge 3200
 
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'
