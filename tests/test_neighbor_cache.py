@@ -39,6 +39,60 @@ def test_reordered_rows_neither_read_nor_replace_a_named_graph(tmp_path, fmt):
     np.testing.assert_array_equal(graph(), [1, 0, 1, 2])
 
 
+def test_default_search_reopens_its_exact_graph_without_features(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    # An automatic search can use an exhaustive backend such as Faiss.
+    monkeypatch.setattr(
+        compute, "_preferred_fast_methods", lambda: {"euclidean": ["sklearn"]}
+    )
+    fresh = compute.get_neighbors("toy", 3, data=X)
+    assert fresh.info and fresh.info.exact
+    cached = compute.get_neighbors("toy", 2)
+    assert cached.info and cached.info.method == fresh.info.method
+    np.testing.assert_array_equal(cached.idx, fresh.idx[:, :2])
+    np.testing.assert_array_equal(cached.dist, fresh.require_distances()[:, :2])
+    with pytest.raises(ValueError, match="please provide data"):
+        compute.get_neighbors("toy", 2, method="faiss")
+
+
+def test_default_search_can_reuse_approximate_graph_but_exact_cannot(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    path = tmp_path / "nn" / "toy.2.euclidean.approximate.hnsw.idx.npy"
+    path.parent.mkdir()
+    np.save(path, [[0, 1], [1, 0], [2, 1], [3, 2]])
+    np.save(nbrinfo.idx_to_dist(path), [[0, 0], [0, 0], [0, 2], [0, 3]])
+    graph = compute.get_neighbors("toy", 2)
+    assert graph.info and graph.info.method == "hnsw"
+    with pytest.raises(ValueError, match="please provide data"):
+        compute.get_exact_neighbors("toy", 2)
+
+
+def test_default_search_checks_coordinates_before_reusing_an_embedding(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    request = compute.NeighborsRequest(
+        method="sklearn", n_neighbors=[2], file_types=["npy"]
+    )
+    request.create_neighbors(X, "layout", embedding=True)
+    saved = compute.get_neighbors("layout", 2, data=X)
+    assert saved.info and saved.info.idx_path
+
+    # The automatic search on a replacement layout can fall back to an
+    # approximate backend. It must leave the earlier exact graph usable.
+    fresh = compute.calculate_neighbors(X[::-1], 2, method="sklearn", name="layout")
+    assert fresh.info
+    fresh.info.method = "hnsw"
+    fresh.info.exact = False
+    monkeypatch.setattr(compute, "calculate_neighbors", lambda **kwargs: fresh)
+    assert compute.get_neighbors("layout", 2, data=X[::-1]) is fresh
+    reopened = compute.get_exact_neighbors("layout", 2, data=X)
+    assert reopened.info and reopened.info.idx_path == saved.info.idx_path
+    np.testing.assert_array_equal(reopened.idx, saved.idx)
+
+
 def test_exact_preference_applies_only_to_usable_files(tmp_path):
     for suffix in ("2.euclidean.exact.sklearn", "4.euclidean.approximate.hnsw"):
         (tmp_path / f"toy.{suffix}.idx.npy").touch()

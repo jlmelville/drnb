@@ -356,33 +356,24 @@ def get_neighbors(
 ) -> NearestNeighbors:
     """Read graphs from sub_dir or compute them using features from data_sub_dir.
 
+    The default search accepts both exact and approximate graphs, preferring
+    a usable exact graph. Named backends only reuse their own graphs.
     When supplied features differ from the named dataset, compute fresh neighbors
     without reading or replacing the dataset's graph.
     """
-    if method is not None:
-        if method == "exact":
-            read_exact = True
-            read_method = None
-        elif method == "approximate":
-            read_exact = False
-            read_method = None
-        else:
-            read_exact = None
-            read_method = method
-    else:
-        read_exact = None
-        read_method = None
+    read_exact = True if method == "exact" else None
+    read_method = None if method in ("exact", "approximate") else method
 
     embedding_coords = None
     if (
         name
         and data is not None
-        and (read_exact or _is_exact_method(method))
+        and (read_method is None or _is_exact_method(method))
         and has_embedding_graph(name, metric, drnb_home, sub_dir)
     ):
+        # The coordinate marker identifies only the active exact graph.
+        read_exact = True
         embedding_coords = data
-        # An index-only lookup must not replace half of a saved graph.
-        cache = cache and return_distance
     elif (
         name
         and data is not None
@@ -425,6 +416,13 @@ def get_neighbors(
         quiet_plugin_failures=quiet_plugin_failures,
         quiet_plugin_logs=quiet_plugin_logs,
     )
+    if embedding_coords is not None:
+        # Only another complete exact graph can replace the marked pair.
+        cache = (
+            cache
+            and return_distance
+            and bool(neighbor_data.info and neighbor_data.info.exact)
+        )
     if cache and name:
         write_neighbors(
             neighbor_data=neighbor_data,
