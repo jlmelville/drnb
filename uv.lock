@@ -333,7 +333,7 @@ wheels = [
 
 [[package]]
 name = "glasbey"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "colorspacious" },
@@ -341,10 +341,11 @@ dependencies = [
     { name = "numba" },
     { name = "numpy" },
     { name = "scikit-learn" },
+    { name = "scipy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/76/f0/d7bf369524811c8bf8ac81f75ae2b2ef1c4666487d9448ca0c99513857a6/glasbey-0.3.0.tar.gz", hash = "sha256:8f2c26cc7bb5ae2b8cee7c9c93b28d0edabf5e617a0f152c7519fa981ec79cda", size = 18414, upload-time = "2025-05-16T20:47:04.271Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/60/bb/dfca0ba1765aa48316d92b948964eca8a760fbdbaf65184b525bf84c1db3/glasbey-0.4.0.tar.gz", hash = "sha256:8d4761f08e5aff00bbbe4fd9e57ae186f93a583ed457e9e8ebe8d006c9de7e5b", size = 30740, upload-time = "2026-10-15T02:25:40.315Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/06/83/3bdfdf95ee8a3a55b93ebccea61814b800dc3b4f516bbf9e60620fc3d4af/glasbey-0.3.0-py3-none-any.whl", hash = "sha256:f098fc3b884f02a7f8d4d0ca95f36d719d5a566c2deb6e4ae2bb5ff1109a3c91", size = 18186, upload-time = "2025-05-16T20:47:02.882Z" },
+    { url = "https://files.pythonhosted.org/packages/b9/cb/451b93e1b0d26619b77904d8cfcf9d168f8ce6c7bdaa7b0e415ee47b8511/glasbey-0.4.0-py3-none-any.whl", hash = "sha256:01c40472ac8eeaba68905d488e1700a13c38321f64470f99646a26483b47bfb9", size = 30545, upload-time = "2026-10-15T02:25:39.333Z" },
 ]
 
 [[package]]
