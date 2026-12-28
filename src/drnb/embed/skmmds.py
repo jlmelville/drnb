@@ -16,6 +16,7 @@ import matplotlib.pyplot as plt
 import numba
 import numpy as np
 import seaborn as sns
+from numba import prange
 from scipy.sparse import csr_matrix
 from sklearn.decomposition import TruncatedSVD
 from umap.utils import tau_rand_int
@@ -23,7 +24,6 @@ from umap.utils import tau_rand_int
 import drnb.embed
 import drnb.embed.base
 import drnb.neighbors.random
-from drnb._numba import prange
 from drnb.embed.context import EmbedContext
 from drnb.embed.mixins import InitMixin, KNNMixin
 from drnb.embed.umap.utils import euclidean, rdist
@@ -38,6 +38,8 @@ from drnb.rng import setup_rngn
 from drnb.sampling import create_sample_plan
 from drnb.types import EmbedResult
 from drnb.yinit import landmark_isomap_init, standard_neighbor_init
+
+type NeighborStrategy = Literal["localmean", "mean", "raw"]
 
 # The legacy dynamic and fixed options both leave sampled distances unchanged.
 type NonNeighborStrategy = Literal["dynamic", "fixed", "localmean", "mean", "raw"]
@@ -159,6 +161,24 @@ def symmetrize_nn(
 ) -> csr_matrix:
     """Retain every distinct neighbor, even at distance zero."""
     return neighbor_graph(nbr_idx, nbr_dist, symmetrize, exclude_self=True)
+
+
+def _set_neighbor_distances(
+    graph: csr_matrix, strategy: NeighborStrategy | None
+) -> None:
+    """Apply the requested distances after symmetrization, including zero edges."""
+    if strategy is None or strategy == "raw":
+        return
+    if strategy == "localmean":
+        counts = np.diff(graph.indptr)
+        # Isolated rows repeat zero times, so their divisor can safely be one.
+        means = np.asarray(graph.sum(axis=1)).ravel() / np.maximum(counts, 1)
+        graph.data = np.repeat(means, counts)
+    elif strategy == "mean":
+        if graph.nnz:
+            graph.data.fill(graph.data.mean())
+    else:
+        raise ValueError(f"Unknown nbr_dist_strategy: {strategy}")
 
 
 def symmetrized_random_neighbors(
@@ -316,7 +336,7 @@ def lcmmds(
     eps: float = 1e-10,
     n_random_neighbors: int = 0,
     nnbr_dist_strategy: NonNeighborStrategy = "dynamic",
-    nbr_dist_strategy: Literal["localmean", "mean", "raw"] | None = None,
+    nbr_dist_strategy: NeighborStrategy | None = None,
     tnbr: float = 1.0,
     tnnbr: float = 1.0,
 ) -> np.ndarray:
@@ -341,18 +361,7 @@ def lcmmds(
         X, n_random_neighbors, nnbr_dist_strategy, symmetrize
     )
 
-    if nbr_dist_strategy is None:
-        nbr_dist_strategy = "raw"
-    if nbr_dist_strategy == "localmean":
-        nnz = np.diff(nbr_graph.indptr)
-        row_means = np.array(nbr_graph.sum(axis=1)).flatten() / nnz
-        nbr_graph.data = row_means[np.repeat(np.arange(nbr_graph.shape[0]), nnz)]
-    elif nbr_dist_strategy == "mean":
-        nbr_graph.data = np.full_like(nbr_graph.data, np.mean(nbr_graph.data))
-    elif nbr_dist_strategy == "raw":
-        pass
-    else:
-        raise ValueError(f"Unknown nbr_dist_strategy: {nbr_dist_strategy}")
+    _set_neighbor_distances(nbr_graph, nbr_dist_strategy)
 
     rng_state = setup_rngn(nobs, random_state)
     return _lcmmds(
@@ -398,7 +407,7 @@ def _lcmmds(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _glcmmds_nbrs(
     Y: np.ndarray,
     graph_j: np.ndarray,
@@ -459,7 +468,7 @@ def skmmds(
     eps: float = 1e-10,
     n_random_neighbors: int = 0,
     nnbr_dist_strategy: NonNeighborStrategy = "dynamic",
-    nbr_dist_strategy: Literal["localmean", "mean", "raw"] | None = None,
+    nbr_dist_strategy: NeighborStrategy | None = None,
 ) -> np.ndarray:
     """Stochastic k-Metric Multidimensional Scaling"""
     nobs = X.shape[0]
@@ -482,18 +491,7 @@ def skmmds(
         X, n_random_neighbors, nnbr_dist_strategy, symmetrize
     )
 
-    if nbr_dist_strategy is None:
-        nbr_dist_strategy = "raw"
-    if nbr_dist_strategy == "localmean":
-        nnz = np.diff(nbr_graph.indptr)
-        row_means = np.array(nbr_graph.sum(axis=1)).flatten() / nnz
-        nbr_graph.data = row_means[np.repeat(np.arange(nbr_graph.shape[0]), nnz)]
-    elif nbr_dist_strategy == "mean":
-        nbr_graph.data = np.full_like(nbr_graph.data, np.mean(nbr_graph.data))
-    elif nbr_dist_strategy == "raw":
-        pass
-    else:
-        raise ValueError(f"Unknown nbr_dist_strategy: {nbr_dist_strategy}")
+    _set_neighbor_distances(nbr_graph, nbr_dist_strategy)
 
     rng_state = setup_rngn(nobs, random_state)
     return _skmmds(
@@ -535,7 +533,7 @@ def _skmmds(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _skmmds_nbrs(
     Y: np.ndarray,
     graph_j: np.ndarray,
@@ -649,7 +647,7 @@ def sikmmds(
     eps: float = 1e-10,
     n_random_neighbors: int = 0,
     nnbr_dist_strategy: NonNeighborStrategy = "dynamic",
-    nbr_dist_strategy: Literal["localmean", "mean", "raw"] | None = None,
+    nbr_dist_strategy: NeighborStrategy | None = None,
     repulsion_strength: float | np.ndarray | None = None,
     n_landmarks: int = 8,
     normalize_grad: bool = False,
@@ -726,18 +724,7 @@ def sikmmds(
 
     rng_state = setup_rngn(nobs, random_state)
 
-    if nbr_dist_strategy is None:
-        nbr_dist_strategy = "raw"
-    if nbr_dist_strategy == "localmean":
-        nnz = np.diff(nbr_graph.indptr)
-        row_means = np.array(nbr_graph.sum(axis=1)).flatten() / nnz
-        nbr_graph.data = row_means[np.repeat(np.arange(nbr_graph.shape[0]), nnz)]
-    elif nbr_dist_strategy == "mean":
-        nbr_graph.data = np.full_like(nbr_graph.data, np.mean(nbr_graph.data))
-    elif nbr_dist_strategy == "raw":
-        pass
-    else:
-        raise ValueError(f"Unknown nbr_dist_strategy: {nbr_dist_strategy}")
+    _set_neighbor_distances(nbr_graph, nbr_dist_strategy)
 
     return _sikmmds(
         X,
@@ -1010,7 +997,7 @@ def _create_glcmmds_nbrs2(delta1: float, delta2: float) -> Callable:
     t1 = 1.2311 / delta1
     t2 = 1.2311 / delta2
 
-    @numba.jit(nopython=True, fastmath=True, parallel=True)
+    @numba.njit(fastmath=True, parallel=True)
     def _glcmmds_nbrs(
         Y: np.ndarray,
         graph_j: np.ndarray,
@@ -1041,7 +1028,7 @@ def _create_glcmmds_nbrs(delta: float) -> Callable:
     t = 1.2311 / delta
     delta2 = -2.0 * delta
 
-    @numba.jit(nopython=True, fastmath=True, parallel=True)
+    @numba.njit(fastmath=True, parallel=True)
     def _glcmmds_nbrs(
         Y: np.ndarray,
         graph_j: np.ndarray,
@@ -1072,7 +1059,7 @@ def _create_glcmmds_iso_nbrs(delta: float) -> Callable:
     t = 1.2311 / delta
     delta2 = -2.0 * delta
 
-    @numba.jit(nopython=True, fastmath=True, parallel=True)
+    @numba.njit(fastmath=True, parallel=True)
     def _glcmmds_iso_nbrs(
         Y: np.ndarray,
         graph_j: np.ndarray,
@@ -1105,7 +1092,7 @@ def _create_glcmmds_iso_nnbrs(delta: float) -> Callable:
     t = 1.2311 / delta
     delta2 = -2.0 * delta
 
-    @numba.jit(nopython=True, fastmath=True, parallel=True)
+    @numba.njit(fastmath=True, parallel=True)
     def _glcmmds_non_nbrs(
         radii: np.ndarray,
         Y: np.ndarray,
@@ -1149,7 +1136,7 @@ def _create_glcmmds_nnbrs(delta: float) -> Callable:
     t = 1.2311 / delta
     delta2 = -2.0 * delta
 
-    @numba.jit(nopython=True, fastmath=True, parallel=True)
+    @numba.njit(fastmath=True, parallel=True)
     def _glcmmds_non_nbrs(
         radii: np.ndarray,
         Y: np.ndarray,
@@ -1190,7 +1177,7 @@ def _create_glcmmds_nnbrs2(delta1: float, delta2: float) -> Callable:
     t1 = 1.2311 / delta1
     t2 = 1.2311 / delta2
 
-    @numba.jit(nopython=True, fastmath=True, parallel=True)
+    @numba.njit(fastmath=True, parallel=True)
     def _glcmmds_non_nbrs(
         radii: np.ndarray,
         Y: np.ndarray,
@@ -1227,7 +1214,7 @@ def _create_glcmmds_nnbrs2(delta1: float, delta2: float) -> Callable:
     return _glcmmds_non_nbrs
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _rsikmmds_nbrs(
     Y: np.ndarray,
     graph_j: np.ndarray,
@@ -1253,7 +1240,7 @@ def _rsikmmds_nbrs(
                 grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _rsikmmds_non_nbrs(
     radii: np.ndarray,
     Y: np.ndarray,
@@ -1290,7 +1277,7 @@ def _rsikmmds_non_nbrs(
                 grads[i, d] += grad_coeff * (Yi[d] - Yj[d])
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _rskmmds_non_nbrs(
     radii: np.ndarray,
     Y: np.ndarray,
@@ -1416,7 +1403,7 @@ def _mrsikmmds(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _mrsikmmds_non_nbrs(
     radii: np.ndarray,
     lradii: np.ndarray,

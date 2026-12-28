@@ -42,9 +42,8 @@ def test_pymde_uses_requested_peers_from_wider_graph(tmp_path, caplog, params, k
 
     # Count undirected attractive edges independently, before adding repulsion.
     order = np.argsort(np.linalg.norm(x[:, None] - x[None, :], axis=2))
-    edges = {
-        tuple(sorted((i, j))) for i, row in enumerate(order) for j in row[1 : k + 1]
-    }
+    peers = order[:, 1 : k + 1]
+    edges = {tuple(sorted((i, j))) for (i, _), j in np.ndenumerate(peers)}
     assert (
         f"PyMDE using {k} cached neighbors per point ({len(edges)} edges)"
         in caplog.text

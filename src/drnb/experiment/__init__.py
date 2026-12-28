@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from drnb.embed import check_embed_method, get_embedder_name
 from drnb.eval.factory import create_evaluators
@@ -37,9 +37,7 @@ from drnb.experiment.persistence import (
     manifest_path,
     shard_dir,
 )
-from drnb.experiment.report import (
-    plot as plot_report,
-)
+from drnb.experiment.report import ExperimentSelection
 from drnb.experiment.report import (
     status as status_report,
 )
@@ -49,11 +47,11 @@ from drnb.experiment.report import (
 from drnb.experiment.runner import result_progress, run_missing_evaluations
 from drnb.io.dataset import prepared_input_digest
 from drnb.log import log
+from drnb.plot.themes import ThemeSpec
 from drnb.util import dts_to_str
 
 if TYPE_CHECKING:
-    from drnb.plot.grid import GridAxes
-    from drnb.plot.themes import ThemeSpec
+    from matplotlib.axes import Axes
 
 __all__ = [
     "Experiment",
@@ -437,13 +435,50 @@ class Experiment:
     def result(self, method: str, dataset: str) -> dict:
         """Return one complete pipeline result, loading only that run if saved.
 
-        For example, plot_embedding(exp.result("umap", "iris"), backend="plotly").
+        For example, plot_interactive(exp.result("umap", "iris")).
         """
         try:
             result = self.results[method][dataset]
         except KeyError:
             raise KeyError(f"No result for {method!r} on {dataset!r}") from None
         return result.materialize() if isinstance(result, LazyResult) else result
+
+    def select(
+        self,
+        datasets: Sequence[str] | str | None = None,
+        methods: Sequence[str] | str | None = None,
+    ) -> ExperimentSelection:
+        """Select results by dataset and method for use with plot_grid.
+
+        Parameters
+        ----------
+        datasets : str or sequence of str, optional
+            Dataset names in row order. Defaults to all datasets.
+        methods : str or sequence of str, optional
+            Method names in column order. Defaults to all methods.
+
+        Returns
+        -------
+        dict
+            Each dataset maps method names to results. Missing runs have
+            the value None. Saved coordinates stay on disk until accessed.
+            The selection retains the configured metrics, even when none
+            of the selected runs has a score for one of them.
+
+        Raises
+        ------
+        ValueError
+            If a name is unknown or the selection has no rows or columns.
+
+        Examples
+        --------
+        Compare two methods on one dataset, then retrieve a single result.
+
+            rows = exp.select(datasets="iris", methods=["pca", "umap"])
+            fig, axes = plot_grid(rows, metrics="nnp-15")
+            result = rows["iris"]["umap"]
+        """
+        return ExperimentSelection(self, datasets, methods)
 
     def to_df(
         self,
@@ -462,13 +497,50 @@ class Experiment:
         methods: Sequence[str],
         metric: str,
         datasets: Sequence[str] | str | None = None,
-        **kwargs,
+        *,
+        sort: Literal["difference", "left", "right"] | None = None,
+        show_values: bool = True,
+        value_format: str = ".3f",
+        theme: ThemeSpec = "default",
+        title: str | None = None,
+        subtitle: str = "",
+        footer: str = "",
+        figsize: tuple[float, float] | None = None,
+        ax: Axes | None = None,
+        show: bool = False,
     ):
         """Compare one saved metric for two methods, with one row per dataset.
 
-        Use a full metric label or an unambiguous short name such as "nnp-15".
-        The first method is left and the second is right. Pass plotting options
-        to drnb.plot.plot_paired, including sort="difference" or show_values=False.
+        Parameters
+        ----------
+        methods : pair of str
+            Method names in left, right order.
+        metric : str
+            Stored score label or unique short name, e.g. "nnp-15".
+        datasets : str or sequence of str, optional
+            Dataset names in display order. Defaults to all datasets.
+        sort : {"difference", "left", "right"}, optional
+            Sort ascending by right minus left or either score. Missing
+            values sort last. By default, keep dataset order.
+        show_values : bool, default True
+            Print both values alongside each pair.
+        value_format : str, default ".3f"
+            Format specifier for displayed scores, e.g. ".1%" for fractions.
+        theme : {"default", "paper", "dark"} or Theme, optional
+            Style the figure and labels.
+        title, subtitle, footer : str, optional
+            Text for a new figure. The title defaults to the metric name.
+        figsize : pair of float, optional
+            Width and height of a new figure in inches.
+        ax : Axes, optional
+            Existing panel. Set size and annotations on its parent figure.
+        show : bool, default False
+            Display the plot immediately and return None.
+
+        Returns
+        -------
+        matplotlib.axes.Axes or None
+            Editable comparison unless show=True.
         """
         from drnb.plot import plot_paired
 
@@ -483,10 +555,22 @@ class Experiment:
             metrics=metric,
             require_known=True,
         )
-        if kwargs.get("ax") is None:
-            kwargs.setdefault("title", metric)
+        if title is None:
+            title = metric if ax is None else ""
         return plot_paired(
-            scores.droplevel("metric", axis=1), methods[0], methods[1], **kwargs
+            scores.droplevel("metric", axis=1),
+            methods[0],
+            methods[1],
+            sort=sort,
+            show_values=show_values,
+            value_format=value_format,
+            theme=theme,
+            title=title,
+            subtitle=subtitle,
+            footer=footer,
+            figsize=figsize,
+            ax=ax,
+            show=show,
         )
 
     def _version_for(self, method_name: str, dataset: str) -> Any:
@@ -587,73 +671,6 @@ class Experiment:
             "component",
         ]
         return pd.DataFrame(rows, columns=columns)
-
-    def plot(
-        self,
-        datasets: Sequence[str] | str | None = None,
-        methods: Sequence[str] | str | None = None,
-        figsize: tuple[float, float] | None = None,
-        align: bool = True,
-        grid_color: str | None = None,
-        *,
-        axes: GridAxes | None = None,
-        theme: ThemeSpec = "default",
-        title: str = "",
-        subtitle: str = "",
-        footer: str = "",
-        row_titles: Mapping[str, str] | None = None,
-        column_titles: Mapping[str, str] | None = None,
-        metric_format: str | None = None,
-        metrics: Sequence[str] | str | None = None,
-        show: bool | None = None,
-        **kwargs,
-    ):
-        """Compare methods (columns) on one or more datasets (rows).
-
-        Select each by name or an ordered sequence. For a large experiment,
-        pass one group at a time from itertools.batched(exp.datasets, 4, strict=False).
-
-        By default a new figure is displayed. Pass show=False or supply axes
-        from Matplotlib to return (figure, axes) for further editing. The
-        returned axes are always two-dimensional, even for a single panel.
-        Use legend="row" for one legend per dataset or True for each panel.
-        Diagnostic plots share a colorbar within a row by default. Use
-        colorbar=True for separate bars or False to hide them. Different input
-        sources and custom diagnostics keep separate guides.
-
-        Pass metrics="rte-5-euclidean" or a sequence to annotate panels with
-        stored scores. Short names must be unambiguous as in to_df(). Captions
-        show full metric labels and a dash for missing scores. Plotting never
-        recomputes the annotations.
-
-        Choose theme="paper", "dark" or a drnb.plot.themes.Theme. Supply title,
-        subtitle and footer when creating a figure. For caller-supplied axes,
-        set figure text and background on the enclosing figure. Map dataset
-        and method names to display labels with row_titles and column_titles.
-        Use metric_format="{value:.2%} retained" for a single fraction.
-
-        Different recorded inputs in a row trigger a warning. Use align=False
-        if the points do not correspond in the same order across methods.
-        """
-        return plot_report(
-            self,
-            datasets=datasets,
-            methods=methods,
-            figsize=figsize,
-            align=align,
-            grid_color=grid_color,
-            theme=theme,
-            title=title,
-            subtitle=subtitle,
-            footer=footer,
-            row_titles=row_titles,
-            column_titles=column_titles,
-            metric_format=metric_format,
-            axes=axes,
-            metrics=metrics,
-            show=show,
-            **kwargs,
-        )
 
     @classmethod
     def _from_manifest(cls, manifest_path: Path) -> Experiment:

@@ -3,12 +3,12 @@ from typing import Literal
 
 import numba
 import numpy as np
+from numba import prange
 from numpy.typing import NDArray
 from umap.utils import tau_rand_int
 
 import drnb.embed
 import drnb.embed.base
-from drnb._numba import prange
 from drnb.distances import distance_function
 from drnb.embed.context import EmbedContext
 from drnb.embed.umap.utils import euclidean
@@ -117,7 +117,7 @@ def _smmds(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _smmds_epoch(
     X: np.ndarray,
     Y: np.ndarray,
@@ -201,7 +201,7 @@ def snmds(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=False)
+@numba.njit(fastmath=True, parallel=False)
 def _snmds(
     X: np.ndarray,
     Y: np.ndarray,
@@ -229,7 +229,7 @@ def _snmds(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=False)
+@numba.njit(fastmath=True, parallel=False)
 def _snmds_epoch(
     X: np.ndarray,
     Y: np.ndarray,
@@ -342,7 +342,7 @@ def mmds(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=False)
+@numba.njit(fastmath=True, parallel=False)
 def _mmds(
     X: np.ndarray,
     Y: np.ndarray,
@@ -361,7 +361,7 @@ def _mmds(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _mmds_epoch(
     X: np.ndarray,
     Y: np.ndarray,

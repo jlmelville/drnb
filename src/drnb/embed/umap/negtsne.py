@@ -2,10 +2,10 @@ from dataclasses import dataclass
 from typing import NamedTuple
 
 import numpy as np
+from numba import prange
 from umap.layouts import clip, rdist, tau_rand_int
 
 import drnb.embed.umap
-from drnb._numba import prange
 from drnb.embed import fit_transform_embed
 from drnb.embed.context import EmbedContext
 from drnb.embed.umap.custom import CustomGradientUMAP, worker_rng

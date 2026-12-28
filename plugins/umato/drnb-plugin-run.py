@@ -7,7 +7,7 @@ import numpy as np
 import umato
 from drnb_plugin_sdk import protocol as sdk_protocol
 from drnb_plugin_sdk.helpers.logging import log, summarize_params
-from drnb_plugin_sdk.helpers.paths import resolve_x_path
+from drnb_plugin_sdk.helpers.paths import resolve_init_path, resolve_x_path
 from drnb_plugin_sdk.helpers.results import save_result_npz
 from drnb_plugin_sdk.helpers.runner import run_plugin
 from drnb_plugin_sdk.helpers.version import build_version_payload
@@ -33,6 +33,11 @@ def run_umato(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
 
     x = np.load(resolve_x_path(req), allow_pickle=False)
     params = dict(req.params or {})
+    init_path = resolve_init_path(req)
+    if init_path:
+        params["init"] = np.load(init_path, allow_pickle=False).astype(
+            np.float32, copy=False
+        )
 
     _adjust_hub_num(x, params)
 

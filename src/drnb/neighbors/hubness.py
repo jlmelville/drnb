@@ -4,10 +4,9 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
-from numba import njit
+from numba import njit, prange
 from scipy.sparse.csgraph import connected_components
 
-from drnb._numba import prange
 from drnb.dimension import mle_global
 from drnb.graph import nn_to_sparse
 from drnb.io import data_relative_path

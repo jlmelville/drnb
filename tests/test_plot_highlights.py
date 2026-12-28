@@ -61,10 +61,9 @@ def test_callout_tracks_original_rows_after_alignment_reflection_and_filtering(
     assert embedding_labels(first).tolist() == target["digit"].tolist()
     batch = embedding_labels(first, "batch")
     mask = batch.isin([2, 5])
-    _, panels = plot_grid(
+    grid = plot_grid(
         {"toy": {"A": first, "B": second}},
         axes=Figure().subplots(1, 2),
-        align=True,
         flipx=True,
         highlight={"5": "orange", "8": "purple"},
         other_color=None,
@@ -73,6 +72,8 @@ def test_callout_tracks_original_rows_after_alignment_reflection_and_filtering(
         metrics="nnp-15",
         alpha_scale=1,
     )
+    assert grid is not None
+    _, panels = grid
     for ax in panels[0]:
         (points,) = ax.collections
         np.testing.assert_allclose(
@@ -89,7 +90,7 @@ def test_callout_tracks_original_rows_after_alignment_reflection_and_filtering(
         assert isinstance(arrow, Annotation)
         np.testing.assert_allclose(arrow.xy, [-5.5, 6])
         assert arrow.get_position() == (10, 20)
-    assert any("0.750" in t.get_text() for t in panels[0, 1].texts)
+    assert "15-NN overlap   75.0%" in [t.get_text() for t in panels[0, 1].texts]
     np.testing.assert_array_equal(second["coords"], original)
 
 

@@ -3,12 +3,12 @@ from typing import Literal
 
 import numba
 import numpy as np
+from numba import prange
 from umap.utils import tau_rand_int
 
 import drnb.embed
 import drnb.embed.base
 import drnb.optim
-from drnb._numba import prange
 from drnb.embed.context import EmbedContext
 from drnb.embed.mixins import set_neighbor_params
 from drnb.embed.umap.utils import euclidean
@@ -88,7 +88,7 @@ def ivhd(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True)
+@numba.njit(fastmath=True)
 def _ivhd(
     Y: np.ndarray,
     n_epochs: int,
@@ -132,7 +132,7 @@ def _ivhd(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _ivhd_nbrs(
     Y: np.ndarray,
     knn_j: np.ndarray,
@@ -158,7 +158,7 @@ def _ivhd_nbrs(
                 )
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _ivhd_inner_nnbr(
     Y: np.ndarray,
     n_samples: int,
@@ -318,7 +318,7 @@ def _xvhd(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _xvhd_nbrs(
     Y: np.ndarray,
     knn_j: np.ndarray,
@@ -346,7 +346,7 @@ def _xvhd_nbrs(
                 )
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _xvhd_non_nbrs(
     Y: np.ndarray,
     radii: np.ndarray,

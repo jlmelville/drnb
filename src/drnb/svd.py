@@ -4,11 +4,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
-from numba import njit
+from numba import njit, prange
 from scipy.sparse import csr_matrix
 from sklearn.decomposition import TruncatedSVD
 
-from drnb._numba import prange
 from drnb.log import is_progress_report_iter, log
 
 

@@ -3,6 +3,8 @@
 from contextlib import nullcontext
 from dataclasses import dataclass, replace
 
+DEFAULT_OTHER_COLOR = "#b8c5cf"
+
 
 @dataclass(frozen=True)
 class Theme:

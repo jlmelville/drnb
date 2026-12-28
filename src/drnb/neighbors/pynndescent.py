@@ -1,12 +1,10 @@
-from collections.abc import Callable
-
 import numpy as np
 import pynndescent
-from numba import jit
+from numba import njit, prange
 from pynndescent.utils import deheap_sort, make_heap, simple_heap_push
 
-from drnb._numba import prange
 from drnb.distances import distance_function
+from drnb.types import DistanceFunc
 
 PYNNDESCENT_METRICS = pynndescent.pynndescent_.pynnd_dist.named_distances
 
@@ -100,11 +98,11 @@ def pynndescent_exact_neighbors(
     return nbrs[0]
 
 
-@jit(nopython=True, parallel=True)
+@njit(parallel=True)
 def _brute_force_knn(
     data: np.ndarray,
     n_neighbors: int,
-    dist_fun: Callable[[np.ndarray, np.ndarray], float],
+    dist_fun: DistanceFunc,
 ) -> tuple[np.ndarray, np.ndarray]:
     n_items = data.shape[0]
     heap = make_heap(n_items, n_neighbors)

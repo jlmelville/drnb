@@ -2,8 +2,8 @@ from dataclasses import dataclass
 
 import numba
 import numpy as np
+from numba import prange
 
-from drnb._numba import prange
 from drnb.distances import DistanceFunc, distance_function
 from drnb.embed.context import EmbedContext
 from drnb.eval.base import EmbeddingEval, EvalResult

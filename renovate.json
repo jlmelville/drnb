@@ -51,6 +51,12 @@
       "minimumReleaseAge": "7 days"
     },
     {
+      "description": "Preserve the UMAP 0.5.12 comparison environment.",
+      "matchManagers": ["pep621"],
+      "matchFileNames": ["plugins/umap0.5.12/pyproject.toml"],
+      "enabled": false
+    },
+    {
       "description": "Keep PyTorch pinned for the local GTX 1080 CUDA profile.",
       "matchManagers": [
         "pep621"

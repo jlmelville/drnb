@@ -29,14 +29,37 @@ def plot_paired(
     ax: Axes | None = None,
     show: bool = False,
 ) -> Axes | None:
-    """Join two numeric columns with a line for each index label.
+    """Compare two numeric columns with a line joining each pair of values.
 
-    Keep table order or sort ascending by either column or by right minus
-    left. Missing sort keys come last. A single available value gets a marker
-    without a line. Use value_format=".1%" for fractions.
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        One row per comparison. The index supplies row labels. A row with
+        one missing value gets a single marker without a line.
+    left, right : str
+        Distinct column names for the circle and diamond, respectively.
+    sort : {"difference", "left", "right"}, optional
+        Sort ascending by right minus left or by the specified column.
+        Missing keys come last. By default, keep the input order.
+    show_values : bool, default True
+        Print both numeric values alongside each row.
+    value_format : str, default ".3f"
+        Python format specifier for values, e.g. ".1%" for fractions.
+    theme : {"default", "paper", "dark"} or Theme, optional
+        Style the figure and labels.
+    title, subtitle, footer : str, optional
+        Figure annotations for a new figure.
+    figsize : pair of float, optional
+        Width and height in inches. By default, height follows row count.
+    ax : Axes, optional
+        Existing panel. Set size and annotations on its parent figure.
+    show : bool, default False
+        Display the plot immediately and return None.
 
-    Returns a Matplotlib Axes unless show=True. When passing an existing ax,
-    set the size and figure annotations on its figure.
+    Returns
+    -------
+    matplotlib.axes.Axes or None
+        Editable panel unless show=True.
     """
     from matplotlib import pyplot as plt
     from matplotlib.ticker import PercentFormatter

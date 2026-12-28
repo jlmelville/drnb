@@ -58,7 +58,7 @@ def test_saved_mds_options_match_the_fit(tmp_path, monkeypatch, method, metric):
 
 
 def test_mds_estimator_options_override_wrapper_defaults():
-    params = {"init": "classical_mds", "max_iter": 3}
+    params = {"init": "classical_mds", "max_iter": 3, "metric": "manhattan"}
     with patch("sklearn.manifold.MDS", wraps=MDS) as constructor:
         for options in ({}, params):
             method = embedder("sklearn-mmds", max_iter=7, params=options)
@@ -89,3 +89,13 @@ def test_two_dimensional_embedders_reject_conflicting_sizes(method):
 def test_mds_rejects_a_conflicting_mode(method, conflict, option):
     with pytest.raises(ValueError, match="metric"):
         embed(_data(), method, {option: conflict})
+
+
+@pytest.mark.parametrize(
+    "method, mode", [("sklearn-mmds", True), ("sklearn-nmds", False)]
+)
+def test_legacy_boolean_selects_the_same_mds_mode(method, mode):
+    params = {"random_state": 42, "max_iter": 5}
+    expected = embed(_data(), method, params)
+    actual = embed(_data(), method, {**params, "metric": mode})
+    np.testing.assert_allclose(actual, expected)

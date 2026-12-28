@@ -6,6 +6,7 @@ on:
     paths:
       - notebooks/_quarto.yml
       - notebooks/_open-image.html
+      - notebooks/styles/**
       - notebooks/index.qmd
       - notebooks/articles/**
       - scripts/optimize_site_images.py
@@ -16,6 +17,7 @@ on:
     paths:
       - notebooks/_quarto.yml
       - notebooks/_open-image.html
+      - notebooks/styles/**
       - notebooks/index.qmd
       - notebooks/articles/**
       - scripts/optimize_site_images.py

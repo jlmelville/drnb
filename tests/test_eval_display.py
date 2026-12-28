@@ -56,6 +56,12 @@ def test_mixed_settings_and_untrusted_strings_survive_both_layouts():
             dict(ntpp=1, metric="cosine", embedding_metric="euclidean"),
         ),
         EvalResult("RPC", "rpc-7-euclidean", 0.2, dict(ntpp=7, metric="euclidean")),
+        EvalResult(
+            "RPC",
+            "rpc-spearman-7-euclidean",
+            0.3,
+            dict(ntpp=7, metric="euclidean", method="spearman"),
+        ),
         EvalResult("custom", "<script>custom</script>", 1.2),
     ]
     merged = merge_eval_results_by_label(scores, [], [s.label for s in scores])
@@ -66,6 +72,7 @@ def test_mixed_settings_and_untrusted_strings_survive_both_layouts():
         assert "index 1" in view and "&lt;b&gt;" in view and "<b>" not in view
         assert "Cosine → Euclidean" in view and "Euclidean distance" in view
         assert "1 triplet per point" in view and "7 triplets per point" in view
+        assert "Pearson" in view and "Spearman" in view
         assert "0.000" in view and "-0.250" in view
         assert "&lt;script&gt;" in view and "<script>" not in view
 

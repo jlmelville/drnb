@@ -29,6 +29,18 @@ from drnb.io.pipeline import create_data_pipeline, create_default_pipeline
 from drnb.util import array_digest, codes_to_categories
 
 
+def test_repeated_pca_preparation_preserves_input_identity(tmp_path):
+    # Large enough for sklearn to select randomized PCA.
+    rows = np.random.default_rng(123).normal(size=(540, 70))
+    pipeline = create_data_pipeline("npy", reduce=5, drnb_home=tmp_path)
+    first = pipeline.run("first", rows)
+    second = pipeline.run("second", rows)
+
+    assert first.data_shape == (540, 5)
+    assert first.input_digest is not None
+    assert second.input_digest == first.input_digest
+
+
 def test_comparison_requires_features_and_labels_in_supported_formats(
     tmp_path, monkeypatch
 ):

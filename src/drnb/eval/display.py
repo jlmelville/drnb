@@ -42,6 +42,8 @@ def _settings(score: EvalResult) -> dict[str, str]:
     if kind in ("RTE", "RPC"):
         if "ntpp" not in info:
             return {"label": label}
+        if kind == "RPC":
+            settings["method"] = info.get("method", "pearson").capitalize()
         settings["triplets"] = _per_point(info["ntpp"], "triplet")
     elif kind in ("Stress", "ApproxStress"):
         embedding = "euclidean"

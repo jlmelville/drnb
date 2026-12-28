@@ -135,57 +135,42 @@ def _prepare_pair_neighbors(
     return create_neighbor_pairs(idx, neighbor_count)
 
 
-def _configure_snapshots(
-    embedder: pacmap.PaCMAP, requested: list[int] | None
-) -> list[int]:
-    if not requested:
-        return []
-    # The constructor expands an integer into the full three-phase schedule.
-    total_iters = sum(embedder.num_iters)
-    snaps = list(requested)
-    if snaps[-1] != total_iters:
-        snaps.append(total_iters)
-    embedder.intermediate = True
-    embedder.intermediate_snapshots = snaps
-    return snaps
-
-
-def _extract_snapshot_arrays(
-    result: Any, snapshots: list[int]
+def _fit(
+    embedder: pacmap.PaCMAP,
+    x: np.ndarray,
+    init: str | np.ndarray | None,
+    requested: list[int] | None,
 ) -> tuple[np.ndarray, dict[str, np.ndarray]]:
-    if isinstance(result, dict) and "coords" in result:
-        coords = np.asarray(result["coords"])
-        snap_map: dict[str, np.ndarray] = {}
-        for key, value in (result.get("snapshots") or {}).items():
-            try:
-                iteration = int(str(key).split("_")[1])
-            except (IndexError, ValueError):
-                continue
-            snap_map[f"snap_{iteration}"] = np.asarray(value)
-        return coords, snap_map
+    if requested is None and not embedder.intermediate:
+        embedder.fit(x, init=init)
+        return embedder.embedding_, {}
 
-    array = np.asarray(result)
-    if array.ndim == 2:
-        return array, {}
+    # The constructor expands an integer into the full three-phase schedule.
+    total = sum(embedder.num_iters)
+    if requested is None:
+        steps = [i for i in embedder.intermediate_snapshots if i <= total]
+    else:
+        if (
+            not isinstance(requested, list)
+            or not requested
+            or any(type(i) is not int or not 0 <= i <= total for i in requested)
+            or requested != sorted(set(requested))
+        ):
+            raise ValueError(
+                "intermediate_snapshots must be a nonempty list of strictly "
+                f"increasing integer steps from 0 to {total}"
+            )
+        steps = requested.copy()
+    if steps[-1] != total:
+        steps.append(total)
 
-    if not snapshots:
-        return array[-1], {}
-
-    series = array
-    expected = len(snapshots)
-    if (
-        series.ndim >= 3
-        and series.shape[0] != expected
-        and series.shape[-1] == expected
-    ):
-        series = np.moveaxis(series, -1, 0)
-
-    coords = series[-1]
-    snap_map: dict[str, np.ndarray] = {}
-    limit = min(expected, series.shape[0])
-    for i in range(limit):
-        snap_map[f"snap_{snapshots[i]}"] = series[i]
-    return coords, snap_map
+    # PaCMAP 0.9.1 initializes its frame counter only when recording step zero.
+    embedder.intermediate = True
+    embedder.intermediate_snapshots = steps if steps[0] == 0 else [0, *steps]
+    embedder.fit(x, init=init)
+    frames = embedder.intermediate_states[-len(steps) :]
+    snaps = {f"snap_{i}": frame for i, frame in zip(steps, frames, strict=True)}
+    return embedder.embedding_, snaps
 
 
 def run_pacmap(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
@@ -208,13 +193,11 @@ def run_pacmap(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
     if pair_neighbors is not None:
         params["pair_neighbors"] = pair_neighbors
 
+    requested = params.pop("intermediate_snapshots", None)
     summarized = summarize_params(params)
     log(f"Running PaCMAP with local_scale={local_scale}, params={summarized}")
     embedder = make_pacmap(local_scale=local_scale, **params)
-    snapshots = _configure_snapshots(embedder, params.get("intermediate_snapshots"))
-
-    result = embedder.fit_transform(x, init=init)
-    coords, snaps = _extract_snapshot_arrays(result, snapshots)
+    coords, snaps = _fit(embedder, x, init, requested)
     return save_result_npz(
         req.output.result_path, coords, snapshots=snaps, version=VERSION_INFO
     )
@@ -240,13 +223,12 @@ def run_localmap(req: sdk_protocol.PluginRequest) -> dict[str, Any]:
     if pair_neighbors is not None:
         params["pair_neighbors"] = pair_neighbors
 
+    requested = params.pop("intermediate_snapshots", None)
     summarized = summarize_params(params)
     log(f"Running LocalMAP with params={summarized}")
-    embedder = pacmap.LocalMAP(**params)
-    snapshots = _configure_snapshots(embedder, params.get("intermediate_snapshots"))
-
-    result = embedder.fit_transform(x, init=init)
-    coords, snaps = _extract_snapshot_arrays(result, snapshots)
+    # LocalMAP uses PaCMAP's scaled search when no graph was supplied.
+    embedder = make_pacmap(model=pacmap.LocalMAP, local_scale=True, **params)
+    coords, snaps = _fit(embedder, x, init, requested)
     return save_result_npz(
         req.output.result_path, coords, snapshots=snaps, version=VERSION_INFO
     )

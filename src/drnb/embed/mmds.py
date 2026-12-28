@@ -26,19 +26,22 @@ class BaseMds(drnb.embed.base.Embedder):
             fit_transform_params["init"] = self.precomputed_init
 
         metric_mds = self._get_metric()
-        # Scikit-learn still lets a legacy boolean metric override metric_mds.
-        metric = params.get("metric")
-        if isinstance(metric, bool) and metric != metric_mds:
-            raise ValueError(f"metric={metric} conflicts with metric_mds={metric_mds}")
-        defaults = {
+        options = {
             "init": "random",
             "n_init": 1,
             "normalized_stress": False,
             "max_iter": self.max_iter,
-        }
+        } | params
+        # Older calls used a boolean metric for the mode now set by metric_mds.
+        if isinstance(options.get("metric"), bool):
+            metric = options.pop("metric")
+            if metric != metric_mds:
+                raise ValueError(
+                    f"metric={metric} conflicts with metric_mds={metric_mds}"
+                )
         return drnb.embed.fit_transform_embed(
             x,
-            defaults | params,
+            options,
             sklearn.manifold.MDS,
             "sklearn-MDS" if metric_mds else "sklearn-NMDS",
             n_components=2,

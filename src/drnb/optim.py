@@ -52,7 +52,7 @@ def create_opt(
     return optim(**options)
 
 
-@numba.jit(nopython=True, fastmath=True)
+@numba.njit(fastmath=True)
 def next_alpha(alpha, epoch, n_epochs):
     """Decay learning rate."""
     return alpha * (
@@ -60,7 +60,7 @@ def next_alpha(alpha, epoch, n_epochs):
     )
 
 
-@numba.jit(nopython=True, fastmath=True)
+@numba.njit(fastmath=True)
 def warmup(alpha, epoch, n_warmup_epochs):
     """Linear warmup of learning rate."""
     if epoch >= n_warmup_epochs:

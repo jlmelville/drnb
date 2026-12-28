@@ -328,7 +328,7 @@ def test_replot_uses_selected_features_even_with_same_size_default_caches(
     from drnb.embed.context import read_neighbors_with_ctx
     from drnb.experiment.common import context_from_dict, context_to_dict
     from drnb.neighbors.compute import get_exact_neighbors
-    from drnb.plot import plot_embedding
+    from drnb.plot import plot_interactive
     from drnb.triplets import TripletsRequest
 
     rng = np.random.default_rng(432)
@@ -354,9 +354,7 @@ def test_replot_uses_selected_features_even_with_same_size_default_caches(
     assert run["evaluations"][0].value == 1
     ctx = context_from_dict(context_to_dict(run["context"]))
     assert read_neighbors_with_ctx("euclidean", 16, ctx) is None
-    fig = plot_embedding(
-        {"coords": run["coords"], "context": ctx}, backend="plotly", color_by=spec
-    )
+    fig = plot_interactive({"coords": run["coords"], "context": ctx}, color_by=spec)
     np.testing.assert_array_equal(fig.data[0].marker.color, np.ones(len(selected)))
 
 

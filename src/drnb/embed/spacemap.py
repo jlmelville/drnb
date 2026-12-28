@@ -4,11 +4,11 @@ from typing import Literal
 
 import numba
 import numpy as np
+from numba import prange
 from umap.utils import tau_rand_int
 
 import drnb.embed
 import drnb.embed.base
-from drnb._numba import prange
 from drnb.dimension import mle_global
 from drnb.embed.context import EmbedContext
 from drnb.embed.mixins import set_neighbor_params
@@ -79,7 +79,7 @@ def spacemap(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=False)
+@numba.njit(fastmath=True, parallel=False)
 def _spacemap(
     Y: np.ndarray,
     n_epochs: int,
@@ -120,7 +120,7 @@ def _spacemap(
     return Y
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _spacemap_nbrs(
     Y: np.ndarray,
     knn_j: np.ndarray,
@@ -141,7 +141,7 @@ def _spacemap_nbrs(
                 grads[i, d] = grads[i, d] + clip(grad_coeff * (Yi[d] - Y[j, d]))
 
 
-@numba.jit(nopython=True, fastmath=True, parallel=True)
+@numba.njit(fastmath=True, parallel=True)
 def _spacemap_non_nbrs(
     Y: np.ndarray,
     n_samples: int,

@@ -25,20 +25,43 @@ fig, axes = plot_grid(
     theme="paper",
     title="Which neighbors stay close?",
     metrics="nnp-15",
-    metric_format="{value:.2%} retained",
-    adaptive_points=True,
 )
 ```
 
-Each row can have its own headings, as in the [NegUMAP comparison](../notebooks/embed-pipeline/negumap.ipynb).
+Each row can have its own headings, as in the
+[NegUMAP comparison](../notebooks/embed-pipeline/negumap.ipynb).
 Use the same number of panels in each row and put `None` in an empty slot.
-Identical headings appear just once at the top. Pass `align=True` to align
-each row to its first available panel when the points correspond in order.
+Identical headings appear just once at the top. Within each row, the first
+available panel sets the orientation. The other panels can rotate or flip
+to match it. Use `align=False` to keep the original orientations or if the
+points don't correspond in the same order.
+
+Panels that use the same labels share a legend at the end of the row.
+Use `legend=True` for a legend per panel or `legend=False` to hide them.
+In a notebook, `plot_grid?` lists all the options.
 
 The variables hold coordinates, scores and context for this kernel session.
 Rerunning a fit replaces that variable. Rerun the comparison cell to see the
 change. For results you can reopen after restarting, use an
 [experiment](experiment-checkpointing.md).
+
+## Look at one embedding
+
+For a single Matplotlib plot, use `plot_embedding`. If you want to zoom in
+or see which point is which, pass the same result to `plot_interactive`.
+
+```python
+from drnb.plot import plot_embedding, plot_interactive
+
+ax = plot_embedding(pca, theme="paper")
+fig = plot_interactive(pca)
+fig
+```
+
+In a notebook, try `plot_interactive(pca, clickable=True)` to highlight a
+point's neighbors in the original data. This uses the saved neighbor graph.
+If it's missing, you still get the ordinary Plotly figure. See
+`plot_interactive?` for the hover and click options.
 
 ## Highlight a few labels
 
@@ -105,25 +128,27 @@ that panel. The offset is in points, positive to the right and up.
 set `xlim` and `ylim` on the returned axes with `adjustable="box"`.
 Choose limits after inspecting the fits, since orientations can vary.
 
-These options work on static `plot_embedding`, `plot_grid` and
-`Experiment.plot` figures. Masks use original row positions, so all
-panels must have the same observations in the same order. A mask must
-select at least one point and all selected points must be visible.
+These options work with `plot_embedding` and `plot_grid`. Masks use original
+row positions, so all panels must have the same observations in the same
+order. A mask must select at least one point and all selected points
+must be visible.
 Alignment and stored scores still use the full results. Use `highlight`
 for labels and `color_by` for a separate diagnostic plot.
 
 ## Compare a saved experiment
 
-For an experiment named `projections` with PCA, random projection and
-15-neighbor preservation scores, the same grid can show a diagnostic.
+Use `exp.select()` to get all the rows, or pick out the datasets and
+methods you want in the order you want to see them. Here the experiment
+has PCA, random projection and 15-neighbor preservation scores.
 
 ```python
 from drnb.experiment import read_experiment
+from drnb.plot import plot_grid
 
 exp = read_experiment("projections")
-fig, axes = exp.plot(
-    datasets=["iris", "s1k"],
-    methods=["pca", "randproj"],
+rows = exp.select(datasets=["iris", "s1k"], methods=["pca", "randproj"])
+fig, axes = plot_grid(
+    rows,
     theme="dark",
     title="Which neighbors survive the projection?",
     subtitle="Each point shows the fraction of its 15 closest neighbors retained.",
@@ -133,9 +158,7 @@ fig, axes = exp.plot(
     metrics="nnp-15",
     metric_format="{value:.2%} retained",
     footer="Each percentage is the average across all points in that panel.",
-    adaptive_points=True,
     alpha_scale=1,
-    show=False,
 )
 ```
 
@@ -144,10 +167,14 @@ and requires the corresponding input neighbors. Compatible panels share a
 colorbar per row. Use `{label}` in the format when displaying several scores.
 An absent score gets a dash.
 
-Experiment plots align by default. Pass `align=False` to keep the original
-orientations. Both functions accept Matplotlib axes and return the figure and
-a two-dimensional array of panels when `show=False`. With your own axes, set
-the background, spacing and figure text on the enclosing figure.
+The selection has the same layout as the dictionary in the first example.
+For instance, `rows["iris"]["pca"]` gives the PCA result for Iris. A missing
+run gets an empty panel. Selecting results doesn't load the coordinates.
+
+To display the whole experiment in one go, use `plot_grid(exp.select(), show=True)`.
+Leave out `show=True` to get the figure and a two-dimensional array of axes.
+If you supply your own axes, set the background, spacing and figure text
+on the enclosing figure.
 
 ## Compare two scores per row
 
@@ -184,15 +211,15 @@ from dataclasses import replace
 from drnb.plot import plot_embedding, themes
 
 sepia = replace(themes.paper, background="#faf8f3", accent="#874520")
-ax = plot_embedding(pca, theme=sepia, title="PCA on s1k", adaptive_points=True)
+ax = plot_embedding(pca, theme=sepia, title="PCA on s1k")
 ```
 
 Use `"default"`, `"paper"`, `"dark"` or your own `themes.Theme` on static
 plots. Class palettes and diagnostic scales stay independent of the theme.
 
-By default, point area and opacity depend on the number of points.
-`adaptive_points=True` also takes the shorter side of the initial panel into
-account. It uses one marker size and opacity throughout each panel. Set
+Static plots estimate marker area and opacity from the number of points
+and the shorter side of the initial panel. All points in a panel use
+the same marker size and opacity. Set
 `cex` (area in square points) and `alpha_scale` (opacity from 0 to 1)
 independently to override either estimate. If you resize the figure a lot,
 recreate the plot at the intended size.

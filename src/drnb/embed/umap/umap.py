@@ -98,9 +98,21 @@ def umap_graph(
     return knn_fss
 
 
+def set_layout_default(params: dict) -> None:
+    """Keep classic UMAP unless the caller selects a layout or modern optimizer."""
+    if params.get("compatibility_layout") is None and params.get("optimizer") in (
+        None,
+        "compatibility",
+    ):
+        params["compatibility_layout"] = True
+
+
 @dataclass
 class Umap(drnb.embed.base.Embedder):
     """Embedder for UMAP.
+
+    The default layout uses spectral initialization and classic SGD.
+    Set compatibility_layout=False for recursive initialization and Adam.
 
     Square arrays default to precomputed distances. Pass an explicit feature
     metric such as "euclidean" when rows and columns happen to match.
@@ -214,15 +226,15 @@ class Umap(drnb.embed.base.Embedder):
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
         params = self.update_params(x, params, ctx)
+        # The frozen 0.5.12 runner shares update_params but has no layout flag.
+        set_layout_default(params)
         if "random_state" in params:
             # UMAP will complain if n_jobs is not 1 when random_state is set
             # so just shut it up here
             params["n_jobs"] = 1
 
         log.info("Running UMAP")
-        embedder = umap.UMAP(
-            **params,
-        )
+        embedder = umap.UMAP(**params)
         embedded = embedder.fit_transform(x)
         log.info("Embedding completed")
 

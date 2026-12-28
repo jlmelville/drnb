@@ -1,3 +1,5 @@
+from inspect import unwrap
+
 import numpy as np
 import pytest
 
@@ -9,8 +11,8 @@ from drnb.rng import setup_rngn
 def test_distant_spacemap_pair_has_finite_gradients(compiled):
     # With two degrees of freedom the weight exp(-distance**2) rounds to zero.
     # Check the arithmetic even when fast-math doesn't cancel log(exp(x)).
-    neighbors = _spacemap_nbrs if compiled else _spacemap_nbrs.py_func
-    samples = _spacemap_non_nbrs if compiled else _spacemap_non_nbrs.py_func
+    neighbors = _spacemap_nbrs if compiled else unwrap(_spacemap_nbrs)
+    samples = _spacemap_non_nbrs if compiled else unwrap(_spacemap_non_nbrs)
     points = np.array([[40, 0.25], [0, 0]], dtype=np.float32)
     grads = np.zeros_like(points)
     neighbors(points, np.array([1]), np.array([0, 1, 1]), 2.0, grads)

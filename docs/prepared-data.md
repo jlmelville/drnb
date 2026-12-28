@@ -20,6 +20,11 @@ requested target columns before export. When it drops rows with missing features
 the corresponding targets by position. Use Feather for mixed labels and row IDs. The NPY
 writer rejects object arrays because reading them would require pickle.
 
+When you set `reduce`, the preparation pipeline uses PCA with a fixed seed of 42. This keeps
+randomized PCA independent of earlier random draws in a notebook. A previous preparation or a
+different numerical environment can still give a different projection. To repeat a comparison,
+reuse the saved features and check their input digest before comparing scores.
+
 `get_dataset_info()` and `get_available_dataset_info()` report the number of
 selected target columns as `n_target_cols`. The saved `target_shape` includes
 the original index columns so you can still identify each row. For older

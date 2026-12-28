@@ -10,6 +10,10 @@ from typing import BinaryIO
 import httpx
 import numpy as np
 
+from drnb import __version__
+
+_USER_AGENT = f"drnb/{__version__} (+https://github.com/jlmelville/drnb)"
+
 
 def _require_https(request: httpx.Request) -> None:
     if request.url.scheme != "https":
@@ -20,6 +24,7 @@ def _require_https(request: httpx.Request) -> None:
 def _https_stream(url: str) -> Generator[httpx.Response]:
     with (
         httpx.Client(
+            headers={"User-Agent": _USER_AGENT},
             follow_redirects=True,
             event_hooks={"request": [_require_https]},
             timeout=60,

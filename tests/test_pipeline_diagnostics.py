@@ -8,9 +8,10 @@ from matplotlib.collections import PathCollection
 from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
 from scipy.spatial.distance import cdist
+from scipy.stats import rankdata
 
 from drnb.embed.pipeline import create_pipeline
-from drnb.plot import plot_recipe
+from drnb.plot import plot_grid, plot_recipe
 from drnb.triplets import TripletsRequest
 
 
@@ -35,7 +36,7 @@ def test_pipeline_scores_colors_and_bars_agree_with_the_plotted_pairs(
     pipeline = create_pipeline(
         "pca",
         data_config={"drnb_home": tmp_path},
-        eval_metrics=["rte", "rpc"],
+        eval_metrics=["rte", "rpc", ("rpc", {"method": "spearman"})],
         plot=False if replay else recipe,
     )
     existing = set(plt.get_fignums())
@@ -63,9 +64,12 @@ def test_pipeline_scores_colors_and_bars_agree_with_the_plotted_pairs(
         pairs = points.reshape(len(data), 5, 2, 2)
         closer = pairs[:, :, 0, :] < pairs[:, :, 1, :]
         counts = (closer[:, :, 0] == closer[:, :, 1]).sum(axis=1)
-        rte, rpc = result["evaluations"]
+        rte, rpc, spearman = result["evaluations"]
         assert rte.value == pytest.approx(np.mean(counts / 5))
         assert rpc.value == pytest.approx(np.corrcoef(points.T)[0, 1], abs=1e-6)
+        assert spearman.value == pytest.approx(
+            np.corrcoef(rankdata(points, axis=0).T)[0, 1]
+        )
         collection = colors.collections[0]
         assert isinstance(collection, PathCollection)
         np.testing.assert_allclose(
@@ -174,7 +178,9 @@ def test_grid_compares_the_same_triplets_across_methods_and_respects_feature_fil
             }
         }
 
-    fig, axes = exp.plot(show=False, color_by="rte", alpha_scale=1)
+    grid = plot_grid(exp.select(), color_by="rte", alpha_scale=1)
+    assert grid is not None
+    fig, axes = grid
     try:
         first, different, reversed_points, same = axes[0]
 

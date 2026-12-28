@@ -142,6 +142,7 @@ def iter_watch_paths() -> list[Path]:
         notebooks / "index.qmd",
         REPO_ROOT / "scripts" / "optimize_site_images.py",
     ]
+    paths.extend(sorted((notebooks / "styles").glob("*")))
     paths.extend(sorted((notebooks / "articles").glob("*.ipynb")))
     return [path for path in paths if path.exists()]
 

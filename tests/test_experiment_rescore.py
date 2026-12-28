@@ -96,6 +96,27 @@ def test_uncached_pairs_match_across_methods_and_later_scores(rows):
         )
 
 
+def test_spearman_can_be_added_alongside_saved_pearson(rows):
+    original = fit(["rpc"])
+    exp = read_experiment("original")
+    exp.add_evaluations(("rpc", {"method": "spearman"}))
+    with patch.object(EmbedderPipeline, "run", side_effect=AssertionError("refit")):
+        exp.run()
+
+    saved = read_experiment("original")
+    pearson, spearman = saved.result("randproj", "toy")["evaluations"]
+    assert pearson == original["evaluations"][0]
+    assert pearson.label == "rpc-5-euclidean"
+    assert spearman.label == "rpc-spearman-5-euclidean"
+    assert spearman.info["method"] == "spearman"
+    assert spearman.value == pytest.approx(
+        random_pair_correl_eval(rows, original["coords"], method="spearman")
+    )
+    scores = saved.to_df()["randproj"]
+    assert scores.loc["toy", "rpc-5"] == pearson.value
+    assert scores.loc["toy", "rpc-spearman"] == spearman.value
+
+
 def test_pending_seed_edit_cannot_inherit_a_score_with_the_same_label(rows):
     original = fit([("rte", {"random_state": 11})])
     exp = read_experiment("original")

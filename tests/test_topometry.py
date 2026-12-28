@@ -40,16 +40,26 @@ def topometry(monkeypatch, tmp_path):
 def test_topometry_projects_only_the_requested_scale(topometry, params, expected):
     graph = topometry({"projection_method": "Isomap", **params})
     assert graph.call_args.kwargs["projection_methods"] is None
-    assert graph.call_args.kwargs["cache"] is False
     assert "multiscale" not in graph.call_args.kwargs
     graph.return_value.project.assert_called_once_with(
         projection_method="Isomap", multiscale=expected
     )
 
 
-@pytest.mark.parametrize(
-    "option, value", [("projection_methods", ["MAP"]), ("cache", True)]
-)
-def test_topometry_rejects_conflicting_options(topometry, option, value):
-    with pytest.raises(ValueError, match=option):
-        topometry({option: value})
+def test_topometry_defaults_for_narrow_input(topometry):
+    graph = topometry({})
+    graph.assert_called_once_with(projection_methods=None, min_eigs=3)
+    graph.return_value.project.assert_called_once_with(
+        projection_method="MAP", multiscale=True
+    )
+
+
+@pytest.mark.parametrize("cache", [True, False])
+def test_topometry_passes_through_cache_and_explicit_min_eigs(topometry, cache):
+    graph = topometry({"cache": cache, "min_eigs": 2})
+    graph.assert_called_once_with(projection_methods=None, cache=cache, min_eigs=2)
+
+
+def test_topometry_rejects_projection_methods(topometry):
+    with pytest.raises(ValueError, match="projection_methods"):
+        topometry({"projection_methods": ["MAP"]})

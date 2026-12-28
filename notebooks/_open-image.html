@@ -1,107 +1,14 @@
-<style>
-  :root {
-    --drnb-sidebar-width: 20rem;
-  }
-
-  .drnb-fullsize-image-link {
-    cursor: zoom-in;
-    display: inline-block;
-  }
-
-  .drnb-fullsize-image-link:focus-visible {
-    outline: 2px solid currentColor;
-    outline-offset: 4px;
-  }
-
-  .drnb-log-output {
-    margin: 0.5rem 0;
-  }
-
-  .drnb-log-output > summary {
-    cursor: pointer;
-  }
-
-  .drnb-log-output .cell-output {
-    margin: 0;
-  }
-
-  @media (min-width: 992px) {
-    body.docked .page-columns {
-      grid-template-columns:
-        [screen-start screen-start-inset page-start page-start-inset body-start-outset]
-        var(--drnb-sidebar-width)
-        [body-start] 1.5em
-        [body-content-start] minmax(500px, calc(1000px - 3em))
-        [body-content-end] 1.5em
-        [body-end] 50px
-        [body-end-outset] minmax(50px, 100px)
-        [page-end-inset] 50px
-        [page-end] 5fr
-        [screen-end-inset] 1.5em
-        [screen-end];
-    }
-
-    #quarto-sidebar {
-      position: sticky;
-    }
-
-    #quarto-sidebar .sidebar-menu-container {
-      min-width: 0;
-      white-space: normal;
-    }
-
-    #quarto-sidebar .sidebar-link {
-      line-height: 1.2;
-      overflow-wrap: anywhere;
-      padding-right: 1rem;
-      white-space: normal;
-    }
-
-    #quarto-sidebar .menu-text {
-      white-space: normal;
-    }
-
-    .drnb-sidebar-resizer {
-      bottom: 0;
-      cursor: col-resize;
-      position: absolute;
-      right: 0;
-      top: 0;
-      width: 0.5rem;
-      z-index: 2;
-    }
-
-    .drnb-sidebar-resizer::after {
-      background: transparent;
-      bottom: 0;
-      content: "";
-      position: absolute;
-      right: 0;
-      top: 0;
-      width: 2px;
-    }
-
-    .drnb-sidebar-resizer:hover::after,
-    .drnb-sidebar-resizer:focus-visible::after,
-    body.drnb-sidebar-resizing .drnb-sidebar-resizer::after {
-      background: var(--bs-primary);
-    }
-
-    body.drnb-sidebar-resizing {
-      cursor: col-resize;
-      user-select: none;
-    }
-  }
-</style>
-
 <script>
   (() => {
     const sidebarStorageKey = "drnb-sidebar-width";
-    const sidebarMinWidth = 240;
-    const sidebarDefaultWidth = 320;
+    const sidebarMinWidth = 220;
     const sidebarMaxWidth = 560;
+    const timingPattern =
+      /^time: [\d.]+(?: µs| ms| s|min(?: \d+s)?) \(started: .+\)$/;
     const logLevelPattern =
-      /^\s*(?:\[[0-2]?\d:[0-5]\d:[0-5]\d\]\s*)?(?:TRACE|DEBUG|INFO|WARNING|WARN|ERROR|CRITICAL|FATAL)\b/m;
+      /^(?:\[\d\d?:\d\d:\d\d\]\s*)?(TRACE|DEBUG|INFO|WARNING|WARN)\b/;
+    const pythonWarning =
+      /^(?:[^\n]+:\d+: )?\w*Warning:\s*(.+)(?:\n  \S.*)?$/gm;
 
     function fullsizeUrl(img) {
       const src = img.currentSrc || img.getAttribute("src");
@@ -111,43 +18,99 @@
       return new URL(src, window.location.href).href;
     }
 
-    function isRichLogOutput(element) {
+    // Return null for visible output, or the warnings to summarize for a log entry.
+    function logWarnings(element) {
       if (
-        !element.matches(".cell-output.cell-output-display") ||
-        element.children.length !== 1
+        !element.matches(".cell-output-display, .cell-output-stderr") ||
+        !element.querySelector(":scope > pre:only-child")
       ) {
-        return false;
+        return null;
       }
 
-      const pre = element.firstElementChild;
-      if (pre.tagName !== "PRE") {
-        return false;
+      const text = element.textContent.trim();
+      if (/\b(?:ERROR|CRITICAL|FATAL|Traceback)\b|^\s*\w*Error:/m.test(text)) {
+        return null;
+      }
+      if (element.matches(".cell-output-stderr")) {
+        if (/^OMP: Info #\d+: .+$/.test(text)) {
+          return [];
+        }
+        // Keep mixed or unrecognized stderr visible, even if it includes warnings.
+        const messages = Array.from(text.matchAll(pythonWarning), (m) => m[1]);
+        return messages.length && !text.replace(pythonWarning, "").trim()
+          ? messages
+          : null;
       }
 
-      return logLevelPattern.test(pre.textContent || "");
+      const level = text.match(logLevelPattern);
+      if (!level || !element.querySelector("pre span")) {
+        return null;
+      }
+      if (!level[1].startsWith("WARN")) {
+        return [];
+      }
+      // Rich inserts a source location at the end of the first wrapped line.
+      const message = text
+        .slice(level[0].length)
+        .replace(/[ \t]+\S+\.py:\d+[ \t]*$/m, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      return [message];
     }
 
-    function collapseLogRun(outputs) {
+    function collapseLogRun(run) {
       const details = document.createElement("details");
       const summary = document.createElement("summary");
-      const logCount = outputs.length;
+      const messages = document.createElement("div");
+      const warnings = run.flatMap((entry) => entry.warnings);
+      details.className = "drnb-log-output";
+      if (warnings.length) {
+        details.classList.add("has-warnings");
+        summary.textContent =
+          `Run details · ${warnings.length} warning${warnings.length === 1 ? "" : "s"}`;
+        const counts = new Map();
+        for (const warning of warnings) {
+          counts.set(warning, (counts.get(warning) || 0) + 1);
+        }
+        for (const [warning, count] of counts) {
+          const note = document.createElement("span");
+          note.className = "drnb-warning";
+          note.textContent =
+            counts.size > 1 && count > 1 ? `${warning} (×${count})` : warning;
+          summary.appendChild(note);
+        }
+      } else {
+        summary.textContent =
+          run.length === 1 ? "Log output" : `Log output (${run.length} entries)`;
+      }
 
-      details.className = "drnb-log-output code-fold";
-      summary.textContent =
-        logCount === 1 ? "Log output" : `Log output (${logCount} entries)`;
-
-      outputs[0].parentNode.insertBefore(details, outputs[0]);
-      details.appendChild(summary);
-      outputs.forEach((output) => details.appendChild(output));
+      messages.className = "drnb-log-messages";
+      messages.tabIndex = 0;
+      run[0].output.before(details);
+      details.append(summary, messages);
+      for (const { output } of run) {
+        messages.appendChild(output);
+      }
     }
 
-    function collapseLogOutputs() {
+    function foldCellOutputs() {
       document.querySelectorAll("main.content .cell").forEach((cell) => {
+        const codeFold = cell.querySelector(":scope > details.code-fold");
         let run = [];
 
         Array.from(cell.children).forEach((child) => {
-          if (isRichLogOutput(child)) {
-            run.push(child);
+          const warnings = logWarnings(child);
+          if (warnings !== null) {
+            run.push({ output: child, warnings });
+            return;
+          }
+
+          if (
+            codeFold &&
+            child.matches(".cell-output-stdout") &&
+            timingPattern.test(child.textContent.trim())
+          ) {
+            codeFold.appendChild(child);
             return;
           }
 
@@ -161,6 +124,73 @@
           collapseLogRun(run);
         }
       });
+    }
+
+    function groupCodeCells() {
+      let group;
+      let count;
+      const folds = document.querySelectorAll(
+        "main.content .cell > details.code-fold:only-child:not([open])",
+      );
+      for (const fold of folds) {
+        const cell = fold.parentElement;
+        const summary = fold.querySelector("summary");
+        if (summary.textContent.trim() !== "Code") {
+          continue;
+        }
+        if (!group || cell.previousElementSibling !== group.parentElement) {
+          group = fold;
+          count = 1;
+          continue;
+        }
+
+        // Keep each cell's anchor, copy button and timing inside the shared fold.
+        summary.remove();
+        fold.replaceWith(...fold.children);
+        group.appendChild(cell);
+        count++;
+        group.querySelector("summary").textContent = `Code (${count} cells)`;
+      }
+    }
+
+    function setupCodeFolds() {
+      groupCodeCells();
+      const folds = document.querySelectorAll("main.content .cell > details.code-fold");
+      const prefix = "Code · ";
+      for (const fold of folds) {
+        const summary = fold.querySelector("summary");
+        const label = summary.textContent.trim();
+        if (label.startsWith(prefix)) {
+          summary.textContent = prefix;
+          const fields = label.slice(prefix.length).split(", ");
+          fields.forEach((field, index) => {
+            if (index > 0) {
+              summary.append(", ");
+            }
+            const parameter = document.createElement("span");
+            parameter.className = "drnb-parameter";
+            parameter.textContent = field;
+            summary.appendChild(parameter);
+          });
+        } else if (fold === folds[0] && label === "Code") {
+          const source = fold.querySelector("pre.sourceCode")?.textContent || "";
+          const lines = source.split("\n").filter((line) => line.trim());
+          const isImport = (line) => /^(from|import)\s/.test(line);
+          if (isImport(lines[0])) {
+            summary.textContent = lines.every(isImport) ? "Imports" : "Setup";
+          }
+        }
+      }
+
+      // Quarto's toggle misses code nested in its copy-button wrapper.
+      for (const action of ["show", "hide"]) {
+        const button = document.getElementById(`quarto-${action}-all-code`);
+        button?.addEventListener("click", () => {
+          for (const fold of folds) {
+            fold.open = action === "show";
+          }
+        });
+      }
     }
 
     function clampSidebarWidth(width) {
@@ -197,19 +227,46 @@
       }
     }
 
-    function setupSidebarResizer() {
-      const sidebar = document.getElementById("quarto-sidebar");
-      if (!sidebar || !window.matchMedia("(min-width: 992px)").matches) {
+    function setupArticlesMenu() {
+      const secondary = document.querySelector(".quarto-secondary-nav");
+      const toggle = secondary?.querySelector('button[aria-controls="quarto-sidebar"]');
+      const nav = document.querySelector("#quarto-header .navbar-nav");
+      if (!toggle || !nav) {
         return;
       }
 
-      const savedWidth = readStoredSidebarWidth();
-      if (savedWidth) {
-        setSidebarWidth(savedWidth);
+      // Reuse Quarto's sidebar toggle while the desktop sidebar is hidden.
+      const item = document.createElement("li");
+      item.className = "nav-item d-lg-none";
+      toggle.classList.add("nav-link", "dropdown-toggle");
+      toggle.removeAttribute("aria-label");
+      toggle.textContent = "Articles";
+      item.appendChild(toggle);
+      nav.prepend(item);
+
+      // Keep long titles with the article, outside the fixed mobile toolbar.
+      const title = document.querySelector("main h1.title");
+      if (title) {
+        title.classList.remove("d-none");
+        secondary.remove();
+      }
+    }
+
+    function setupSidebarResizer() {
+      const sidebar = document.getElementById("quarto-sidebar");
+      if (!sidebar) {
+        return;
       }
 
+      const defaultWidth = parseInt(
+        getComputedStyle(document.documentElement).getPropertyValue(
+          "--drnb-sidebar-width",
+        ),
+        10,
+      );
+
       const resizer = document.createElement("div");
-      resizer.className = "drnb-sidebar-resizer";
+      resizer.className = "drnb-sidebar-resizer d-none d-lg-block";
       resizer.setAttribute("role", "separator");
       resizer.setAttribute("aria-label", "Resize sidebar");
       resizer.setAttribute("aria-orientation", "vertical");
@@ -224,7 +281,13 @@
         resizer.setAttribute("aria-valuenow", String(clampedWidth));
       }
 
-      updateWidth(savedWidth || sidebarDefaultWidth);
+      function restoreWidth() {
+        if (!resizer.offsetWidth) return;
+        const width = setSidebarWidth(readStoredSidebarWidth() || defaultWidth);
+        resizer.setAttribute("aria-valuenow", String(width));
+      }
+      restoreWidth();
+      window.addEventListener("resize", restoreWidth);
 
       resizer.addEventListener("pointerdown", (event) => {
         if (event.button !== 0) {
@@ -253,8 +316,7 @@
       });
 
       resizer.addEventListener("keydown", (event) => {
-        const currentWidth =
-          readStoredSidebarWidth() || sidebar.getBoundingClientRect().width;
+        const currentWidth = sidebar.getBoundingClientRect().width;
 
         if (event.key === "ArrowLeft") {
           event.preventDefault();
@@ -268,6 +330,17 @@
       });
     }
 
+    // Match the layout Quarto generates for articles without a contents panel.
+    const toc = document.getElementById("TOC");
+    if (toc?.querySelectorAll("a").length === 1) {
+      toc.parentElement.classList.add("zindex-bottom");
+      toc.remove();
+      document
+        .querySelector("main.content")
+        .classList.replace("column-body", "column-page-right");
+    }
+
+    setupArticlesMenu();
     document.addEventListener("DOMContentLoaded", () => {
       setupSidebarResizer();
 
@@ -295,7 +368,8 @@
           link.appendChild(img);
         });
 
-      collapseLogOutputs();
+      foldCellOutputs();
+      setupCodeFolds();
     });
   })();
 </script>
