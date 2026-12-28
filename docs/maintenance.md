@@ -150,9 +150,8 @@ uv lock --upgrade
 ./scripts/install.sh --refresh-locks
 ```
 
-Each uv-managed workspace sets `exclude-newer = "7 days"` so routine lock refreshes avoid package
-files uploaded in the last week. Use `--exclude-newer false` for urgent package updates that should
-bypass the cooldown.
+Dependabot applies the [routine update policy](#dependabot-policy). Manual uv
+commands resolve against the available releases without an age cutoff.
 
 Keep lock refreshes scoped to one workspace or one dependency bucket. Do not combine Python
 migration, NumPy migration, Torch migration, and plugin package upgrades in a single blind lockfile
@@ -174,33 +173,27 @@ Process dependency changes in this order:
 After each bucket, run the narrowest checks that prove the affected behavior, then broaden to the
 root checks when the bucket touches shared runtime behavior.
 
-## Renovate Policy
+## Dependabot Policy
 
-Treat Renovate PRs as useful input, not automatic merge candidates. Before merging:
+[Dependabot](../.github/dependabot.yml) checks uv projects and GitHub Actions
+daily. Routine updates have a seven-day cooldown. Security alerts and security
+updates are enabled in the repository settings and bypass this cooldown.
+Review each PR before merging.
 
 - Check whether the PR changes Python policy, SDK isolation, or legacy plugin constraints.
 - Split broad lockfile updates into the dependency buckets above.
 - Keep `ncvis` on Python 3.10 and NumPy <2 until a focused build/run spike proves the migration.
 - Treat Torch upgrades as a separate decision with explicit CPU, CUDA, MPS, and old-GPU notes.
 
-Renovate queues in-range Python lock updates for approval on the Dependency
-Dashboard. Both Renovate and uv wait seven days after a release. Approve one
-related group at a time.
+Routine Python updates stay within the declared requirements and change only
+lockfiles. Dependabot groups compatible updates of the same package across
+projects. When adding an embedder, include its directory in the configuration.
+The frozen `umap0.5.12` comparison stays out of routine updates.
 
-Renovate's strict PyPI filter needs a concrete Python version to compare with
-each release's supported range. The rules in `renovate.json` match the
-workspace's `requires-python` and use its lowest supported version for lookup.
-Renovate also discovers these versions in its own config as tool constraints.
-The Python rule matches the dependency name (`python`) across all three
-managers because the config manager uses `containerbase/python-prebuild` as
-the package name. When changing a Python requirement, update its lookup rule
-alongside it. uv resolves against the full requirement.
-
-An empty queue can miss updates even without lookup warnings. In particular,
-Renovate skips bare requirements such as `numpy` in the t-SNE runner, even
-when the SDK constrains them. Run `uv tree --locked --outdated --depth 1`
-in the workspace to cross-check direct dependencies. An available release
-still needs a successful resolution.
+Check open security alerts even if no PR appears. A transitive fix may require a
+parent update. Use `uv tree --locked --invert --package NAME` to find the parent.
+Run `uv tree --locked --outdated --depth 1` in a workspace to cross-check direct
+dependencies.
 
 In the affected workspace, compare a proposed update with the installed version.
 These commands preview a pandas update and print the version in the root environment.
@@ -214,21 +207,18 @@ Compare the PR title with the version in the changed lock and the CI install log
 A lock format change alone can pass every test on the old package. If the proposed
 version is missing, try the exact version with
 `uv lock --dry-run --upgrade-package 'package==version'` and review any other
-dependencies it would move. Keep the release delay and existing constraints in
-place. The lock-only policy applies to Python packages so that workflow pins can
-update separately.
+dependencies it would move. Review workflow pins separately.
 
 ### Tool updates
 
 - Ruff, ty and pytest use the root dev group. Check plugin and SDK test tools in
   their own workspaces.
 - Keep the same explicit uv version in each `astral-sh/setup-uv` step in both
-  workflows. This lets Renovate read the tool version separately from the pinned
-  action. The seven-day delay also applies to uv. Check both CI and the site build
-  when changing it.
+  workflows. Check this input manually alongside the pinned action. Check both
+  CI and the site build when changing it.
 - ShellCheck comes from the Ubuntu runner. Check local actionlint and zizmor
-  versions when auditing workflows. Review the standalone Pillow pin in the
-  site workflow, preview script and notebook site guide together.
+  versions when auditing workflows. The standalone Pillow pin for site previews and
+  publication lives in `scripts/optimize_site_images.py`.
 
 ## Linting and type checking
 

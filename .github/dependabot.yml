@@ -1,0 +1,43 @@
+version: 2
+updates:
+  - package-ecosystem: uv
+    # The umap0.5.12 runner is a frozen comparison environment.
+    directories:
+      - "/"
+      - "/plugin-sdks/*"
+      - "/nn-plugin-sdks/*"
+      - "/nn-plugins/*"
+      - "/plugins/cne"
+      - "/plugins/ncvis"
+      - "/plugins/pacmap"
+      - "/plugins/pymde"
+      - "/plugins/topometry"
+      - "/plugins/trimap"
+      - "/plugins/tsne"
+      - "/plugins/umato"
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 7
+    versioning-strategy: lockfile-only
+    open-pull-requests-limit: 2
+    groups:
+      python-packages:
+        patterns: ["*"]
+        group-by: dependency-name
+    ignore:
+      # Review Torch upgrades separately for CPU, CUDA and MPS.
+      # Only skip routine updates so security fixes can still be proposed.
+      - dependency-name: torch
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 1
