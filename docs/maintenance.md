@@ -35,7 +35,7 @@ Nearest-neighbor plugin workspaces:
 | Workspace | Python requirement | SDK dependency | Lockfile | CI intent |
 | --- | --- | --- | --- | --- |
 | `nn-plugins/annoy` | `>=3.13,<3.14` | `drnb-nn-plugin-sdk-313` | `nn-plugins/annoy/uv.lock` | Lock check and host-launched smoke on Python 3.13. |
-| `nn-plugins/faiss` | `>=3.12` | `drnb-nn-plugin-sdk-312` | `nn-plugins/faiss/uv.lock` | Lock check only; FAISS itself is installed manually. |
+| `nn-plugins/faiss` | `>=3.12` | `drnb-nn-plugin-sdk-312` | `nn-plugins/faiss/uv.lock` | Locked CPU Faiss on macOS. Manual Faiss build elsewhere. |
 | `nn-plugins/hnsw` | `>=3.13,<3.14` | `drnb-nn-plugin-sdk-313` | `nn-plugins/hnsw/uv.lock` | Lock check and host-launched smoke on Python 3.13. |
 | `nn-plugins/torchknn` | `>=3.12` | `drnb-nn-plugin-sdk-312` | `nn-plugins/torchknn/uv.lock` | Lock check; GPU and PyTorch build behavior is manual. |
 
@@ -84,7 +84,9 @@ The full install path is:
 - `--reinstall-all` reinstalls every plugin and its SDK.
 - `--reinstall-sdk` reinstalls the SDKs in the SDK workspaces, core and selected plugins.
   SDK workspaces and core always sync, even when selecting a single plugin.
-- `--fresh` removes each selected workspace's `.venv` before syncing.
+- `--fresh` removes each selected workspace's `.venv` before syncing, with one exception.
+  Outside macOS, the installer preserves `nn-plugins/faiss/.venv` and adds `--inexact`
+  to that plugin's sync to keep manual builds such as GPU Faiss on WSL.
 
 ### Comparing UMAP versions
 
@@ -120,8 +122,8 @@ its Python version as an editable path in `[tool.uv.sources]`. The plugin scaffo
 
 To switch existing environments to editable installs, run `uv sync --locked` once in the root
 and in each plugin directory you use. This includes plugins that launch Python directly.
-If you installed [Faiss manually](../nn-plugins/faiss/README.md), use
-`uv sync --locked --inexact` in `nn-plugins/faiss` to keep that installation.
+For a direct sync of [Faiss](../nn-plugins/faiss/README.md#installation) outside macOS,
+use `uv sync --locked --inexact` in `nn-plugins/faiss` to keep the manual installation.
 
 After that, a fresh Python process picks up edits to its SDK's Python files without a sync,
 version bump or reinstall. Restart running notebook kernels to pick up edits. Each SDK version
@@ -322,8 +324,7 @@ install Torch in the plugin environment, so it runs only by explicit request.
 
 Initial CI intentionally excludes:
 
-- `nn-plugins/faiss`, because FAISS installation is manual/local and not representative of hosted
-  runners.
+- `nn-plugins/faiss`, because its Linux build is installed manually.
 - Torch-backed paths, including `plugins/pymde`, `plugins/cne`, and `nn-plugins/torchknn`, because
   CPU, CUDA, MPS, and old-GPU support need a separate policy.
 - `plugins/ncvis`, because it remains a legacy Python 3.10 / NumPy <2 native build.

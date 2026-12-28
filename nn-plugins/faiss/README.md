@@ -17,9 +17,13 @@ search, recompute that graph and any scores that depend on it. You can reuse the
 coordinates for an embedding-space search. If the affected graph was an input to a
 fit, rerun that fit with the corrected graph.
 
-The plugin declares its Python dependencies separately from Faiss. Choose a Faiss build
-compatible with your Python version and hardware. For a new environment, run the following
-commands from this directory, substituting the path to your wheel.
+## Installation
+
+On macOS, run `uv sync --locked` in this directory. It installs and keeps the locked
+`faiss-cpu` package. The repository installer does the same.
+
+On other platforms, choose a Faiss build compatible with your Python version and
+hardware. For a new environment, run these commands here with the path to your wheel.
 
 ```bash
 uv sync --locked
@@ -27,8 +31,10 @@ uv pip install /path/to/faiss.whl
 uv run --no-sync python -c "import faiss; print(faiss.__version__)"
 ```
 
-An exact environment sync can remove manually installed packages. To refresh the plugin's
-declared dependencies while keeping a manual install, use `uv sync --locked --inexact`.
+To refresh a manual installation, including GPU Faiss on WSL, use
+`uv sync --locked --inexact`. A plain `uv sync` can remove the manual package.
+Outside macOS, `scripts/install.sh` adds `--inexact` for this plugin and keeps its
+environment even when you pass `--fresh`.
 
 For a separately managed interpreter, set `DRNB_NN_PLUGINS_ROOT` to a directory outside the
 checkout. Its [local registry](../../docs/environment-variables.md#local-plugin-overrides)

@@ -30,6 +30,8 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     )
     uv.chmod(0o755)
     monkeypatch.setenv("UV", str(uv))
+    # Use the fully locked Faiss install unless a test selects another platform.
+    monkeypatch.setenv("OSTYPE", "darwin")
     monkeypatch.setenv("VIRTUAL_ENV", str(tmp_path / "activated"))
     monkeypatch.delenv("UV_PROJECT_ENVIRONMENT", raising=False)
     return root
@@ -59,6 +61,26 @@ def test_default_sync_is_locked_and_plugin_failures_are_optional(repo):
     assert "plugins/pacmap" in result.stdout.partition("Summary:")[2]
     for project in (repo, repo / "plugins/pacmap", repo / "nn-plugins/hnsw"):
         assert (project / "calls").read_text() == "sync --locked\n"
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux-gnu"])
+@pytest.mark.parametrize("fresh", [False, True])
+def test_faiss_sync_preserves_manual_builds(repo, monkeypatch, platform, fresh):
+    monkeypatch.setenv("OSTYPE", platform)
+    faiss = repo / "nn-plugins/faiss"
+    other = repo / "nn-plugins/hnsw"
+    for plugin in (faiss, other):
+        (plugin / ".venv").mkdir()
+        (plugin / ".venv/installed").touch()
+
+    result = install(repo, *(["--fresh"] if fresh else []))
+    assert result.returncode == 0, result.stderr
+    manual = platform == "linux-gnu"
+    expected = "sync --locked --inexact" if manual else "sync --locked"
+    assert (faiss / "calls").read_text().splitlines() == [expected]
+    assert (faiss / ".venv/installed").exists() == (manual or not fresh)
+    assert (other / "calls").read_text() == "sync --locked\n"
+    assert (other / ".venv/installed").exists() == (not fresh)
 
 
 def test_core_failure_stops_before_plugins(repo):

@@ -21,7 +21,8 @@ usage() {
 Usage: ./scripts/install.sh [--fresh] [--refresh-locks] [--reinstall-sdk|-s] [--reinstall-all|-a] [--reinstall|-r <name>...]
 
 Options:
-  --fresh, -f           Delete each project's .venv before running sync.
+  --fresh, -f           Delete each project's .venv before running sync,
+                        except for manually managed Faiss outside macOS.
   --refresh-locks       Refresh each selected workspace lockfile with `uv lock`
                         before syncing. This is a mutating maintenance path.
                         The default is `uv sync --locked`.
@@ -113,7 +114,13 @@ sync_dir() (
   local pkg check=""
   local sync_args=(--locked)
   cd "$dir" || exit 1
-  if [[ $FRESH -eq 1 && -d "$dir/.venv" ]]; then
+  if [[ "$dir" == "$ROOT_DIR/nn-plugins/faiss" && $OSTYPE != darwin* ]]; then
+    # A local GPU build can be the only copy of Faiss in this environment.
+    sync_args+=(--inexact)
+    if [[ $FRESH -eq 1 && -d "$dir/.venv" ]]; then
+      echo "[drnb-install] Keeping $dir/.venv to preserve manually installed Faiss"
+    fi
+  elif [[ $FRESH -eq 1 && -d "$dir/.venv" ]]; then
     echo "[drnb-install] Removing existing virtualenv at $dir/.venv"
     rm -rf "$dir/.venv" || return
   fi
