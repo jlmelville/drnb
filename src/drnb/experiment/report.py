@@ -9,6 +9,7 @@ from drnb.experiment.common import (
     RUN_STATUS_PARTIAL_EVALS,
     expected_eval_labels,
     matches_prepared_input,
+    merge_evaluations,
     recorded_signature,
     results_by_label,
     resume_signatures,
@@ -89,32 +90,137 @@ def warn_if_inputs_differ(dataset: str, results: dict[str, Any]) -> None:
         )
 
 
+type _Row = dict[str, Mapping[str, Any] | None]
+
+
+class ExperimentSelection(dict[str, _Row]):
+    """Dataset rows and method columns referencing existing results.
+
+    Selections support further selection, plotting and score tables. They have
+    no checkpoint of their own. Result objects are shared with the source.
+    """
+
+    def __init__(self, rows: dict[str, _Row], evaluations: list):
+        if not rows or not next(iter(rows.values())):
+            raise ValueError("Select at least one dataset and one method")
+        super().__init__(rows)
+        self.evaluations = evaluations
+
+    @property
+    def datasets(self) -> list[str]:
+        return list(self)
+
+    @property
+    def methods(self) -> list[str]:
+        return list(next(iter(self.values())))
+
+    def select(
+        self,
+        datasets: Sequence[str] | str | None = None,
+        methods: Sequence[str] | str | None = None,
+    ) -> ExperimentSelection:
+        """Keep a subset of the current rows and columns in the requested order."""
+        return select(self, datasets, methods)
+
+    def to_df(
+        self,
+        datasets: Sequence[str] | str | None = None,
+        methods: Sequence[str] | str | None = None,
+        metrics: Sequence[str] | str | None = None,
+    ):
+        """Compare saved scores with the same headings as Experiment.to_df()."""
+        return to_df(self, datasets=datasets, methods=methods, metrics=metrics)
+
+
+def _selected_rows(
+    source: Experiment | ExperimentSelection,
+    datasets: Sequence[str] | str | None,
+    methods: Sequence[str] | str | None,
+) -> tuple[list[str], list[str], dict[str, _Row]]:
+    """Keep the requested axis order, including repeated rows in score tables."""
+    datasets = _select(datasets, source.datasets, "dataset")
+    if isinstance(source, ExperimentSelection):
+        methods = _select(methods, source.methods, "method")
+        rows = {ds: {m: source[ds][m] for m in methods} for ds in datasets}
+    else:
+        methods = _select(methods, [name for _, name in source.methods], "method")
+        rows = {
+            ds: {m: source.results.get(m, {}).get(ds) for m in methods}
+            for ds in datasets
+        }
+    return datasets, methods, rows
+
+
+def select(
+    source: Experiment | ExperimentSelection,
+    datasets: Sequence[str] | str | None,
+    methods: Sequence[str] | str | None,
+) -> ExperimentSelection:
+    _, _, rows = _selected_rows(source, datasets, methods)
+    return ExperimentSelection(rows, source.evaluations)
+
+
+def combine(*selections: ExperimentSelection) -> ExperimentSelection:
+    """Place selections side by side, aligning rows by dataset name.
+
+    Methods must have distinct names. Keep datasets in first-seen order
+    and use None where a selection has no result. No result files are read
+    or written.
+    """
+    datasets = dict.fromkeys(ds for selection in selections for ds in selection)
+    columns: dict[str, ExperimentSelection] = {}
+    evaluations = []
+    for selection in selections:
+        for method in selection.methods:
+            if method in columns:
+                raise ValueError(f"Multiple selections contain method {method!r}")
+            columns[method] = selection
+        evaluations = merge_evaluations(evaluations, selection.evaluations)
+    return ExperimentSelection(
+        {
+            ds: {m: source.get(ds, {}).get(m) for m, source in columns.items()}
+            for ds in datasets
+        },
+        evaluations,
+    )
+
+
 def to_df(
-    experiment: Experiment,
+    experiment: Experiment | ExperimentSelection,
     datasets: Sequence[str] | str | None = None,
-    methods: list[str] | str | None = None,
-    metrics: list[str] | str | None = None,
+    methods: Sequence[str] | str | None = None,
+    metrics: Sequence[str] | str | None = None,
     *,
     require_known: bool = False,
 ):
-    """Convert the results of the experiment to a DataFrame."""
+    """Convert results to a DataFrame, reading only the requested scores."""
     import pandas as pd
 
-    methods = _select(methods, [name for _, name in experiment.methods], "method")
-    datasets = _select(datasets, experiment.datasets, "dataset")
+    datasets, methods, selected = _selected_rows(experiment, datasets, methods)
     if not methods:
         return pd.DataFrame()
-    rows, columns = _selected_scores(
-        experiment, datasets, methods, metrics, require_known=require_known
+    rows = {
+        method: [_scores(selected[ds][method]) for ds in datasets] for method in methods
+    }
+    labels = list(
+        dict.fromkeys(
+            label for group in rows.values() for row in group for label in row
+        )
     )
-    if not columns and metrics is None:
+    if not labels and metrics is None:
         return pd.DataFrame()
-    labels = set(columns.values())
+    columns = _metric_columns(
+        labels,
+        metrics,
+        expected_eval_labels(experiment.evaluations),
+        require_known=require_known,
+    )
+    visible_labels = set(columns.values())
     for i, dataset in enumerate(datasets):
         visible = {
-            method: experiment.results[method][dataset]
+            method: selected[dataset][method]
             for method in methods
-            if not labels.isdisjoint(rows[method][i])
+            if not visible_labels.isdisjoint(rows[method][i])
         }
         warn_if_inputs_differ(dataset, visible)
     frames = [
@@ -124,55 +230,6 @@ def to_df(
         for method in methods
     ]
     return pd.concat(frames, axis=1, keys=methods, names=["method", "metric"])
-
-
-def _selected_scores(
-    experiment: Experiment,
-    datasets: list[str],
-    methods: list[str],
-    metrics: str | Sequence[str] | None,
-    *,
-    require_known: bool,
-) -> tuple[dict[str, list[dict[str, float]]], dict[str, str]]:
-    """Use the same stored labels for tables and panel captions."""
-    rows = {
-        method: _score_rows(experiment.results.get(method, {}), datasets)
-        for method in methods
-    }
-    labels = list(
-        dict.fromkeys(
-            label for group in rows.values() for row in group for label in row
-        )
-    )
-    if not labels and metrics is None:
-        return rows, {}
-    expected = expected_eval_labels(experiment.evaluations)
-    return rows, _metric_columns(labels, metrics, expected, require_known=require_known)
-
-
-class ExperimentSelection(dict[str, dict[str, Mapping[str, Any] | None]]):
-    """Dataset rows with the evaluation settings needed to identify missing scores."""
-
-    def __init__(
-        self,
-        experiment: Experiment,
-        datasets: Sequence[str] | str | None,
-        methods: Sequence[str] | str | None,
-    ):
-        datasets = _select(datasets, experiment.datasets, "dataset")
-        methods = _select(methods, [name for _, name in experiment.methods], "method")
-        if not datasets or not methods:
-            raise ValueError("Select at least one dataset and one method")
-        super().__init__(
-            {
-                dataset: {
-                    method: experiment.results.get(method, {}).get(dataset)
-                    for method in methods
-                }
-                for dataset in datasets
-            }
-        )
-        self.evaluations = experiment.evaluations
 
 
 def grid_scores(

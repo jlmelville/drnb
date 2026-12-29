@@ -34,10 +34,13 @@ from drnb.experiment.persistence import (
     LazyResult,
     experiment_dir,
     experiment_storage_state,
-    manifest_path,
+    lazy_method_results,
+    list_experiments,
+    read_manifest,
     shard_dir,
 )
-from drnb.experiment.report import ExperimentSelection
+from drnb.experiment.report import ExperimentSelection, combine
+from drnb.experiment.report import select as select_results
 from drnb.experiment.report import (
     status as status_report,
 )
@@ -55,6 +58,11 @@ if TYPE_CHECKING:
 
 __all__ = [
     "Experiment",
+    "ExperimentInfo",
+    "ExperimentSelection",
+    "list_experiments",
+    "experiment_info",
+    "combine",
     "read_experiment",
     "merge_experiments",
     "short_col",
@@ -151,13 +159,6 @@ class Experiment:
         return experiment_dir(
             name, self.drnb_home, create=create, methods=methods, datasets=datasets
         )
-
-    def _lazy_result(self, method_name: str, dataset: str) -> LazyResult:
-        run_record = self.run_info.get(method_name, {}).get(dataset)
-        shard_path = shard_dir(
-            self.name, self.drnb_home, method_name, dataset, run_record, create=False
-        )
-        return LazyResult(shard_path, drnb_home=self.drnb_home)
 
     def run(self):
         """Run and checkpoint each dataset/method pair as it completes.
@@ -448,7 +449,7 @@ class Experiment:
         datasets: Sequence[str] | str | None = None,
         methods: Sequence[str] | str | None = None,
     ) -> ExperimentSelection:
-        """Select results by dataset and method for use with plot_grid.
+        """Select results by dataset and method for plotting or score tables.
 
         Parameters
         ----------
@@ -459,11 +460,11 @@ class Experiment:
 
         Returns
         -------
-        dict
+        ExperimentSelection
             Each dataset maps method names to results. Missing runs have
             the value None. Saved coordinates stay on disk until accessed.
-            The selection retains the configured metrics, even when none
-            of the selected runs has a score for one of them.
+            Use select() again to narrow the view, to_df() for scores or
+            combine() to compare methods from different experiments.
 
         Raises
         ------
@@ -478,7 +479,7 @@ class Experiment:
             fig, axes = plot_grid(rows, metrics="nnp-15")
             result = rows["iris"]["umap"]
         """
-        return ExperimentSelection(self, datasets, methods)
+        return select_results(self, datasets, methods)
 
     def to_df(
         self,
@@ -628,22 +629,7 @@ class Experiment:
                 version_map[method_name] = method_versions
 
         if not as_df:
-            condensed: dict[str, Any] = {}
-            for method, ds_versions in version_map.items():
-                unique: dict[str, Any] = {}
-                for info in ds_versions.values():
-                    serialized = json.dumps(info, sort_keys=True, default=str)
-                    unique.setdefault(serialized, info)
-                if len(unique) == 1:
-                    condensed[method] = next(iter(unique.values()))
-                else:
-                    condensed[method] = ds_versions
-                    log.warning(
-                        "Multiple versions for method %s: %s",
-                        method,
-                        list(unique.values()),
-                    )
-            return condensed
+            return _condense_versions(version_map)
 
         rows: list[dict[str, Any]] = []
         for method, ds_map in version_map.items():
@@ -672,49 +658,85 @@ class Experiment:
         ]
         return pd.DataFrame(rows, columns=columns)
 
-    @classmethod
-    def _from_manifest(cls, manifest_path: Path) -> Experiment:
-        with open(manifest_path, encoding="utf-8") as f:
-            manifest = json.load(f)
 
-        exp = cls(warn_on_existing=False)
-        version = manifest.get("format_version")
-        if version != EXPERIMENT_FORMAT_VERSION:
-            raise ValueError(f"Unsupported experiment format version {version}")
-        # A copied or renamed directory can still have the original name in its manifest.
-        exp.name = manifest_path.parent.name
-        exp.drnb_home = manifest_path.absolute().parents[2]
-        exp.datasets = manifest.get("datasets", [])
-        exp.evaluations = manifest.get("evaluations", [])
-        # convert e.g. ["nnp", dict(n_neighbors=[15, 50, 150])] to a tuple
-        for i, evaluation in enumerate(exp.evaluations):
-            if isinstance(evaluation, list):
-                exp.evaluations[i] = (evaluation[0], evaluation[1])
-        exp.run_info = manifest.get("run_info", {})
-        exp.methods = []
-        for method_entry in manifest.get("methods", []):
-            method_name = method_entry.get("name", "")
-            method_config = method_from_manifest(method_entry.get("method", {}))
-            exp.methods.append((method_config, method_name))
+def _condense_versions(version_map: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    condensed: dict[str, Any] = {}
+    for method, ds_versions in version_map.items():
+        unique: dict[str, Any] = {}
+        for info in ds_versions.values():
+            serialized = json.dumps(info, sort_keys=True, default=str)
+            unique.setdefault(serialized, info)
+        if len(unique) == 1:
+            condensed[method] = next(iter(unique.values()))
+        else:
+            condensed[method] = ds_versions
+            log.warning(
+                "Multiple versions for method %s: %s",
+                method,
+                list(unique.values()),
+            )
+    return condensed
 
-        exp._storage_dir(exp.name, create=False)
-        exp.results = {}
-        for _, method_name in exp.methods:
-            method_results = {}
-            run_entries = exp.run_info.get(method_name, {})
-            for dataset in run_entries:
-                method_results[dataset] = exp._lazy_result(method_name, dataset)
-            if method_results:
-                exp.results[method_name] = method_results
-        return exp
+
+@dataclass
+class ExperimentInfo:
+    """Saved settings and recorded versions, in the order used by the experiment."""
+
+    name: str
+    methods: list[str]
+    datasets: list[str]
+    evaluations: list
+    versions: dict[str, Any]
+
+
+def experiment_info(
+    experiment_name: str, *, drnb_home: Path | str | None = None
+) -> ExperimentInfo:
+    """Read the manifest only. Methods are display names, including any custom labels.
+
+    Versions use the same grouping as Experiment.versions(). A version absent
+    from the manifest is reported as unknown without consulting the result.
+    """
+    directory, manifest = read_manifest(experiment_name, drnb_home)
+    methods = [entry["name"] for entry in manifest.get("methods", [])]
+    records = manifest.get("run_info", {})
+    versions = {
+        method: {
+            ds: record.get("version_info", dict(UNKNOWN_VERSION_INFO))
+            for ds, record in records[method].items()
+        }
+        for method in methods
+        if records.get(method)
+    }
+    return ExperimentInfo(
+        name=directory.name,
+        methods=methods,
+        datasets=manifest.get("datasets", []),
+        evaluations=manifest["evaluations"],
+        versions=_condense_versions(versions),
+    )
 
 
 def read_experiment(
     experiment_name: str, *, drnb_home: Path | str | None = None
 ) -> Experiment:
-    """Reopen a saved experiment in the specified home or the current DRNB_HOME."""
-    manifest = manifest_path(experiment_name, drnb_home, create=False)
-    if not manifest.exists():
-        raise FileNotFoundError(f"No manifest found for experiment '{experiment_name}'")
-    log.info("Reading experiment %s from %s", experiment_name, manifest.parent)
-    return Experiment._from_manifest(manifest)
+    """Reopen a saved experiment. Check each result path on first use."""
+    directory, manifest = read_manifest(experiment_name, drnb_home)
+    log.info("Reading experiment %s from %s", experiment_name, directory)
+    # A copied directory can still have the original name in its manifest.
+    exp = Experiment(
+        name=directory.name,
+        drnb_home=directory.parents[1],
+        warn_on_existing=False,
+        datasets=manifest.get("datasets", []),
+        evaluations=manifest["evaluations"],
+        run_info=manifest.get("run_info", {}),
+    )
+    for entry in manifest.get("methods", []):
+        name = entry["name"]
+        exp.methods.append((method_from_manifest(entry["method"]), name))
+        if records := exp.run_info.get(name):
+            exp.results[name] = lazy_method_results(
+                directory, name, records, exp.datasets
+            )
+    return exp

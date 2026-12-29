@@ -3,9 +3,9 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import asdict, is_dataclass
-from functools import cached_property
+from functools import cache, cached_property, partial
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
@@ -14,6 +14,7 @@ import numpy as np
 
 from drnb.eval.base import EvalResults
 from drnb.experiment.common import (
+    EXPERIMENT_FORMAT_VERSION,
     MANIFEST_JSON,
     RESULT_FORMAT_VERSION,
     RESULT_JSON,
@@ -87,7 +88,38 @@ def _check_storage_names(
 def manifest_path(
     name: str, drnb_home: Path | str | None, *, create: bool = True
 ) -> Path:
-    return experiment_dir(name, drnb_home, create=create) / MANIFEST_JSON
+    return experiment_dir(name, drnb_home, create=create, methods=()) / MANIFEST_JSON
+
+
+def list_experiments(*, drnb_home: Path | str | None = None) -> list[str]:
+    """List saved experiment names in sorted order without opening any files."""
+    try:
+        base = get_path(drnb_home, sub_dir="experiments")
+    except FileNotFoundError:
+        return []
+    return sorted(
+        path.name
+        for path in base.iterdir()
+        if not path.is_symlink() and (path / MANIFEST_JSON).is_file()
+    )
+
+
+def read_manifest(name: str, drnb_home: Path | str | None) -> tuple[Path, dict]:
+    """Read the experiment definition and run records without visiting results."""
+    path = manifest_path(name, drnb_home, create=False).absolute()
+    try:
+        with path.open(encoding="utf-8") as f:
+            manifest = json.load(f)
+    except FileNotFoundError:
+        raise FileNotFoundError(f"No manifest found for experiment '{name}'") from None
+    version = manifest.get("format_version")
+    if version != EXPERIMENT_FORMAT_VERSION:
+        raise ValueError(f"Unsupported experiment format version {version}")
+    manifest["evaluations"] = [
+        tuple(ev) if isinstance(ev, list) else ev
+        for ev in manifest.get("evaluations", [])
+    ]
+    return path.parent, manifest
 
 
 def experiment_storage_state(
@@ -219,15 +251,53 @@ def _array_stat(path: Path) -> dict[str, int]:
     return {"size": info.st_size, "mtime_ns": info.st_mtime_ns}
 
 
+def lazy_method_results(
+    directory: Path, method: str, records: dict, datasets: list[str]
+) -> dict[str, LazyResult]:
+    """Bind saved fits to their original directory without resolving their paths."""
+    home = directory.parents[1]
+
+    @cache
+    def checked_directory() -> Path:
+        # On case-insensitive volumes check stored spellings once per method.
+        return experiment_dir(
+            directory.name,
+            home,
+            create=False,
+            methods=[method],
+            datasets=set(datasets).union(records),
+        )
+
+    def resolve(dataset: str, record: dict) -> Path:
+        return _shard_path(checked_directory(), method, dataset, record)
+
+    return {
+        dataset: LazyResult(partial(resolve, dataset, record), drnb_home=home)
+        for dataset, record in records.items()
+    }
+
+
 class LazyResult(Mapping[str, Any]):
     """Read a result one field at a time. Reporting needs only the JSON index."""
 
-    def __init__(self, shard_dir: Path, *, drnb_home: Path | str | None = None):
-        self.shard_dir = shard_dir
+    def __init__(
+        self,
+        shard_dir: Path | Callable[[], Path],
+        *,
+        drnb_home: Path | str | None = None,
+    ):
+        self._shard_dir = shard_dir
         self.drnb_home = Path(drnb_home) if drnb_home is not None else None
         self._source_home: Path | None = None
         self._values: dict[str, Any] = {}
         self._complete = False
+
+    @cached_property
+    def shard_dir(self) -> Path:
+        """Resolve and check the path before the first read or copy."""
+        if isinstance(self._shard_dir, Path):
+            return self._shard_dir
+        return self._shard_dir()
 
     @cached_property
     def _entries(self) -> dict[str, dict]:

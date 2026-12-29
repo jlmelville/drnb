@@ -2,6 +2,28 @@
 
 This document describes how experiments are persisted (pickle-free), what files get written, and how checkpointing behaves during runs, merges, and partial evaluation reruns.
 
+## Find a saved comparison
+
+To see which experiments include UMAP, list the saved names and read their headers.
+
+```python
+from drnb.experiment import experiment_info, list_experiments
+
+for name in list_experiments():
+    info = experiment_info(name)
+    if "umap" in info.methods:
+        print(name, info.datasets)
+```
+
+`list_experiments()` returns sorted directory names for experiments with a manifest.
+`experiment_info()` reads just that manifest. The methods are the names you use with
+`select()`, including any custom labels. The header also gives you `info.evaluations`
+and `info.versions`. If a fit lacks version information in the manifest, the header
+reports it as unknown. Both functions accept `drnb_home` to look in another collection.
+
+The header describes the configured comparison, including tasks that haven't run yet.
+Use `read_experiment(name).status()` to check progress against the saved results.
+
 ## Restarting a comparison
 
 Use a fresh name for a new comparison. Calling `Experiment(name=...)` creates
@@ -47,8 +69,11 @@ plot_grid(rows, show=True)
 ```
 
 Pass `datasets` and `methods` to `select` to choose the rows and columns.
-The selection keeps references to the saved results. Plotting reads the
-coordinates for the selected runs and leaves gaps for missing runs.
+Reopening and selecting leave result directories untouched. The first use of a
+result checks its path, so a problem with one saved fit can surface when you
+request that fit. Use `rows.to_df()` for scores without loading coordinates.
+Plotting reads the selected coordinates and leaves gaps for missing runs.
+You can also [compare across experiments](comparison-plots.md#compare-across-experiments).
 
 ## Adding a score
 

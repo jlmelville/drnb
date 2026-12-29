@@ -176,6 +176,34 @@ Leave out `show=True` to get the figure and a two-dimensional array of axes.
 If you supply your own axes, set the background, spacing and figure text
 on the enclosing figure.
 
+## Compare across experiments
+
+Suppose you saved UMAP and t-SNE together and later ran another method on the
+same datasets. Use `combine` to put just the UMAP results beside the new ones.
+You can pick different pages from the comparison without fitting or copying anything.
+
+```python
+from drnb.experiment import combine, read_experiment
+from drnb.plot import plot_grid
+
+baseline = read_experiment("umap-tsne")
+trial = read_experiment("trial")
+comparison = combine(baseline.select(methods="umap"), trial.select())
+
+page = comparison.select(datasets=["mnist", "mammoth"])
+scores = page.to_df(metrics="nnp-15")
+fig, axes = plot_grid(page, metrics="nnp-15")
+```
+
+Each selection contributes its columns in order. Method names must be distinct across
+selections. Rows line up by dataset name, in the order each name first appears. A missing
+fit leaves a blank panel. A missing score appears as a dash in the plot and a missing
+value in the table. Use `align=False` if the points differ or their order changed.
+
+Selections share the original results. Keep the source experiments available while
+using the comparison. To save a new experiment you can resume, see
+[merging experiments](experiment-checkpointing.md#merge-behavior).
+
 ## Compare two scores per row
 
 To see where the largest gaps occur, plot the same metric across datasets.
