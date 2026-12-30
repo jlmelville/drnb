@@ -8,31 +8,13 @@ from drnb.log import log
 from drnb.types import EmbedConfig, EmbeddingInput, EmbedResult
 
 
-# helper method to create an embedder configuration
-# An embedder can be as simple as:
-# embedder("tsne")
-# or as complex as:
-# embedder(
-#     "tsne",
-#     affinity="uniform",
-#     n_neighbors=10,
-#     anneal_exaggeration=True,
-#     params=dict(n_iter=2000),
-# )
 def embedder(name: str, params: dict | None = None, **kwargs) -> EmbedConfig:
-    """Create an embedder configuration.
-    `name` is the name of the embedder, e.g. "tsne"
-    `params` is an optional dictionary of parameters which will be passed to the
-    underlying implementation, e.g. the constructor of a scikit-learn class.
-    `kwargs` are additional parameters which will be passed to drnb's embedder
-    class which wraps the underlying implementation and which attempts to provide an
-    interface that is consistent across different implementations for common
-    functionality such as pre-computed nearest neighbors and initialized coordinates.
+    """Configure an embedder by its registered name.
 
-    An embedder can be as simple as:
-    `embedder("tsne")`
-    or as complex as:
-    `embedder("tsne", affinity="uniform", n_neighbors=10, anneal_exaggeration=True, params={ "n_iter": 2000 })`
+    Use ``params`` for the underlying algorithm. Pass wrapper options, such as
+    ``use_precomputed_knn``, separately. For example, to fit UMAP with 10 peers
+    and let UMAP calculate its own neighbors, use
+    ``embedder("umap", params={"n_neighbors": 10}, use_precomputed_knn=False)``.
     """
     return EmbedConfig(
         name=name,
@@ -74,27 +56,21 @@ def _normalize_to_embed_config(
 
 
 def check_embed_method(
-    method: str | list | tuple | EmbedConfig, params: dict | None = None
-) -> tuple | list | EmbedConfig:
-    """Ensure that the embedder method is in the correct format. Chained embedders
-    can be provided as a list of pre-computed embedder configurations, but in this case
-    the params must be None.
+    method: str | list | tuple | EmbedConfig | Callable, params: dict | None = None
+) -> tuple | list:
+    """Return a (name, options) pair or a list of pairs for a chain.
 
-    If the `method` is a tuple (e.g. one created by `embedder`), then any embedder
-    params contained within the tuple will be merged with the `params` argument. If
-    there are conflicts between the two, values in the `params` argument will take
-    precedence, i.e. the result of calling this:
+    For a single method, ``params`` overrides algorithm settings and leaves
+    wrapper options alone. For a chain, set options on each step separately.
 
-    ```
-    check_embed_method(
-    embedder(
-        "pacmap", local_scale=False, params=dict(n_neighbors=15, apply_pca=True)
-    ),
-    params=dict(apply_pca=False),
-    ```
-
-    will return an EmbedConfig with merged params.
+    Examples
+    --------
+    >>> config = embedder("pca", params={"whiten": True})
+    >>> check_embed_method(config, params={"whiten": False})
+    ('pca', {'params': {'whiten': False}})
     """
+    if callable(method):
+        return method, {"params": params or {}}
     if isinstance(method, list):
         if params is not None:
             raise ValueError("params must be None when chained embedder provided")
@@ -138,7 +114,11 @@ def get_coords(embedded: EmbeddingInput) -> np.ndarray:
 
 
 def set_coords(embedded: EmbedResult, coords: np.ndarray) -> EmbedResult:
-    """Set the coordinates in the embedded data."""
+    """Return the embedding with the supplied coordinates.
+
+    Dictionaries are updated in place. For a tuple the result is a new tuple,
+    and for a bare array it is the replacement array. Use the return value.
+    """
     if isinstance(embedded, tuple):
         embedded = (coords, *embedded[1:])
     elif isinstance(embedded, dict):

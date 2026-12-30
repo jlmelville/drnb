@@ -27,7 +27,7 @@ def test_pipeline_filters_targets_by_position_without_neighbors(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("method", "formats"), [("pca", ["csv", "npy"]), (["pca", "pca"], ["npy"])]
+    ("method", "formats"), [("pca", ["csv", "npy"]), (["pca", "rescale"], ["npy"])]
 )
 def test_embedding_keeps_metadata_with_the_exported_coordinates(
     tmp_path, method, formats
@@ -55,6 +55,9 @@ def test_embedding_keeps_metadata_with_the_exported_coordinates(
     )
     if method == "pca":
         assert np.load(folder / "toy-pca-version_info-package.npy") == "scikit-learn"
+    else:
+        assert len(result["version_info"]) == 2
+        assert np.abs(result["coords"]).max() == pytest.approx(10.0)
     for path in folder.glob("*.npy"):
         assert not np.load(path, allow_pickle=False).dtype.hasobject
     report = read_json("toy", suffix=label, drnb_home=tmp_path, sub_dir="trial")

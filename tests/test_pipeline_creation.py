@@ -390,3 +390,19 @@ def test_standard_run_keeps_the_embedding_and_standard_eval_returns_its_scores(
         [score.value for score in scores],
         [score.value for score in result["evaluations"]],
     )
+
+
+@pytest.mark.parametrize("steps", [[], ["randproj", "pca"], ["pca", "pca"]])
+def test_chain_requires_an_initializer_for_each_subsequent_step(steps):
+    with pytest.raises(ValueError, match="(?i)chain"):
+        create_pipeline(steps, plot=False)
+
+
+def test_standard_pipeline_accepts_a_factory_with_parameters():
+    from drnb.embed.umap.custom import UMAP, CustomUmap, custom_umap
+
+    model = standard_pipeline(
+        custom_umap(UMAP), params={"n_neighbors": 5}, extra_plot=False
+    ).embedder
+    assert isinstance(model, CustomUmap)
+    assert model.params == {"n_neighbors": 5}

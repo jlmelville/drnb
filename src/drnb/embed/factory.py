@@ -1,5 +1,8 @@
 from collections.abc import Callable
 from dataclasses import fields as dataclass_fields
+from typing import Protocol, runtime_checkable
+
+import numpy as np
 
 import drnb.embed.base
 from drnb.plugins.external import ExternalEmbedder
@@ -7,6 +10,13 @@ from drnb.plugins.registry import get_registry
 from drnb.types import ActionConfig, EmbedConfig
 
 type EmbedderFactory = Callable[..., drnb.embed.base.Embedder]
+
+
+@runtime_checkable
+class Initializable(Protocol):
+    """A chain step that can start from the preceding coordinates."""
+
+    precomputed_init: np.ndarray | None
 
 
 def create_single_embedder(
@@ -79,7 +89,16 @@ def create_embedder(
                 "embed_kwds must be None for a chain. Set options on each step "
                 "and use create_pipeline() to run the chain."
             )
-        return [create_single_embedder(m) for m in method]
+        if not method:
+            raise ValueError("An embedding chain needs at least one method")
+        steps = [create_single_embedder(m) for m in method]
+        for index, step in enumerate(steps[1:], start=2):
+            if not isinstance(step, Initializable):
+                raise ValueError(
+                    f"Chain step {index} ({type(step).__name__}) does not "
+                    "accept initial coordinates from the previous step"
+                )
+        return steps
 
     return create_single_embedder(method, embed_kwds)
 

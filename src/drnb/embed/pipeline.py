@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -16,7 +16,12 @@ from drnb.embed import (
 )
 from drnb.embed.base import Embedder
 from drnb.embed.context import EmbedContext
-from drnb.embed.factory import create_embedder, create_single_embedder
+from drnb.embed.factory import (
+    EmbedderFactory,
+    Initializable,
+    create_embedder,
+    create_single_embedder,
+)
 from drnb.embed.version import get_embedder_version_info
 from drnb.eval.base import EmbeddingEval, EvalResults, evaluate_embedding
 from drnb.eval.factory import create_evaluators
@@ -287,7 +292,7 @@ class EmbedderPipeline:
                 # The first step owns its initializer. Later steps start from
                 # the preceding fit on this dataset.
                 if result is not None:
-                    step.precomputed_init = get_coords(result)  # ty: ignore[invalid-assignment]
+                    cast(Initializable, step).precomputed_init = get_coords(result)
                 result = step.embed(x, ctx=ctx)
                 if isinstance(result, dict) and "version_info" in result:
                     reported_versions[index] = result["version_info"]
@@ -393,7 +398,9 @@ def create_pipeline(
 
     Args:
         method: Embedding method or a list of steps with their own options,
-            e.g. `["pca", ("rescale", {"max_coord": 3.5})]`.
+            e.g. `["pca", ("rescale", {"max_coord": 3.5})]`. Later steps
+            receive the original features and use the preceding coordinates
+            as their initialization.
         data_config: Configuration for reading the dataset.
         plot: Whether to plot the embedding or a dictionary of plot options.
         eval_metrics: A metric name, a (name, options) pair or a sequence.
@@ -481,7 +488,12 @@ def extra_plots(metric: str = "euclidean") -> list[ActionConfig]:
 
 
 def standard_metrics() -> list[ActionConfig]:
-    """Create a list of standard evaluation metrics."""
+    """Return triplet accuracy, pair correlation and neighbor overlap settings.
+
+    The last evaluator uses Euclidean distances at 15, 50 and 150 peers.
+    It expects saved input neighbors including self for the largest feasible
+    size. Sizes larger than the number of other rows get NaN.
+    """
     return [
         "rte",
         "rpc",
@@ -490,7 +502,7 @@ def standard_metrics() -> list[ActionConfig]:
 
 
 def standard_pipeline(
-    method: EmbedConfig | str | list | tuple,
+    method: EmbedConfig | str | list | tuple | EmbedderFactory,
     *,
     params: dict | None = None,
     verbose: bool = False,
@@ -512,7 +524,7 @@ def standard_pipeline(
 
 
 def standard_run(
-    method: EmbedConfig | str | list | tuple,
+    method: EmbedConfig | str | list | tuple | EmbedderFactory,
     dataset: str,
     *,
     params: dict | None = None,
@@ -520,11 +532,24 @@ def standard_run(
     extra_eval: ActionConfig | Sequence[ActionConfig] | None = None,
     extra_plot: bool | dict | str | None = None,
 ) -> dict:
-    """Fit once and keep the coordinates, scores and context for plotting.
+    """Fit one method or chain on a prepared dataset in DRNB_HOME.
 
-    For example, use `result = standard_run("pca", "iris", extra_plot=False)`
-    to skip the initial display, then pass result to drnb.plot.plot_embedding
-    or drnb.plot.plot_recipe. By default the pipeline shows the embedding.
+    The standard scores are random triplet accuracy, random pair correlation
+    and Euclidean neighbor preservation at 15, 50 and 150 peers. Save an input
+    graph for the largest feasible size, with an extra column for self. Iris
+    has only 149 other rows per point, so its score at 150 is NaN.
+
+    Pass ``extra_plot=False`` to skip display. Use ``extra_eval`` to append scores.
+    The result includes coords, evaluations, context and version_info. Pass the
+    result to drnb.plot.plot_embedding to display it later.
+
+    Examples
+    --------
+    Prepare Iris with the data pipeline notebook first.
+
+    >>> result = standard_run("pca", "iris", extra_plot=False)
+    >>> result["coords"].shape
+    (150, 2)
     """
     return standard_pipeline(
         method,
@@ -536,7 +561,7 @@ def standard_run(
 
 
 def standard_eval(
-    method: EmbedConfig | str | list | tuple,
+    method: EmbedConfig | str | list | tuple | EmbedderFactory,
     dataset: str,
     *,
     params: dict | None = None,
