@@ -63,6 +63,60 @@ point's neighbors in the original data. This uses the saved neighbor graph.
 If it's missing, you still get the ordinary Plotly figure. See
 `plot_interactive?` for the hover and click options.
 
+## Select the same points in two fits
+
+With the two s1k results above, display a linked comparison in a live
+[notebook](notebook-site.md#running-notebooks).
+
+```python
+from drnb.plot import plot_linked
+
+comparison = plot_linked(pca, projection, titles=("PCA", "Random projection"))
+comparison
+```
+
+Drag a box around a group in either panel. The same observations stay bright
+in both. For an irregular group, choose the lasso in the Plotly toolbar.
+Click a point to isolate it. Hover to check its ID. Choose **Clear selection**
+or click a highlighted point in either view to restore both panels.
+
+By default the two fits must have the same recorded input digest. This
+checks the features and their row order. A dataset name or a matching
+row count alone cannot establish which points correspond. For older fits
+or arrays, supply the IDs that accompanied each fit. Here the second fit
+arrived in a different order.
+
+```python
+import numpy as np
+import pandas as pd
+
+first = np.array([[0, 0], [2, 1], [1, 3]])
+second = np.array([[1, 4], [0, 1], [3, 2]])
+info = pd.DataFrame({"item": ["Atlas", "Bell", "Cove"], "group": ["A", "A", "B"]})
+comparison = plot_linked(
+    first,
+    second,
+    row_ids=(["a", "b", "c"], ["c", "a", "b"]),
+    labels=info,
+    hover=["item"],
+    align=False,
+)
+comparison
+```
+
+Each ID must occur once in each fit. Use the original IDs, since separately
+numbering two shuffled arrays would give a convincing but wrong match.
+Both panels use labels and hover fields in the **left** fit's order.
+A missing categorical label hides that point in both panels. Give missing
+labels a group such as `"Unknown"` if you want to select those points.
+
+By default the right panel can rotate or flip after matching. Use
+`align=False` to preserve both orientations. Neither coordinate array changes.
+
+The widget does not need saved neighbors. For an article, use the
+[static comparison](#follow-the-same-points-across-panels) below to
+mark the rows that support your conclusion.
+
 ## Highlight a few labels
 
 Suppose you kept the two heavy-tailed fits in the

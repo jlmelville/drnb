@@ -11,6 +11,7 @@ from drnb.plot.common import (
     plot_interactive,
     plot_recipe,
 )
+from drnb.plot.linked import plot_linked
 from drnb.plot.paired import plot_paired
 
 __all__ = [
@@ -21,6 +22,7 @@ __all__ = [
     "plot_embedding",
     "plot_grid",
     "plot_interactive",
+    "plot_linked",
     "plot_paired",
     "plot_recipe",
     "themes",

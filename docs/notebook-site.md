@@ -112,8 +112,41 @@ uv run --no-project scripts/optimize_site_images.py notebooks/_site --max-edge 3
 The optimizer skips PNGs smaller than 64 KiB. It recompresses larger PNGs,
 downsampling those with an edge longer than `--max-edge`, and keeps the
 new file only if it saves space. Notebook outputs stay unchanged. For tall
-comparison grids, split datasets across several figures so labels remain
-legible at the published size.
+comparison grids, aim for five to seven datasets per figure. Keep the same
+method order, color limits and panel sizes throughout. Check the last batch
+and open one figure at full size on a narrow screen.
+
+For example, to show all methods for 20 datasets from a saved experiment
+in four groups, keep the experiment's dataset order.
+
+```python
+from itertools import batched
+from drnb.plot import plot_grid
+
+for batch in batched(exp.datasets, 5, strict=False):
+    plot_grid(exp.select(datasets=batch), show=True)
+```
+
+Describe what a reader should compare in each plot. A single output can
+use one `#| fig-alt:` line. For multiple figures in one cell, give the
+descriptions in display order, as in [Recall](../notebooks/articles/recall.ipynb).
+
+```python
+#| fig-alt:
+#|   - The two groups overlap in PCA and separate in the projection.
+#|   - Both fits place the smallest group near the center.
+```
+
+Keep logs in a separate cell. Quarto can count other outputs when matching
+descriptions to images. Check the rendered page with the code folded.
+`scripts/check_notebook_site.py` checks the rendered descriptions for the
+articles in `COMPARISON_ARTICLES`. Add an article to that list once all its
+figures have descriptions.
+
+For a historical figure without its original fits, preserve the plotted
+observations. The Recall, PaCMAP, t-SNE and UMAP annealing grids were split
+between complete rows of the stored images. Running the plotting cells again
+requires the corresponding fits. New runs can give different layouts.
 
 The GitHub Pages workflow runs this optimizer after Quarto renders the site and
 before uploading the Pages artifact.
@@ -132,7 +165,8 @@ Quarto includes `notebooks/_open-image.html` after the body of each rendered
 HTML page. That include adds small client-side behavior for stored notebook
 outputs:
 
-- Click a figure to open it in a new tab at its published size.
+- Open a figure in a new tab at its published size. Screen readers announce
+  the image number, the action and the plot description when available.
 - Adjacent folded cells with the default "Code" label and no visible output
   share one disclosure. Each retains its own copy button. The "Code options"
   menu shows or hides all code independently of the logs.

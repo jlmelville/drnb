@@ -83,7 +83,7 @@ def _prepare_target(
 
 @dataclass
 class DatasetPipeline:
-    """Data class to store and run a data pipeline."""
+    """Prepare features and labels for reuse by dataset name. See create_data_pipeline."""
 
     convert_args: dict | None = field(
         default_factory=lambda: {"dtype": "float32", "layout": "c"}
@@ -112,13 +112,19 @@ class DatasetPipeline:
         tags=None,
         verbose: bool | None = None,
     ):
-        """Run the data pipeline on the given data. Return the pipeline result.
+        """Write one named dataset and return a record of the files created.
 
-        Omit verbose to inherit the pipeline setting. Pass True or False to
-        override it for this run only.
+        Select features with ``data_cols`` (column names for a DataFrame,
+        positions for an array). Supply one target row per original feature
+        row. If you take ``target_cols`` from the same DataFrame, exclude them
+        explicitly from ``data_cols``. A missing feature drops the row and its
+        target by position, even with repeated indices.
 
-        Supply one target row per original feature row. Missing feature rows
-        and their targets are dropped by position, even with repeated indices.
+        The returned DatasetPipelineResult records the prepared shape,
+        dropped row count and output paths. The target shape includes the
+        original index columns. Use ``n_target_cols`` for the label count.
+        Pass ``verbose`` to override logging for this run only.
+
         Use the exact stored spelling when updating an existing dataset.
         When changing formats, include any existing format that read_data would
         prefer to the new files, or choose a new dataset name.
@@ -620,10 +626,62 @@ def create_data_pipeline(
     drnb_home: Path | str | None = None,
     verbose: bool = False,
 ) -> DatasetPipeline:
-    """Create a data pipeline with the given parameters.
+    """Choose which features, targets and distance calculations to save.
 
-    Neighbor plugin failures are quiet by default. Set quiet_plugin_failures
-    to False in neighbors to retain a failed plugin's workspace for inspection.
+    Calling ``run(name, data, ...)`` on the returned pipeline writes the
+    requested files and a preparation record under ``drnb_home`` or
+    ``DRNB_HOME``. The home directory must already exist.
+
+    Parameters
+    ----------
+    data_export : str, tuple or list
+        A format such as "npy" for numeric features, a (format, options)
+        pair or a list of these.
+    target_export : str, tuple or list, optional
+        Use "feather" for labels and row IDs. Omit to skip the target table.
+    check_for_duplicates : bool
+        Count repeated feature rows before scaling. Keep all copies.
+    convert : bool or dict, optional
+        Convert features to a C-contiguous float32 array by default.
+        Pass False to skip conversion or supply dtype and layout options.
+    scale : str or tuple, optional
+        For example, use ``scale="standard"`` to standardize each feature.
+    reduce : int, optional
+        Keep this many principal components after any scaling.
+    neighbors, triplets : dict, optional
+        Omit either to skip that calculation. Request peers in
+        ``neighbors["n_neighbors"]``. The pipeline adds the column for
+        self. Set ``quiet_plugin_failures=False`` in the neighbor options
+        to retain a failed plugin's workspace for inspection.
+    drnb_home : path or str, optional
+        Destination for this pipeline. Use the same home when fitting.
+    verbose : bool
+        Log preparation steps.
+
+    Examples
+    --------
+    Start in an empty DRNB_HOME. Prepare Iris for ``standard_run`` using
+    the four measurements as features and the species as a label.
+    Of the standard neighborhood sizes, 50 is the largest Iris supports.
+    The first column of the 51-column graph contains each row's own ID.
+
+    >>> from sklearn.datasets import load_iris
+    >>> from drnb.io.dataset import require_new_datasets
+    >>> from drnb.io.pipeline import create_data_pipeline
+    >>> from drnb.neighbors.store import read_neighbors
+    >>> require_new_datasets("iris")
+    >>> iris = load_iris(as_frame=True)
+    >>> prep = create_data_pipeline(
+    ...     "npy", target_export="feather",
+    ...     neighbors={"method": "sklearn", "n_neighbors": 50, "file_types": ["npy"]},
+    ... )
+    >>> saved = prep.run(
+    ...     "iris", iris.frame, data_cols=iris.feature_names, target_cols=["target"]
+    ... )
+    >>> saved.data_shape, saved.n_target_cols
+    ((150, 4), 1)
+    >>> read_neighbors("iris", n_neighbors=51, exact=True).idx.shape
+    (150, 51)
     """
     if isinstance(convert, bool):
         if convert:
@@ -667,9 +725,13 @@ def create_default_pipeline(
     metric: str | list[str] | None = None,
     verbose: bool = True,
 ) -> DatasetPipeline:
-    """Save features, neighbors and triplets as NumPy arrays and targets as Feather.
+    """Prepare a pipeline for the standard embedding scores.
 
-    Pass csv=True to also export each of these as CSV.
+    Call ``run(name, data, target=labels)`` to write NumPy features, exact
+    neighbor graphs and sampled triplets, plus a Feather target table.
+    The pipeline skips graph sizes larger than the available peer count.
+    Set ``csv=True`` for additional CSV copies. See ``create_data_pipeline``
+    for a worked example with a single graph size.
     """
     if metric is None:
         metric = ["euclidean"]

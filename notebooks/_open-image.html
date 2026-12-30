@@ -346,7 +346,7 @@
 
       document
         .querySelectorAll("main.content img.figure-img")
-        .forEach((img) => {
+        .forEach((img, index) => {
           if (img.closest("a")) {
             return;
           }
@@ -361,11 +361,15 @@
           link.target = "_blank";
           link.rel = "noopener noreferrer";
           link.className = "drnb-fullsize-image-link";
-          link.title = "Open image at full size";
-          link.setAttribute("aria-label", "Open image at full size");
+          link.title = "Open image at full size in a new tab";
+          // Keep the plot description in the link name. Number even the
+          // older images that have no description or share a caption.
+          const action = document.createElement("span");
+          action.className = "visually-hidden";
+          action.textContent = `Open image ${index + 1} at full size in a new tab. `;
 
           img.parentNode.insertBefore(link, img);
-          link.appendChild(img);
+          link.append(action, img);
         });
 
       foldCellOutputs();

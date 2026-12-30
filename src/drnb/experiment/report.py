@@ -111,8 +111,11 @@ type _Row = dict[str, Mapping[str, Any] | None]
 class ExperimentSelection(dict[str, _Row]):
     """Dataset rows and method columns referencing existing results.
 
-    Selections support further selection, plotting and score tables. They have
-    no checkpoint of their own. Result objects are shared with the source.
+    Use ``rows[dataset][method]`` for one result or None for an unfinished
+    task. Reading its ``"coords"`` field loads that array on demand.
+    ``rows.to_df()`` leaves coordinates on disk. Selections share results
+    with their source and have no checkpoint of their own. Reselect after
+    refitting a method.
     """
 
     def __init__(self, rows: dict[str, _Row], evaluations: list):
@@ -188,7 +191,7 @@ def combine(*selections: ExperimentSelection) -> ExperimentSelection:
 
     Methods must have distinct names. Keep datasets in first-seen order
     and use None where a selection has no result. No result files are read
-    or written.
+    or written. Use ``merge_experiments`` to save a combined experiment.
     """
     datasets = dict.fromkeys(ds for selection in selections for ds in selection)
     columns: dict[str, ExperimentSelection] = {}
@@ -216,7 +219,7 @@ def to_df(
     *,
     require_known: bool = False,
 ):
-    """Convert results to a DataFrame, reading only the requested scores."""
+    """Read scores for the selected fits and display the requested metrics."""
     import pandas as pd
 
     datasets, methods, selected = _selected_rows(experiment, datasets, methods)

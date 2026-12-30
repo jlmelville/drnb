@@ -275,7 +275,11 @@ class EmbedderPipeline:
         return results
 
     def run(self, dataset_name: str, verbose: bool | None = None) -> PipelineResult:
-        """Run once and return the embedding result.
+        """Read a prepared dataset and fit it again on every call.
+
+        This loads features and any available targets. By default the fit
+        stays in memory. Set ``export`` in ``create_pipeline`` to write files,
+        or use ``drnb.experiment.Experiment`` for a resumable comparison.
 
         The result stores the final coordinates under ``coords``. For a custom
         embedder returning a tuple, the pipeline uses only its first element.
@@ -402,21 +406,35 @@ def create_pipeline(
     verbose: bool = False,
     embed_method_variant: str = "",
 ) -> EmbedderPipeline:
-    """Create an embedding pipeline.
+    """Choose how to fit, score and display a prepared dataset.
 
-    Args:
-        method: Embedding method or a list of steps with their own options,
-            e.g. `["pca", ("rescale", {"max_coord": 3.5})]`. Later steps
-            receive the original features and use the preceding coordinates
-            as their initialization.
-        data_config: Configuration for reading the dataset.
-        plot: Whether to plot the embedding or a dictionary of plot options.
-        eval_metrics: A metric name, a (name, options) pair or a sequence.
-            Plot color_by and extras accept the same forms.
-        export: File types to export the embedding to.
-        verbose: Whether to log verbosely.
-        embed_method_variant: A way to refer to a specific parameterization of an
-            embedding method.
+    Parameters
+    ----------
+    method : str, tuple, EmbedConfig, callable or list
+        An embedding method or a chain such as
+        ``["pca", ("rescale", {"max_coord": 3.5})]``. Each later step
+        takes the original features and starts from the preceding coordinates.
+    data_config : dict, optional
+        DatasetReader options. Use ``{"drnb_home": home}`` to read from
+        a collection other than the current DRNB_HOME.
+    plot : bool, dict or str
+        Pass False to skip display or a dictionary to customize the plot.
+    eval_metrics : str, tuple or sequence, optional
+        A metric name, a (name, options) pair or a sequence of these.
+        Omit for an unscored fit. Plot color_by and extras take the same forms.
+    export : str, list of str or bool, optional
+        Use "npy" or "csv" to write coordinates and a JSON report under
+        the pipeline name in the data home. By default no fit is exported.
+    verbose : bool
+        Log the steps of each run.
+    embed_method_variant : str
+        Distinguish parameter settings in the output filenames.
+
+    Returns
+    -------
+    EmbedderPipeline
+        Call ``run(name)`` for one fit or ``run_many(names)`` for a dictionary
+        of fits keyed by dataset name.
     """
     if data_config is None:
         data_config = {}
@@ -517,8 +535,12 @@ def standard_pipeline(
     extra_eval: ActionConfig | Sequence[ActionConfig] | None = None,
     extra_plot: bool | dict | str | None = None,
 ) -> EmbedderPipeline:
-    """Create a standard embedding pipeline, with default evaluation metrics and
-    plots."""
+    """Configure the scores and plots used by standard_run for repeated use.
+
+    Call ``run(name)`` on the returned pipeline for each prepared dataset.
+    ``extra_eval`` adds scores. ``extra_plot`` sets the plot options for every
+    fit, with False disabling display.
+    """
     method = check_embed_method(method, params)
 
     plot = True if extra_plot is None else extra_plot
@@ -543,11 +565,13 @@ def standard_run(
     """Fit one method or chain on a prepared dataset in DRNB_HOME.
 
     The standard scores are random triplet accuracy, random pair correlation
-    and Euclidean neighbor preservation at 15, 50 and 150 peers. Save an input
-    graph for the largest feasible size, with an extra column for self. Iris
-    has only 149 other rows per point, so its score at 150 is NaN.
+    and Euclidean neighbor preservation at 15, 50 and 150 peers. Prepare
+    an input graph for the largest feasible size. The data pipeline adds
+    the self column. Iris has 149 other rows per point, so its score at
+    150 is NaN. A missing triplet sample is drawn on demand.
 
     Pass ``extra_plot=False`` to skip display. Use ``extra_eval`` to append scores.
+    Each call fits the data afresh. To resume a fit, use ``Experiment``.
 
     Returns
     -------
@@ -558,7 +582,8 @@ def standard_run(
 
     Examples
     --------
-    Prepare Iris with the data pipeline notebook first.
+    Prepare Iris with the data pipeline notebook or the example in
+    ``drnb.io.pipeline.create_data_pipeline`` first.
 
     >>> from math import isfinite, isnan
     >>> from drnb.embed.pipeline import standard_run
@@ -589,10 +614,12 @@ def standard_eval(
     extra_eval: ActionConfig | Sequence[ActionConfig] | None = None,
     extra_plot: bool | dict | str | None = None,
 ) -> EvalResults:
-    """Return the scores from standard_run. Pass extra_plot=False for no plot.
+    """Fit with standard_run and return only the scores.
 
-    In a notebook, display the scores directly for a grouped table or use
-    `scores.compact()` for a single row.
+    Pass ``extra_plot=False`` to skip display. In a notebook, display the
+    scores directly for a grouped table or use ``scores.compact()`` for one
+    row. If you already have a standard_run result, use
+    ``result["evaluations"]`` to avoid fitting again.
     """
     return standard_run(
         method,
@@ -605,7 +632,23 @@ def standard_eval(
 
 
 def embed(data, method, params=None):
-    """Embed raw data with one method. Use create_pipeline() for chains."""
+    """Fit a single method directly on a feature matrix.
+
+    The return type depends on the method. Use ``get_coords`` to extract
+    coordinates from an array, tuple or dictionary. For chains and scores
+    on a prepared dataset, see ``create_pipeline``.
+
+    Examples
+    --------
+    PCA on an in-memory array needs no data home.
+
+    >>> import numpy as np
+    >>> from drnb.embed import get_coords
+    >>> from drnb.embed.pipeline import embed
+    >>> x = np.array([[0, 1, 2], [2, 3, 4], [0, 0, 1]])
+    >>> get_coords(embed(x, "pca")).shape
+    (3, 2)
+    """
     if isinstance(method, list):
         raise ValueError(
             "embed() accepts a single method. For a chain, use create_pipeline() "

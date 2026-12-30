@@ -1,9 +1,23 @@
-"""Check the titles and local links readers see in the rendered Quarto site."""
+"""Check titles, local links and comparison figures in the rendered Quarto site."""
 
 import argparse
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+
+# Older articles still have figures without descriptions.
+COMPARISON_ARTICLES = (
+    "recall",
+    "pacmap-local-scaling",
+    "pacmap-repeats",
+    "tsne-affinity",
+    "tsne-repeats",
+    "umap-annealed-neighbors-01",
+    "umap-annealed-neighbors-02-tumap",
+    "umap-annealed-neighbors-03-pca",
+    "umapspectral",
+    "embed-distances",
+)
 
 
 class Page(HTMLParser):
@@ -11,6 +25,7 @@ class Page(HTMLParser):
         super().__init__()
         self.ids: set[str] = set()
         self.links: set[str] = set()
+        self.figure_descriptions: list[str] = []
         self.title = ""
         self.heading = ""
         self.reading = None
@@ -23,6 +38,8 @@ class Page(HTMLParser):
             self.ids.add(anchor)
         if link := attrs.get("href") or attrs.get("src"):
             self.links.add(link)
+        if tag == "img" and "figure-img" in (attrs.get("class") or "").split():
+            self.figure_descriptions.append((attrs.get("alt") or "").strip())
         if tag == "title" or (
             tag == "h1" and "title" in (attrs.get("class") or "").split()
         ):
@@ -61,6 +78,12 @@ def check_site(site: Path) -> list[str]:
         # Quarto can supply a filename as the browser title for an empty heading.
         if not page.heading.strip():
             errors.append(f"{name} has no page heading")
+        if path.stem in COMPARISON_ARTICLES:
+            if not page.figure_descriptions:
+                errors.append(f"{name} has no comparison figures")
+            for number, description in enumerate(page.figure_descriptions, 1):
+                if not description:
+                    errors.append(f"{name} figure {number} has no description")
 
         for link in sorted(page.links):
             url = urlsplit(link)
@@ -83,4 +106,4 @@ if __name__ == "__main__":
     errors = check_site(parser.parse_args().site)
     if errors:
         raise SystemExit("\n".join(errors))
-    print("Rendered titles, headings and local links checked.")
+    print("Rendered titles, headings, comparison figures and local links checked.")

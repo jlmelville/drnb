@@ -361,6 +361,7 @@ def plot_interactive(
     --------
     plot_embedding : Draw a single Matplotlib panel.
     plot_grid : Compare several embeddings side by side.
+    plot_linked : Select the same observations in two interactive views.
 
     Examples
     --------

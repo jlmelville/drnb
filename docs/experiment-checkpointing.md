@@ -23,6 +23,8 @@ reports it as unknown. Both functions accept `drnb_home` to look in another coll
 
 The header describes the configured comparison, including tasks that haven't run yet.
 Use `read_experiment(name).status()` to check progress against the saved results.
+For a runnable example in a notebook, use `from drnb.experiment import Experiment`
+and then `help(Experiment.select)`.
 
 ## Restarting a comparison
 
@@ -104,8 +106,10 @@ scores = exp.to_df()
 An intact fit with one of the two scores shows `evals_partial(1/2)`. The run
 uses the saved coordinates and reads the original input for the new score.
 It keeps existing scores and the recorded embedding versions. The embedding
-plugin need only be installed for tasks that require a fit. To keep a separate
+plugin need only be installed for tasks that require a fit. To keep the original
 one-score experiment, call `exp.save("with-triplets")` before `exp.run()`.
+Choose an unused name. Saving switches `exp` to the copy, including its pending
+score request. Both experiments still use the same prepared data.
 
 Keep the method and the earlier evaluations unchanged, including their order,
 seeds and label columns. A `stale` task can refit on the next run. Restore the

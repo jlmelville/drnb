@@ -104,7 +104,16 @@ def _snapshot_options(value: Any) -> Any:
 
 @dataclass
 class Experiment:
-    """Run and checkpoint embedding experiments."""
+    """Compare methods on prepared datasets and save each completed fit.
+
+    Set ``datasets`` to a list of dataset names and use ``add_method`` for
+    each column of the comparison. Supply ``evaluations`` for scores. See
+    ``Experiment.select`` for a complete example.
+
+    A new Experiment starts empty even if its name is already in use.
+    Running it can replace the saved results. Omit ``name`` for a fresh
+    name or use ``read_experiment(name)`` to continue a saved experiment.
+    """
 
     name: str = ""
     datasets: list[str] = field(default_factory=list)
@@ -140,7 +149,13 @@ class Experiment:
         )
 
     def add_method(self, method, *, params=None, name: str = ""):
-        """Add a registered method or chain. The optional name is a display label."""
+        """Add a registered method or chain under a unique display name.
+
+        Use different names to compare two settings of one method. Use the
+        display name in ``result`` and ``select``. For a chain, pass options
+        on each step. A saved experiment must be able to reopen each step
+        by its registered name.
+        """
         method = check_embed_method(method, params)
         check_experiment_method(method)
         if not name:
@@ -195,10 +210,15 @@ class Experiment:
     def run(self):
         """Run and checkpoint each dataset/method pair as it completes.
 
-        Appending evaluations reuses matching saved coordinates and scores.
-        A known input change warns on a completed task and blocks new work on it.
-        Changing the method or editing earlier evaluations can replace the fit.
-        Use a new experiment name to keep the original results.
+        This updates the experiment in place and returns None. Keep
+        ``exp.name`` to reopen it under the same data home. Call ``status()``
+        to inspect progress before resuming.
+
+        To add scores to a compatible fit, this reads the original features
+        and reuses the saved coordinates. A missing array or changed settings
+        can cause a refit. A known input change warns on an otherwise complete
+        task and blocks new work on it. To keep the original results, see
+        ``save`` for how to make a copy.
         """
         self._validate_for_write()
         self.name = ensure_experiment_name(self.name, self.drnb_home)
@@ -398,7 +418,11 @@ class Experiment:
         self.evaluations = []
 
     def clear_storage(self):
-        """Delete on-disk data for this experiment but keep the in-memory setup."""
+        """Delete this experiment's directory and clear its in-memory results.
+
+        Keep its name, datasets, methods and requested evaluations. Calling
+        ``run()`` again will fit them from scratch.
+        """
         self._saved.check()
         # An unnamed experiment has no directory of its own yet.
         if self.name:
@@ -416,7 +440,35 @@ class Experiment:
         self._saved = SavedState()
 
     def save(self, name: str | None = None):
-        """Save results and pending settings. A new name makes an independent copy."""
+        """Write results and pending settings without fitting or scoring.
+
+        With no argument, update the current experiment. A different name
+        must be unused. It makes an independent copy and switches this
+        object to that copy. Unopened fits can be copied directly on disk.
+        The prepared datasets remain shared.
+
+        Examples
+        --------
+        With Iris prepared, keep the original one-score fit and add a
+        triplet score to a copy. Saving records the request. Running the
+        copy computes the missing score using the saved coordinates.
+
+        >>> from drnb.experiment import Experiment, read_experiment
+        >>> exp = Experiment(datasets=["iris"], evaluations=["gs"])
+        >>> exp.add_method("pca")
+        >>> exp.run()
+        >>> original = exp.name
+        >>> exp.add_evaluations(("rte", {"random_state": 42}))
+        >>> exp.save(original + "-triplets")
+        >>> exp = read_experiment(exp.name)
+        >>> exp.status().loc["iris", "pca"]
+        'evals_partial(1/2)'
+        >>> exp.run()
+        >>> list(exp.to_df()["pca"])
+        ['Global Score Evaluation', 'rte-5']
+        >>> list(read_experiment(original).to_df()["pca"])
+        ['Global Score Evaluation']
+        """
         self._validate_for_write()
         target = ensure_experiment_name(
             self.name if name is None else name, self.drnb_home
@@ -470,6 +522,10 @@ class Experiment:
 
     def status(self):
         """Show the state of each fit with datasets as rows and methods as columns.
+
+        This checks metadata and file availability without loading saved
+        arrays or writing checkpoints. On resume, ``run()`` reads changed
+        archives to verify them.
 
         A partial score count means run() can fill in missing scores. A stale
         fit has changed or unrecorded settings and will be refitted. A known
@@ -531,6 +587,8 @@ class Experiment:
         >>> exp.add_method("randproj", params={"random_state": 42})
         >>> exp.run()
         >>> saved = read_experiment(exp.name)
+        >>> saved.versions()["pca"]["package"]
+        'scikit-learn'
         >>> rows = saved.select(datasets="iris", methods=["pca", "randproj"])
         >>> list(rows.to_df().columns)
         [('pca', 'Global Score Evaluation'), ('randproj', 'Global Score Evaluation')]
@@ -544,6 +602,15 @@ class Experiment:
         >>> fig, axes = plot_grid(rows, metrics="Global Score Evaluation")
         >>> axes.shape
         (1, 2)
+
+        To select the same points in both fits, display the returned
+        widget in a live notebook.
+
+        >>> from drnb.plot import plot_linked
+        >>> iris = rows["iris"]
+        >>> widget = plot_linked(iris["pca"], iris["randproj"])
+        >>> sum(len(t.ids) for t in widget.data if t.xaxis == "x2")
+        150
         """
         return select_results(self, datasets, methods)
 
@@ -553,9 +620,16 @@ class Experiment:
         methods: list[str] | str | None = None,
         metrics: list[str] | str | None = None,
     ):
-        """Compare scores. Each selection accepts one name or an ordered list.
+        """Read saved scores into a DataFrame without loading coordinates.
 
-        Warn when methods shown for a dataset have different recorded inputs.
+        Datasets index the rows. Columns have two levels, method and metric.
+        Each filter takes one name or an ordered list. Use the metric headings
+        in ``exp.to_df().columns``, such as "rte-5", or full score labels.
+        An ambiguous short name raises an error. A requested metric with
+        no saved value gives NaN, including a misspelled name.
+
+        A warning flags differing recorded inputs across methods or
+        conflicting labels among the scores shown for a dataset.
         """
         return to_df_report(self, datasets=datasets, methods=methods, metrics=metrics)
 
@@ -786,7 +860,17 @@ def experiment_info(
 def read_experiment(
     experiment_name: str, *, drnb_home: Path | str | None = None
 ) -> Experiment:
-    """Reopen a saved experiment. Check each result path on first use."""
+    """Reopen a comparison by name without loading its saved fits.
+
+    Set ``drnb_home`` to the parent of ``experiments/`` and ``data/``, or
+    leave it unset to use DRNB_HOME. The returned Experiment keeps that
+    home for subsequent runs and saves.
+
+    Only the manifest is read here. Each result path is checked on first
+    use. Call ``to_df()`` to read scores, ``result(method, dataset)`` to load
+    all fields of one fit or ``run()`` to resume and write checkpoints.
+    Reopen before writing if another notebook has saved changes.
+    """
     directory, manifest = read_manifest(experiment_name, drnb_home)
     log.info("Reading experiment %s from %s", experiment_name, directory)
     # A copied directory can still have the original name in its manifest.
