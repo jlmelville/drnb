@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pickle
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from glob import escape
 from pathlib import Path
 
@@ -29,6 +29,19 @@ _FORMATS = ("npy", "pkl", "npz", "csv")
 # embedding plugins that open both files directly.
 _ANNOY_COSINE = "annoy-v2"
 
+# For similarities such as dot product, self need not be the best match.
+_SELF_FIRST_METRICS = {
+    "euclidean",
+    "l2",
+    "sqeuclidean",
+    "manhattan",
+    "l1",
+    "taxicab",
+    "cosine",
+    "hamming",
+    "jaccard",
+}
+
 
 @dataclass
 class NbrInfo:
@@ -47,13 +60,16 @@ class NbrInfo:
 
     @property
     def idx_suffix(self) -> str:
-        return nn_suffix(self.idx_path) if self.idx_path else self._suffix("idx")
+        return self._suffix("idx", self.idx_path)
 
     @property
     def dist_suffix(self) -> str:
-        return nn_suffix(self.dist_path) if self.dist_path else self._suffix("dist")
+        return self._suffix("dist", self.dist_path)
 
-    def _suffix(self, nn_component: str) -> str:
+    def _suffix(self, nn_component: str, source: Path | None) -> str:
+        if source is not None:
+            # Preserve the source's format tags, including legacy Annoy IDs.
+            return nn_suffix(replace_n_neighbors_in_path(source, self.n_nbrs))
         method = self.method
         if method == "annoy" and self.metric == "cosine":
             method = _ANNOY_COSINE
@@ -257,18 +273,7 @@ def put_self_first(
     """Move each query row to column zero, preserving the order of tied peers."""
     if not idx.shape[1]:
         return
-    # For similarities such as dot product, self need not be the best match.
-    if not exclude_self and metric not in (
-        "euclidean",
-        "l2",
-        "sqeuclidean",
-        "manhattan",
-        "l1",
-        "taxicab",
-        "cosine",
-        "hamming",
-        "jaccard",
-    ):
+    if not exclude_self and metric not in _SELF_FIRST_METRICS:
         return
     for row in np.flatnonzero(idx[:, 0] != np.arange(len(idx))):
         matches = np.flatnonzero(idx[row] == row)
@@ -326,8 +331,26 @@ def write_neighbors(
     verbose: bool = False,
     embedding_coords: np.ndarray | None = None,
 ) -> tuple[list[Path], list[Path]]:
+    """Cache the columns supplied, leaving any wider source graph intact.
+
+    For metrics such as Euclidean distance, readers restore self in column
+    zero. Save the full graph and call peers() after loading it.
+    """
     if neighbor_data.info is None:
         raise ValueError("Cannot write neighbors without metadata")
+    idx = neighbor_data.idx
+    if idx.ndim != 2 or not idx.shape[1]:
+        raise ValueError("Expected a 2D neighbor graph with at least one column")
+    if neighbor_data.dist is not None and neighbor_data.dist.shape != idx.shape:
+        raise ValueError("Neighbor indices and distances must have the same shape")
+    info = replace(neighbor_data.info, n_nbrs=idx.shape[1])
+    if info.metric in _SELF_FIRST_METRICS and not np.array_equal(
+        idx[:, 0], np.arange(len(idx))
+    ):
+        raise ValueError(
+            f"Cached {info.metric} graphs require self in the first column. "
+            "Save with include_self=True and call peers() after reading."
+        )
     if isinstance(file_types, str):
         file_types = [file_types]
     for fmt in file_types:
@@ -335,7 +358,6 @@ def write_neighbors(
             raise ValueError(f"Unsupported neighbor file type: {fmt}")
 
     base_dir.mkdir(parents=True, exist_ok=True)
-    info = neighbor_data.info
     if embedding_coords is not None:
         marker = embedding_marker_path(base_dir, info.name, info.metric)
         # Invalidate before overwriting either half of a previously valid pair.
