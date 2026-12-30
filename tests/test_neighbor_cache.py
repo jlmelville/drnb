@@ -1,13 +1,19 @@
 """Check neighbor identities and distances across fresh searches and cache reads."""
 
+from unittest.mock import patch
+
 import numpy as np
 import pytest
 
 from drnb.embed.context import EmbedContext
 from drnb.embed.pipeline import EmbedPipelineExporter
+from drnb.eval.base import EmbeddingEval, evaluate_embedding
 from drnb.eval.nbrpres import NbrPreservationEval
+from drnb.eval.rpc import RandomPairCorrelEval
+from drnb.eval.rte import RandomTripletEval
 from drnb.eval.soccur import SOccurrenceEval
 from drnb.eval.unbrpres import UndirectedNbrPreservationEval
+from drnb.io import dataset
 from drnb.io.pipeline import DatasetPipeline, create_data_pipeline
 from drnb.neighbors import compute, nbrinfo
 from drnb.neighbors.hubness import get_nbrs
@@ -15,6 +21,36 @@ from drnb.neighbors.pcaoverlap import create_overlap_curve
 from drnb.nnplugins import registry
 
 X = np.array([[0.0], [0.0], [2.0], [5.0]])
+
+
+def test_cached_evaluations_check_input_order_once_per_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        compute, "_preferred_exact_methods", lambda: {"euclidean": ["sklearn"]}
+    )
+    rows = np.arange(8, dtype=np.float32)[:, None] ** 2
+    create_data_pipeline(
+        "npy",
+        neighbors={"n_neighbors": 2, "method": "sklearn"},
+        triplets={"seed": 42},
+        drnb_home=tmp_path,
+    ).run("toy", rows)
+    ctx = EmbedContext("toy", "identity", drnb_home=tmp_path)
+    metrics: list[EmbeddingEval] = [
+        NbrPreservationEval(n_neighbors=1),
+        RandomTripletEval(random_state=42),
+        RandomPairCorrelEval(random_state=42),
+    ]
+    with patch.object(
+        dataset, "matches_dataset", wraps=dataset.matches_dataset
+    ) as check:
+        scores = evaluate_embedding(metrics, rows, rows, ctx)
+        assert [score.value for score in scores] == pytest.approx([1, 1, 1])
+        check.assert_called_once()
+
+    reordered = rows[[4, 0, 6, 2, 3, 7, 1, 5]]
+    for metric in metrics:
+        with pytest.raises(ValueError, match="supplied rows.*toy"):
+            metric.evaluate(reordered, reordered, ctx)
 
 
 @pytest.mark.parametrize("fmt", ["npy", "csv", "legacy"])

@@ -13,17 +13,23 @@ from drnb.neighbors.nbrinfo import NearestNeighbors, validate_neighbor_indices
 from drnb.util import array_digest
 
 
+def _validate_sizes(sizes: list[int]) -> None:
+    if len(sizes) == 0 or min(sizes) < 1:
+        raise ValueError("Request at least one positive neighborhood size")
+
+
 def label_pres(
     labels: np.ndarray | None,
     nbr_idxs: np.ndarray,
     n_neighbors: list[int],
     balanced: bool = True,
 ) -> np.ndarray:
-    """Score neighbor votes at each requested neighborhood size.
+    """Score neighbor votes at each requested positive neighborhood size.
 
     Average the per-class scores over observed classes when balanced, or average
     over samples otherwise. Both use the same frequency-weighted tie rule.
     """
+    _validate_sizes(n_neighbors)
     if labels is None:
         log.warning("No labels provided")
         return np.full((len(n_neighbors),), np.nan)
@@ -44,7 +50,11 @@ def label_presv(
     nbr_idxs: np.ndarray,
     n_neighbors: list[int],
 ) -> np.ndarray:
-    """Return majority-vote credit by neighborhood size (rows) and sample (columns)."""
+    """Return majority-vote credit by neighborhood size (rows) and sample (columns).
+
+    Each requested size must be positive.
+    """
+    _validate_sizes(n_neighbors)
     if labels is None:
         log.warning("No labels provided")
         return np.full((len(n_neighbors), nbr_idxs.shape[0]), np.nan)
@@ -231,11 +241,13 @@ class LabelPreservationEval(EmbeddingEval):
 
     @property
     def _sizes(self) -> list[int]:
-        return (
+        sizes = (
             [self.n_neighbors]
             if isinstance(self.n_neighbors, int)
             else self.n_neighbors
         )
+        _validate_sizes(sizes)
+        return sizes
 
     def requires(self):
         return {

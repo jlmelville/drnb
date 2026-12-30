@@ -43,6 +43,16 @@ def test_rpc_rejects_unknown_correlation_before_running():
         create_evaluators(("rpc", {"method": "kendall"}))
 
 
+def test_triplet_accuracy_rejects_nonfinite_distances():
+    # Farther endpoint first. NaN comparisons otherwise count as agreement.
+    with pytest.raises(ValueError, match="finite"):
+        random_triplet_eval(X, np.full_like(X, np.nan), triplets=IDX[:, :, ::-1])
+    original = distances(X, IDX)
+    original[0, 0, 0] = np.inf
+    with pytest.raises(ValueError, match="finite"):
+        random_triplet_eval(X, X, triplets=IDX, X_dist=original)
+
+
 @pytest.fixture
 def ctx(tmp_path, monkeypatch):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))

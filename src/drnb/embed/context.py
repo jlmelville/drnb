@@ -24,6 +24,7 @@ class Diagnostics:
     data: np.ndarray | None
     coords: np.ndarray
     loaded_features: np.ndarray | None = None
+    input_checked: bool = False
     triplets: dict[tuple[str, int, TripletRandomState, bool], TripletDistances] = field(
         default_factory=dict
     )
@@ -109,6 +110,25 @@ class EmbedContext:
                 self.data_sub_dir,
                 expected=self.input_digest,
             )
+
+    def check_cached_input(self, data: np.ndarray | None) -> None:
+        """Verify supplied rows before scoring a named graph or distance cache."""
+        if data is None:
+            return  # A replay can use the cache alone.
+        run = self._diagnostics
+        if run is not None and run.data is data and run.input_checked:
+            return
+        match = dataio.matches_dataset(
+            data, self.dataset_name, self.drnb_home, self.data_sub_dir
+        )
+        # Standalone caches have no feature file to check against.
+        if match is False:
+            raise ValueError(
+                f"Cannot match the supplied rows to cached input for {self.dataset_name!r}. "
+                "Use the original dataset in row order or disable precomputation."
+            )
+        if run is not None and run.data is data:
+            run.input_checked = True
 
     @property
     def embed_method_label(self) -> str:

@@ -135,6 +135,9 @@ class TripletSample:
             )
         elif embedded.shape != self.indices.shape:
             raise ValueError("Distances must match the triplet shape")
+        # A comparison with NaN is false and can look like a correct ordering.
+        if not np.isfinite(self.original).all() or not np.isfinite(embedded).all():
+            raise ValueError("Triplet distances must be finite in both spaces")
         return TripletDistances(self.original, embedded)
 
 
@@ -167,6 +170,8 @@ class TripletEval(EmbeddingEval):
             self.metric,
             _explicit_seed(self.random_state),
         )
+        if original is not None and ctx is not None:
+            ctx.check_cached_input(X)
         if X is None:
             if idx is not None and original is not None:
                 # The reader checked both shapes. compare() checks the embedding rows.
