@@ -185,8 +185,11 @@ def snmds(
     pca: int | None = None,
     init_scale: float | None = None,
 ) -> np.ndarray:
-    """Run the Stochastic Normalized Multidimensional Scaling (SNMDS) embedding
-    algorithm."""
+    """Run stochastic normalized multidimensional scaling (SNMDS).
+
+    Skip an anchor's update when all its sampled input distances are zero.
+    The point can still contribute to other anchors' samples.
+    """
     nobs = X.shape[0]
     optim = create_opt(nobs, opt, optargs, learning_rate=learning_rate)
     rng_state = setup_rngn(nobs, random_state)
@@ -258,8 +261,8 @@ def _snmds_epoch(
             js[k] = j
 
             if i == j:
-                rij = eps
-                dij = eps
+                rij = 0.0
+                dij = 0.0
             else:
                 rij = xdfun(Xi, X[j])
                 dij = euclidean(Yi, Y[j])
@@ -269,6 +272,11 @@ def _snmds_epoch(
 
             ds[k] = dij
             dsum += dij
+
+        # Distinct rows can be duplicates. An all-zero sample has no
+        # relative input distances to match for this anchor.
+        if rsum == 0.0:
+            continue
 
         pqq = 0.0
         for k in range(n_samples):
