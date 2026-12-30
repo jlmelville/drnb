@@ -18,7 +18,7 @@ class ColorByRte:
 
     Attributes:
         n_triplets_per_point: The number of triplets to consider per point (default 5).
-        scale: A ColorScale object (default None).
+        scale: Color scale for the scores. Defaults to a new ColorScale.
         normalize: Whether to normalize the random triplet accuracy by the number of
             triplets (default True).
         metric: The metric to use when calculating the random triplet accuracy (default

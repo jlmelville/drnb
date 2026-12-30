@@ -15,7 +15,7 @@ class ColorByNbrPres:
 
     Attributes:
         n_neighbors: The number of neighbors to consider (default 15).
-        scale: A ColorScale object (default None).
+        scale: Color scale for the scores. Defaults to a new ColorScale.
         normalize: Whether to normalize the neighbor preservation by the number of
             neighbors (default True).
         metric: The metric to use when calculating the neighbor preservation (default

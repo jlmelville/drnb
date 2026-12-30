@@ -15,7 +15,12 @@ from drnb.log import log
 from drnb.plot import themes
 from drnb.plot.align import kabsch_best_align
 from drnb.plot.annotations import Callout, label_groups
-from drnb.plot.color_helpers import diagnostic_limits, get_palette, plot_inputs
+from drnb.plot.color_helpers import (
+    diagnostic_limits,
+    diagnostic_scale,
+    get_palette,
+    plot_inputs,
+)
 from drnb.plot.palette import Highlight, Palette, prepare_colors
 from drnb.plot.util import (
     DEFAULT_EQUAL_AXES,
@@ -242,26 +247,24 @@ class SeabornPlotter:
 
         title = self.title
         legend = self.legend
-        palette = self.palette
-        if palette is None and getattr(self.color_by, "scale", None) is None:
-            palette = self.get_palette(ctx)
-        if not palette:
-            palette = None
+        palette = self.palette or None
 
         # used for a color bar (if needed)
         scalar_mappable = None
         hue_norm = None
         if isinstance(self.color_by, Callable):
             y = self.color_by(data, y, coords, ctx)
-            if hasattr(self.color_by, "scale") and self.color_by.scale is not None:
-                scale = self.color_by.scale
+            scale = diagnostic_scale(self.color_by, y, self.vmin, self.vmax)
+            if scale is not None:
                 vmin, vmax = diagnostic_limits(self.color_by, self.vmin, self.vmax)
                 scalar_mappable = scale(y, vmin, vmax, palette)
                 palette = scalar_mappable.cmap
                 hue_norm = scalar_mappable.norm
                 legend = False
                 if title is None:
-                    title = str(self.color_by)
+                    title = getattr(self.color_by, "__name__", str(self.color_by))
+        if self.palette is None and scalar_mappable is None:
+            palette = self.get_palette(ctx)
 
         style = themes.resolve(self.theme)
         with themes.context(style):

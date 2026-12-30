@@ -19,7 +19,12 @@ from drnb.embed.context import (
 from drnb.log import log
 from drnb.neighbors.nbrinfo import put_self_first, validate_neighbor_indices
 from drnb.plot.align import kabsch_best_align
-from drnb.plot.color_helpers import diagnostic_limits, get_palette, plot_inputs
+from drnb.plot.color_helpers import (
+    diagnostic_limits,
+    diagnostic_scale,
+    get_palette,
+    plot_inputs,
+)
 from drnb.plot.common import embedding_frame
 from drnb.plot.palette import Palette, prepare_colors
 from drnb.plot.util import DEFAULT_EQUAL_AXES, is_hex, point_style
@@ -261,24 +266,19 @@ class PlotlyPlotter:
         )
 
         title = self.title
-        palette = self.palette
+        palette = self.palette or None
         color_continuous_scale = None
         range_color = None
         show_colorbar = None
-        if palette is None and getattr(self.color_by, "scale", None) is None:
-            palette = self.get_palette(ctx)
-        # Setting the palette to "False" means to force the palette off so you get
-        # the glasbey colors (e.g. you think the original dataset palette is bad)
-        if not palette:
-            palette = None
         if isinstance(self.color_by, Callable):
             y = self.color_by(data, y, coords, ctx)
 
             # Keep the diagnostic name short enough for the colorbar.
-            yname = str(self.color_by).partition(" ")[0].partition("-")[0]
+            name = getattr(self.color_by, "__name__", str(self.color_by))
+            yname = name.partition(" ")[0].partition("-")[0]
 
-            if hasattr(self.color_by, "scale") and self.color_by.scale is not None:
-                scale = self.color_by.scale
+            scale = diagnostic_scale(self.color_by, y, self.vmin, self.vmax)
+            if scale is not None:
                 vmin, vmax = diagnostic_limits(self.color_by, self.vmin, self.vmax)
                 vmin, vmax, scale_palette = scale.resolve(
                     np.asarray(y), vmin, vmax, palette
@@ -288,9 +288,11 @@ class PlotlyPlotter:
                 palette = scale_palette
                 show_colorbar = True
                 if title is None:
-                    title = str(self.color_by)
+                    title = name
 
             y = pd.Series(y, name=yname)
+        if self.palette is None and range_color is None:
+            palette = self.get_palette(ctx)
 
         cex, alpha_scale = point_style(
             len(coords), self.cex, self.alpha_scale, opaque_legend=self.legend

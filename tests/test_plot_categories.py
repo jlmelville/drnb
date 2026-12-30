@@ -57,7 +57,9 @@ def test_subset_keeps_full_palette_without_showing_absent_categories():
             np.asarray(scatter.get_facecolor()),
             to_rgba_array(["blue", "green", "blue"]),
         )
-        assert [t.get_text() for t in ax.get_legend().get_texts()] == ["B", "C"]
+        legend = ax.get_legend()
+        assert legend is not None
+        assert [t.get_text() for t in legend.get_texts()] == ["B", "C"]
     finally:
         plt.close()
     fig = plotly_embed_plot(coords, labels, palette=palette)

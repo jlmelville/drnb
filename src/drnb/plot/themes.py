@@ -67,17 +67,16 @@ def context(theme: Theme):
 
     import matplotlib as mpl
 
-    settings = {
-        "font.family": theme.font_family,
-        "figure.facecolor": theme.background,
-        "axes.facecolor": theme.background,
-        "axes.edgecolor": theme.muted,
-        "axes.labelcolor": theme.muted,
-        "xtick.color": theme.muted,
-        "ytick.color": theme.muted,
-        "text.color": theme.text,
-        "axes.titlecolor": theme.accent,
-    }
-    return mpl.rc_context(
-        {key: value for key, value in settings.items() if value is not None}
-    )
+    settings = mpl.RcParams()
+    if theme.font_family is not None:
+        settings["font.family"] = theme.font_family
+    if theme.background is not None:
+        settings["figure.facecolor"] = settings["axes.facecolor"] = theme.background
+    if theme.muted is not None:
+        settings["axes.edgecolor"] = settings["axes.labelcolor"] = theme.muted
+        settings["xtick.color"] = settings["ytick.color"] = theme.muted
+    if theme.text is not None:
+        settings["text.color"] = theme.text
+    if theme.accent is not None:
+        settings["axes.titlecolor"] = theme.accent
+    return mpl.rc_context(settings)

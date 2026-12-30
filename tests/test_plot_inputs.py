@@ -157,6 +157,28 @@ def test_unaligned_snapshots_keep_their_positions_after_reopening(
     np.testing.assert_array_equal(panels[1].collections[0].get_offsets(), coords)
 
 
+def test_supplied_features_preserve_saved_labels_and_hover(tmp_path):
+    (tmp_path / "data").mkdir()
+    target = pd.DataFrame({"id": [11, 12, 13], "group": ["A", "B", "A"]})
+    target.to_feather(tmp_path / "data/toy-target.feather")
+    data = np.eye(3)
+    result = {
+        "coords": data[:, :2],
+        "context": EmbedContext("toy", "pca", drnb_home=tmp_path),
+    }
+    ax = plot_embedding(result, data=data, ax=Figure().subplots())
+    legend = ax.get_legend()
+    assert legend is not None
+    assert [t.get_text() for t in legend.get_texts()] == ["A", "B"]
+    fig = plot_interactive(result, data=data, hover=["id"])
+    assert [t.name for t in fig.data] == ["A", "B"]
+    np.testing.assert_array_equal(fig.data[0].customdata[:, -1], [11, 13])
+    panels = Figure().subplots(1, 2)
+    plot_grid({"toy": {"pca": result, "copy": result}}, data=data, axes=panels)
+    assert panels[0].get_legend() is None
+    assert [t.get_text() for t in panels[1].get_legend().get_texts()] == ["A", "B"]
+
+
 def test_replacing_labels_does_not_reuse_the_saved_palette(tmp_path):
     (tmp_path / "data").mkdir()
     (tmp_path / "data/toy-target-palette.json").write_text(
@@ -168,7 +190,9 @@ def test_replacing_labels_does_not_reuse_the_saved_palette(tmp_path):
     }
     labels = pd.Series(["A", "B", "A"], name="treatment")
     ax = plot_embedding(result, labels=labels, ax=Figure().subplots())
-    assert ax.get_legend().get_title().get_text() == "treatment"
+    legend = ax.get_legend()
+    assert legend is not None
+    assert legend.get_title().get_text() == "treatment"
     fig = plot_interactive(result, labels=labels)
     assert [t.name for t in fig.data] == ["A", "B"]
 
@@ -309,6 +333,38 @@ def test_grid_uses_the_same_color_for_the_same_neighbor_overlap(tmp_path):
         plt.close(fig)
 
 
+def test_numeric_callable_uses_explicit_limits_on_both_backends():
+    def x_score(data, labels, coords, ctx):
+        return coords[:, 0]
+
+    coords = np.eye(3, 2)
+    bars = []
+    plot_embedding(
+        coords,
+        data=coords,
+        ax=Figure().subplots(),
+        color_by=x_score,
+        vmin=0,
+        vmax=10,
+        colorbar=bars.append,
+    )
+    assert len(bars) == 1
+    assert bars[0].get_clim() == (0, 10)
+    fig = plot_interactive(coords, data=coords, color_by=x_score, vmin=0, vmax=10)
+    assert (fig.layout.coloraxis.cmin, fig.layout.coloraxis.cmax) == (0, 10)
+
+
+def test_limits_leave_categorical_callable_colors_alone():
+    def groups(data, labels, coords, ctx):
+        return pd.Categorical([1, 2, 1])
+
+    coords = np.eye(3, 2)
+    fig = plot_interactive(
+        coords, data=coords, color_by=groups, palette={1: "red", 2: "blue"}, vmin=0
+    )
+    assert [t.marker.color for t in fig.data] == ["red", "blue"]
+
+
 def test_plotly_triplet_count_scale_has_natural_limits_and_respects_overrides():
     coords = np.random.default_rng(9).normal(size=(15, 2))
     spec = ("rte", {"normalize": False, "random_state": 42, "n_triplets_per_point": 7})
@@ -363,3 +419,39 @@ def test_standalone_theme_preserves_label_colors_and_point_defaults():
     finally:
         plt.close(left.get_figure(root=True))
         plt.close(right.get_figure(root=True))
+
+
+@pytest.mark.parametrize("constant", [-4.0, 0.0, 4.0])
+def test_constant_scores_use_the_midpoint_in_both_renderers(constant):
+    data = np.eye(3)
+    coords = data[:, :2]
+
+    def score(*args):
+        return np.full(len(data), constant)
+
+    figure = Figure()
+    panel = plot_embedding(
+        coords,
+        ax=figure.subplots(),
+        data=data,
+        color_by=score,
+        vmin=constant,
+        vmax=constant,
+    )
+    margin = 0.1 * abs(constant) if constant else 0.1
+    expected = (constant - margin, constant + margin)
+    np.testing.assert_allclose(figure.axes[1].get_ylim(), expected)
+    points = panel.collections[0]
+    assert isinstance(points, PathCollection)
+    from matplotlib import colormaps
+
+    np.testing.assert_allclose(
+        np.asarray(points.get_facecolor())[0, :3],
+        colormaps["viridis"](0.5)[:3],
+        atol=0.01,
+    )
+    interactive = plot_interactive(
+        coords, data=data, color_by=score, vmin=constant, vmax=constant
+    )
+    bar = interactive.layout.coloraxis
+    np.testing.assert_allclose([bar.cmin, bar.cmax], expected)
