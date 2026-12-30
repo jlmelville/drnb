@@ -34,6 +34,7 @@ def test_pacmap_snapshots_and_local_scaling_after_pca(tmp_path):
     result = _run_pacmap(tmp_path)
     coords = result["coords"]
     assert result["version_info"]["package"] == "pacmap"
+    assert result["version_info"]["version"] not in (None, "", "unknown")
     assert coords.shape == (len(data), 2)
     assert np.isfinite(coords).all()
     assert not np.array_equal(coords, result["snapshots"]["it_0"])

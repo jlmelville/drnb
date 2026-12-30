@@ -5,20 +5,6 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-# Older articles still have figures without descriptions.
-COMPARISON_ARTICLES = (
-    "recall",
-    "pacmap-local-scaling",
-    "pacmap-repeats",
-    "tsne-affinity",
-    "tsne-repeats",
-    "umap-annealed-neighbors-01",
-    "umap-annealed-neighbors-02-tumap",
-    "umap-annealed-neighbors-03-pca",
-    "umapspectral",
-    "embed-distances",
-)
-
 
 class Page(HTMLParser):
     def __init__(self, path: Path):
@@ -78,12 +64,11 @@ def check_site(site: Path) -> list[str]:
         # Quarto can supply a filename as the browser title for an empty heading.
         if not page.heading.strip():
             errors.append(f"{name} has no page heading")
-        if path.stem in COMPARISON_ARTICLES:
-            if not page.figure_descriptions:
-                errors.append(f"{name} has no comparison figures")
-            for number, description in enumerate(page.figure_descriptions, 1):
-                if not description:
-                    errors.append(f"{name} figure {number} has no description")
+        if path != index and not page.figure_descriptions:
+            errors.append(f"{name} has no comparison figures")
+        for number, description in enumerate(page.figure_descriptions, 1):
+            if not description:
+                errors.append(f"{name} figure {number} has no description")
 
         for link in sorted(page.links):
             url = urlsplit(link)

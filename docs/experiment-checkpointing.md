@@ -193,9 +193,11 @@ experiment's checkpoints and cleanup in the same location.
   - `shard`: relative path to the shard directory
   - `evals_completed` / `evals_expected`: counts for partial-eval tracking
   - `version_info`: package and version for one embedder, or a list in execution
-    order for a chain. Plugin versions come from the runner. Use
-    `exp.versions(as_df=True)` for one row per component. Earlier checkpoints
-    can lack version information for intermediate steps.
+    order for a chain. Use `exp.versions(as_df=True)` for one row per component.
+    A plugin runs in its own environment. If it omits its version report,
+    new fits record `unknown` for both fields, even if the host has a package
+    with the same name. Reopening an older experiment preserves its recorded
+    values. Older chains can lack version information for intermediate steps.
 
 ## Shards
 

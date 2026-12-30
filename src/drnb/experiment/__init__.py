@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from drnb.embed import check_embed_method, get_embedder_name
+from drnb.embed.version import UNKNOWN_VERSION_INFO
 from drnb.eval.factory import create_evaluators
 from drnb.experiment.common import (
     EXPERIMENT_FORMAT_VERSION,
@@ -72,8 +73,6 @@ __all__ = [
     "merge_experiments",
     "short_col",
 ]
-
-UNKNOWN_VERSION_INFO = {"package": "unknown", "version": "unknown"}
 
 
 def ensure_experiment_name(
@@ -733,6 +732,9 @@ class Experiment:
         its datasets agree. Otherwise it maps dataset names to version information.
         A chain reports its components in order. With ``as_df=True``, each
         method and dataset gets one row per component, even if versions agree.
+        An external runner that omits its report leaves the package and
+        version unknown. Installing that package in the host cannot fill
+        in the missing information.
         """
 
         def _version_row(

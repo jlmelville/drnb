@@ -6,7 +6,32 @@ import numpy as np
 from drnb.embed.factory import create_single_embedder
 from drnb.embed.pca import Pca
 from drnb.embed.version import get_embedder_version_info
-from drnb.experiment import Experiment
+from drnb.experiment import Experiment, read_experiment
+from drnb.plugins.external import ExternalEmbedder
+
+
+def test_missing_runner_version_stays_unknown_after_reopening(tmp_path, monkeypatch):
+    # A runner can return coordinates without the optional version payload.
+    def run(self, x, params, ctx):
+        return {"coords": x[:, :2]}
+
+    monkeypatch.setattr(ExternalEmbedder, "embed_impl", run)
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", np.arange(12, dtype=float).reshape(4, 3))
+    exp = Experiment(name="versions", datasets=["toy"], drnb_home=tmp_path)
+    exp.add_method("pacmap")
+    exp.add_method(["pacmap", "rescale"], name="scaled")
+    exp.run()
+
+    saved = read_experiment(exp.name, drnb_home=tmp_path)
+    versions = saved.versions()
+    unknown = {"package": "unknown", "version": "unknown"}
+    assert versions["pacmap"] == unknown
+    assert versions["scaled"] == [
+        unknown,
+        {"package": "drnb", "version": importlib_metadata.version("drnb")},
+    ]
+    assert saved.result("scaled", "toy")["version_info"] == versions["scaled"]
 
 
 def test_mds_versions_distinguish_local_implementations_from_sklearn():

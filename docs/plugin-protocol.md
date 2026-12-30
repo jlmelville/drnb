@@ -137,6 +137,11 @@ invalid, the run is treated as a fatal error. The host then loads the
 `result_npz` path from the response via `numpy.load` to build the final
 `EmbedResult`.
 
+For a new fit, the experiment records the runner's distribution and version.
+If the runner omits the report, both fields stay `unknown`. The host environment
+can contain a different version of the same package. See
+[the checkpoint format](experiment-checkpointing.md#manifest-v2) for saved chains.
+
 ## Recommended helpers
 
 - `drnb_plugin_sdk.helpers.runner.run_plugin` – CLI boilerplate, request loading,
@@ -197,6 +202,28 @@ copy/pasted serialization code.
       "version": "1.0.0"
     }
   }
+
+## Checking a plugin
+
+Run the integration test through the host. Check both fields of
+`result["version_info"]`. The distribution name can differ from the method
+name, as with `openTSNE` above. A truthiness check accepts `"unknown"`, so
+reject that value along with missing or empty versions. Compare an unexpected
+version with the package installed in the plugin environment and its lockfile.
+
+Register each workspace in `plugins.toml` and commit its `uv.lock`. Several
+methods can share one workspace. Check the SDK and plugin jobs in
+`.github/workflows/ci.yml` and the `uv` directories in `.github/dependabot.yml`.
+The plugin job name selects `integration/test_<name>.py`. The SDK job checks
+all dependent locks, including those of plugins that need manual testing.
+Keep the historical UMAP environment frozen. Document new exceptions in the
+[maintenance guide](maintenance.md#ci-scope) and the maintenance tests.
+
+To check coverage and checkpoint behavior without installing the plugins, run
+
+```sh
+uv run --locked pytest tests/test_plugin_maintenance.py tests/test_install.py tests/test_version_info.py
+```
 
 ## Exploring plugins via notebooks
 

@@ -128,6 +128,7 @@ def format_runner_script(methods: list[str]) -> str:
         ")",
         "from drnb_plugin_sdk.helpers.results import save_result_npz",
         "from drnb_plugin_sdk.helpers.runner import run_plugin",
+        "from drnb_plugin_sdk.helpers.version import build_version_payload",
         "",
     ]
 
@@ -147,7 +148,8 @@ def format_runner_script(methods: list[str]) -> str:
                 f'    raise NotImplementedError("Implement {method} embedding here")',
                 "    # Example:",
                 '    # coords = np.asarray(x[:, :2], dtype=np.float32, order="C")',
-                "    # return save_result_npz(req.output.result_path, coords)",
+                '    # version = build_version_payload(package="your-distribution")',
+                "    # return save_result_npz(req.output.result_path, coords, version=version)",
             ]
         )
         if idx != len(methods) - 1:

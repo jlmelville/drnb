@@ -51,6 +51,8 @@ def test_trimap_last_snapshot_is_the_final_iteration():
     x = np.random.default_rng(124).normal(size=(96, 12)).astype(np.float32)
     params = {"n_iters": 4, "return_seq": True, "return_every": 2}
     result = embed(x, "trimap", params)
+    assert result["version_info"]["package"] == "trimap"
+    assert result["version_info"]["version"] not in (None, "", "unknown")
     assert set(result["snapshots"]) == {"it_0", "it_2", "it_4"}
     np.testing.assert_array_equal(result["coords"], result["snapshots"]["it_4"])
 

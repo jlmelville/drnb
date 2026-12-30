@@ -7,6 +7,7 @@ from typing import Any
 from drnb.log import log
 
 UNKNOWN_VALUE = "unknown"
+UNKNOWN_VERSION_INFO = {"package": UNKNOWN_VALUE, "version": UNKNOWN_VALUE}
 
 _PACKAGE_ALIASES: dict[str, str] = {
     "sklearn": "scikit-learn",
@@ -99,6 +100,13 @@ def _candidate_modules(embedder: Any) -> list[str]:
 
 
 def _resolve_single_version(embedder: Any, method_hint: str | None) -> dict[str, Any]:
+    from drnb.plugins.external import ExternalEmbedder
+
+    # A runner that omitted its report may use a different distribution,
+    # even when a package with the same name is installed in the host.
+    if isinstance(embedder, ExternalEmbedder):
+        return UNKNOWN_VERSION_INFO.copy()
+
     package_candidates = _candidate_packages(embedder, method_hint)
     module_candidates = _candidate_modules(embedder)
 

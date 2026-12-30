@@ -137,11 +137,21 @@ descriptions in display order, as in [Recall](../notebooks/articles/recall.ipynb
 #|   - Both fits place the smallest group near the center.
 ```
 
-Keep logs in a separate cell. Quarto can count other outputs when matching
-descriptions to images. Check the rendered page with the code folded.
-`scripts/check_notebook_site.py` checks the rendered descriptions for the
-articles in `COMPARISON_ARTICLES`. Add an article to that list once all its
-figures have descriptions.
+Keep logs in a separate cell when possible. Quarto can count other outputs
+when matching descriptions to images. For example, the stored loop in
+[UMATO Evaluation](../notebooks/articles/umato-eval.ipynb) uses empty entries
+for log output. After a rerun, check each description against the rendered
+plot with the code folded, especially if the output order changed.
+
+For a figure in Markdown, keep the PNG in `articles/figures/` so readers can
+open the full-size image with the keyboard. Keep the visible caption and add
+a description with `{fig-alt="..."}`, as in [SMMDS](../notebooks/articles/smmds.ipynb).
+
+`scripts/check_notebook_site.py` checks all rendered articles for figures and
+reports the page and figure number for a missing or blank description. The
+check cannot tell whether a description matches the plot. The notebook tests
+check PNGs in stored outputs and `articles/figures/` against the optimizer's
+size limit.
 
 For a historical figure without its original fits, preserve the plotted
 observations. The Recall, PaCMAP, t-SNE and UMAP annealing grids were split
