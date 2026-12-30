@@ -39,6 +39,7 @@ class PlotterProtocol(Protocol):
             data: Original input data
             y: Target variables/labels
             ctx: Optional embedding context
+            ax: Existing Matplotlib axes for plotters that support them.
         """
 
 
