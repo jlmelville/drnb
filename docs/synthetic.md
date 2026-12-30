@@ -158,6 +158,7 @@ Euclidean distance is the sum of their squared radii. So the row with the
 smallest radius is the nearest neighbor of every other row, assuming
 there are no ties. This is a separate example from drnb's `s1k`. Both
 `simplex` and `ortho_curve` allocate dense `n` by `n` matrices.
+When calling `drnb.embed.pipeline.embed` with UMAP, pass `params={"metric": "euclidean"}` to treat these square arrays as features.
 
 ## Matching notebook settings
 

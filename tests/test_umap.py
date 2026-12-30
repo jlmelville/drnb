@@ -8,6 +8,7 @@ from scipy.spatial.distance import cdist
 from drnb.embed.context import EmbedContext, read_neighbors_with_ctx
 from drnb.embed.umap import Umap
 from drnb.embed.umap.umap import umap_knn
+from drnb.synthetic import ortho_curve, simplex
 
 
 @pytest.mark.filterwarnings("error:compatibility_layout was not set:FutureWarning")
@@ -61,6 +62,37 @@ def test_density_output_survives_scoring_and_reopen(tmp_path, monkeypatch, densm
     for key in ("dens_ro", "dens_re"):
         assert saved[key].shape == (len(x),)
         np.testing.assert_array_equal(saved[key], exp.result("umap", "toy")[key])
+
+
+@pytest.mark.parametrize(("seed", "jobs"), [(None, 2), (0, 1)])
+def test_umap_preserves_parallelism_for_unseeded_fits(monkeypatch, seed, jobs):
+    from umap import UMAP
+
+    def check_jobs(model, x):
+        assert model.n_jobs == jobs
+        return x
+
+    monkeypatch.setattr(UMAP, "fit_transform", check_jobs)
+    Umap(params={"random_state": seed, "n_jobs": 2}).embed(np.ones((8, 2)))
+
+
+@pytest.mark.parametrize("generate", [ortho_curve, simplex])
+def test_square_synthetic_features_keep_euclidean_geometry(generate):
+    x, _ = generate(50)
+    model = Umap()
+    assert model.update_params(x, {}).get("metric", "euclidean") == "euclidean"
+    explicit = model.update_params(x, {"metric": "precomputed"})
+    assert explicit["metric"] == "precomputed"
+
+
+def test_distance_detection_tolerates_roundoff_and_checks_the_last_rows():
+    points = np.arange(300, dtype=np.float32)
+    distances = np.abs(points[:, None] - points)
+    distances[-1, -2] += np.finfo(np.float32).eps
+    model = Umap()
+    assert model.update_params(distances, {})["metric"] == "precomputed"
+    distances[-1, -2] = distances[-2, -1] = -1
+    assert model.update_params(distances, {}).get("metric", "euclidean") == "euclidean"
 
 
 def test_square_features_and_distances_use_distinct_graphs(tmp_path):
@@ -160,11 +192,23 @@ def test_custom_umap_accepts_the_warm_spectral_initializer():
     assert np.isfinite(coords).all()
 
 
+def test_custom_umap_jitters_fully_paired_starts():
+    from drnb.embed.umap.custom import initialize_coords
+
+    initial = np.repeat([[1.0, 2.0], [3.0, 4.0], [5.0, 7.0]], 2, axis=0)
+    x = np.eye(len(initial))
+    coords = initialize_coords(
+        x, coo_matrix(x), 2, initial, np.random.RandomState(42), "euclidean", {}
+    )
+    assert len(np.unique(coords, axis=0)) == len(initial)
+
+
 @pytest.mark.parametrize(
     ("initial", "reason"),
     [
         (np.arange(6).reshape(3, 2), "shape"),
         (np.column_stack([np.arange(4), np.ones(4)]), "range"),
+        (np.zeros((4, 2)), "range"),
     ],
 )
 def test_custom_umap_rejects_invalid_starts_before_optimization(initial, reason):
