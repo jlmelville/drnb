@@ -5,6 +5,8 @@ import tomllib
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 
 def load_create_plugin_module() -> ModuleType:
     module_path = Path(__file__).resolve().parents[1] / "scripts" / "create_plugin.py"
@@ -64,7 +66,7 @@ def test_resolve_sdk_312_override_sets_python_default() -> None:
     assert py_version == "3.12"
 
 
-def test_resolve_sdk_310_uses_legacy_exact_requirement_with_minor_hint() -> None:
+def test_resolve_sdk_310_uses_the_exact_interpreter_for_a_minor_request() -> None:
     create_plugin = load_create_plugin_module()
 
     sdk_name, requires_python, py_version = create_plugin.resolve_sdk(
@@ -73,7 +75,52 @@ def test_resolve_sdk_310_uses_legacy_exact_requirement_with_minor_hint() -> None
 
     assert sdk_name == "drnb-plugin-sdk-310"
     assert requires_python == "==3.10.14"
-    assert py_version == "3.10"
+    assert py_version == "3.10.14"
+
+
+@pytest.mark.parametrize(
+    ("options", "sdk", "hint"),
+    [
+        (["--sdk", "310"], "310", "3.10.14"),
+        (["--python-version", "3.12"], "312", "3.12"),
+        (
+            ["--python-version", "3.12.8", "--sdk", "drnb-plugin-sdk-312"],
+            "312",
+            "3.12.8",
+        ),
+    ],
+)
+def test_scaffold_matches_sdk_and_interpreter(
+    tmp_path, monkeypatch, options, sdk, hint
+):
+    create_plugin = load_create_plugin_module()
+    monkeypatch.setattr(create_plugin, "PLUGINS_DIR", tmp_path)
+    assert create_plugin.main(["demo", *options]) == 0
+    project = tmp_path / "demo"
+    assert (project / ".python-version").read_text().strip() == hint
+    metadata = tomllib.loads((project / "pyproject.toml").read_text())
+    assert f"drnb-plugin-sdk-{sdk}" in metadata["tool"]["uv"]["sources"]
+    sdk_file = create_plugin.SDK_ROOT / f"drnb-plugin-sdk-{sdk}" / "pyproject.toml"
+    expected = tomllib.loads(sdk_file.read_text())["project"]["requires-python"]
+    assert metadata["project"]["requires-python"] == expected
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--python-version", "3.11"],
+        ["--python-version", "3.10.15"],
+        ["--python-version", "3.12.1.2"],
+        ["--python-version", "3.12", "--sdk", "313"],
+    ],
+)
+def test_invalid_target_fails_before_writing(tmp_path, monkeypatch, options):
+    create_plugin = load_create_plugin_module()
+    monkeypatch.setattr(create_plugin, "PLUGINS_DIR", tmp_path)
+    with pytest.raises(SystemExit) as error:
+        create_plugin.main(["demo", *options])
+    assert error.value.code == 2
+    assert not list(tmp_path.iterdir())
 
 
 def test_format_pyproject_uses_editable_sdk() -> None:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from collections.abc import Iterable
 from pathlib import Path
@@ -17,7 +18,7 @@ PLUGINS_DIR = REPO_ROOT / "plugins"
 SDK_ROOT = REPO_ROOT / "plugin-sdks"
 DEFAULT_PYTHON_VERSION = "3.13"
 SDK_PYTHON_DEFAULTS = {
-    "310": "3.10",
+    "310": "3.10.14",
     "312": "3.12",
     "313": DEFAULT_PYTHON_VERSION,
 }
@@ -40,57 +41,29 @@ def read_repo_python_version() -> str:
     return DEFAULT_PYTHON_VERSION
 
 
-def normalize_python_version(raw: str) -> str:
-    parts = raw.strip().split(".")
-    if len(parts) >= 3:
-        return ".".join(parts[:3])
-    if len(parts) == 2:
-        return ".".join(parts)
-    if len(parts) == 1 and parts[0]:
-        return DEFAULT_PYTHON_VERSION if parts[0] == "3" else f"{parts[0]}.0"
-    return DEFAULT_PYTHON_VERSION
-
-
 def resolve_sdk(
     python_version: str, sdk_override: str | None, *, was_python_explicit: bool
 ) -> tuple[str, str, str]:
-    """
-    Return (sdk_name, requires_python_spec, python_version).
-
-    sdk_name: drnb-plugin-sdk-313, drnb-plugin-sdk-312, or drnb-plugin-sdk-310
-    requires_python_spec: string for pyproject requires-python
-    python_version: possibly adjusted interpreter hint (e.g., 3.12 when SDK 312 is forced)
-    """
-    sdk_name = SDK_NAMES["313"]
-    requires_python = SDK_REQUIRES_PYTHON["313"]
-
-    if sdk_override:
-        sdk_key = sdk_override.removeprefix("drnb-plugin-sdk-")
-        sdk_name = SDK_NAMES[sdk_key]
+    """Select a compatible SDK, project requirement and interpreter hint."""
+    override = sdk_override.removeprefix("drnb-plugin-sdk-") if sdk_override else None
+    if override is not None:
+        if override not in SDK_NAMES:
+            raise ValueError(f"Unknown SDK: {sdk_override}")
         if not was_python_explicit:
-            python_version = SDK_PYTHON_DEFAULTS[sdk_key]
-        if sdk_key == "310":
-            requires_python = (
-                SDK_REQUIRES_PYTHON["310"]
-                if python_version == SDK_PYTHON_DEFAULTS["310"]
-                else f"=={python_version}"
-            )
-        else:
-            requires_python = SDK_REQUIRES_PYTHON[sdk_key]
-        return sdk_name, requires_python, python_version
+            python_version = SDK_PYTHON_DEFAULTS[override]
 
-    parts = python_version.split(".")
-    if len(parts) >= 2 and parts[0] == "3" and parts[1] == "10":
-        sdk_name = SDK_NAMES["310"]
-        requires_python = (
-            SDK_REQUIRES_PYTHON["310"]
-            if python_version == SDK_PYTHON_DEFAULTS["310"]
-            else f"=={python_version}"
-        )
-    elif len(parts) >= 2 and parts[0] == "3" and parts[1] == "13":
-        sdk_name = SDK_NAMES["313"]
-        requires_python = SDK_REQUIRES_PYTHON["313"]
-    return sdk_name, requires_python, python_version
+    version = python_version.strip()
+    match = re.fullmatch(r"3\.([0-9]+)(?:\.(0|[1-9][0-9]*))?", version)
+    if not match or (key := "3" + match[1]) not in SDK_NAMES:
+        raise ValueError(f"Unsupported Python version: {version!r}")
+    if override is not None and key != override:
+        raise ValueError(f"Python {version} is incompatible with {SDK_NAMES[override]}")
+
+    hint = SDK_PYTHON_DEFAULTS[key] if match[2] is None else version
+    requirement = SDK_REQUIRES_PYTHON[key]
+    if requirement.startswith("==") and requirement != f"=={hint}":
+        raise ValueError(f"{SDK_NAMES[key]} requires Python {requirement}")
+    return SDK_NAMES[key], requirement, hint
 
 
 def format_pyproject(
@@ -291,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
         dest="python_version",
         help=(
             "Python version to target (e.g., 3.13, 3.12, or 3.10.14). "
-            "Defaults to repo .python-version, or to the SDK minor when --sdk is forced."
+            "Defaults to the selected SDK's Python version or the repo .python-version."
         ),
     )
     parser.add_argument(
@@ -304,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
             "drnb-plugin-sdk-312",
             "drnb-plugin-sdk-313",
         ],
-        help="Force SDK variant regardless of Python version.",
+        help="Select an SDK compatible with the requested Python version.",
     )
     parser.add_argument(
         "--dep",
@@ -333,13 +306,15 @@ def main(argv: list[str] | None = None) -> int:
     methods = args.methods or [folder]
     description = args.description or f"{folder} plugin runner for drnb"
 
-    repo_py = read_repo_python_version()
-    was_python_explicit = args.python_version is not None
-    py_version = normalize_python_version(args.python_version or repo_py)
-
-    sdk_name, requires_python, py_version = resolve_sdk(
-        py_version, args.sdk, was_python_explicit=was_python_explicit
-    )
+    explicit = args.python_version is not None
+    try:
+        sdk_name, requires_python, py_version = resolve_sdk(
+            args.python_version if explicit else read_repo_python_version(),
+            args.sdk,
+            was_python_explicit=explicit,
+        )
+    except ValueError as exc:
+        parser.error(str(exc))
     check_sdk_exists(sdk_name)
 
     deps = args.deps or []
