@@ -8,7 +8,10 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 PLUGINS = {p.parent.relative_to(ROOT) for p in ROOT.glob("*plugins/*/pyproject.toml")}
 SDKS = {p.parent.relative_to(ROOT) for p in ROOT.glob("*plugin-sdks/*/pyproject.toml")}
-FROZEN_UMAP = Path("plugins/umap0.5.12")
+FROZEN_PLUGINS = {
+    Path("plugins/umap0.5.12"): "umap_legacy",
+    Path("nn-plugins/pynndescent0.7.0"): "pynndescent_legacy",
+}
 
 
 def test_registered_plugins_have_workspaces_and_locks():
@@ -47,9 +50,7 @@ def test_ci_covers_sdks_and_plugin_integrations():
     for job in plugins:
         workspace = Path(job["workspace"])
         # CI uses the name to select the test and the workspace to install it.
-        assert job["name"] == (
-            "umap_legacy" if workspace == FROZEN_UMAP else workspace.name
-        )
+        assert job["name"] == FROZEN_PLUGINS.get(workspace, workspace.name)
         test = ROOT / "integration" / f"test_{job['name']}.py"
         assert test.is_file(), (job["workspace"], test)
 
@@ -68,5 +69,5 @@ def test_dependabot_covers_active_workspaces():
         for path in workspaces
         if not any((Path("/") / path).full_match(pattern) for pattern in patterns)
     }
-    # Updating the historical UMAP environment would break the comparison.
-    assert uncovered == {FROZEN_UMAP}
+    # Updating historical environments would break the comparisons.
+    assert uncovered == set(FROZEN_PLUGINS)

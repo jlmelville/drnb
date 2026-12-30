@@ -1,0 +1,17 @@
+[project]
+name = "drnb-nn-plugin-pynndescent0.7.0"
+version = "0.0.1"
+description = "PyNNDescent 0.7.0 comparison runner for drnb"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "numpy>=2.1,<3",
+    "pynndescent==0.7.0",
+    "drnb-nn-plugin-sdk-313>=0.1.0",
+]
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[tool.uv.sources]
+drnb-nn-plugin-sdk-313 = { path = "../../nn-plugin-sdks/drnb-nn-plugin-sdk-313", editable = true }

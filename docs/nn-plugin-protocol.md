@@ -57,6 +57,38 @@ It reads `output.response_path` and loads the result arrays from the returned `r
 The cache records the backend that produced the result. The brute-force `pynndescentbf`
 backend is exact. The graph search `pynndescent` is approximate.
 
+## Comparing PyNNDescent versions
+
+Use `calculate_neighbors` to build fresh graphs on the same dense feature
+matrix `x`. Change only the method name to switch between the host version
+and the optional Python 3.13 plugin. To prepare it ahead of time, run
+`uv sync --locked --project nn-plugins/pynndescent0.7.0` from the checkout.
+
+```python
+from drnb.neighbors.compute import calculate_neighbors
+
+options = {"random_state": 720, "n_jobs": 1}
+for method in ("pynndescent", "pynndescent0.7.0"):
+    graph = calculate_neighbors(x, 30, method=method, method_kwds=options)
+    peers = graph.peers()
+    print(method, peers.idx[0], peers.require_distances()[0])
+```
+
+Width 30 includes self, leaving 29 peers. For 30 other rows, pass
+`include_self=False` and use the returned graph directly. Both methods use
+the same drnb defaults and accept JSON-compatible search options. Each
+plugin call starts a separate process, so its elapsed time includes startup.
+
+With `metric="cosine"`, PyNNDescent 0.7.0 and 0.8.2 can report distance 1
+for all negative similarities. Use `method="sklearn"` for exact cosine
+distances if your neighborhood extends into that range.
+
+For named datasets, `get_neighbors` reuses a saved graph even with
+`cache=False`, which only disables writes. Cache keys omit search options
+and unversioned `pynndescent` files can predate the current host version.
+Only explicit `pynndescent0.7.0` requests use the plugin or its
+`*.comparison.pynndescent0-7-0.*` files. Automatic searches ignore both.
+
 ## Annoy cosine caches
 
 For `metric="cosine"`, Annoy searches by angular distance. The runner squares that

@@ -14,6 +14,11 @@ from drnb_nn_plugin_sdk import env_flag
 from drnb.io import get_drnb_home_maybe
 from drnb.io.dataset import matches_dataset
 from drnb.log import log
+from drnb.neighbors._pynndescent import (
+    LEGACY_PYNNDESCENT,
+    PYNNDESCENT_DEFAULTS,
+    pynndescent_params,
+)
 from drnb.neighbors.nbrinfo import NbrInfo, NearestNeighbors, put_self_first
 from drnb.neighbors.store import has_embedding_graph, read_neighbors, write_neighbors
 from drnb.preprocess import numpyfy
@@ -26,9 +31,10 @@ def n_connected_components(graph: scipy.sparse.spmatrix) -> int:
     return scipy.sparse.csgraph.connected_components(graph, return_labels=False)
 
 
-NN_PLUGIN_DEFAULTS: dict[str, dict[str, int | bool]] = {
+NN_PLUGIN_DEFAULTS: dict[str, dict[str, int | bool | None]] = {
     "annoy": {"n_trees": 50, "search_k": -1, "random_state": 42, "n_jobs": -1},
     "hnsw": {"M": 16, "ef_construction": 200, "random_state": 42, "n_jobs": -1},
+    LEGACY_PYNNDESCENT: PYNNDESCENT_DEFAULTS,
     "faiss": {"use_gpu": True},
     "torchknn": {},
 }
@@ -114,6 +120,8 @@ def _compute_neighbors_plugin(
     params = _plugin_default_params(method)
     if method_kwds is not None:
         params = params | method_kwds
+    if method == LEGACY_PYNNDESCENT:
+        params = pynndescent_params(len(data), **params)
     if verbose:
         log.info(
             "Finding %d neighbors using plugin %s with %s metric and params: %s",

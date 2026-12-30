@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -87,6 +88,77 @@ def test_automatic_search_without_registry_keeps_the_requested_mode(monkeypatch)
     assert exact.info is not None and fast.info is not None
     assert exact.info.method == "sklearn" and exact.info.exact
     assert fast.info.method == "pynndescent" and not fast.info.exact
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {
+            "metric_kwds": {"p": 3},
+            "random_state": 720,
+            "low_memory": False,
+            "n_trees": 2,
+            "tree_init": False,
+            "n_iters": 3,
+            "max_candidates": 12,
+            "n_jobs": 1,
+            "verbose": True,
+        },
+    ],
+)
+def test_pynndescent_versions_receive_the_same_graph_request(monkeypatch, options):
+    from drnb.neighbors import pynndescent
+
+    legacy = "pynndescent0.7.0"
+    assert legacy not in compute._preferred_fast_methods()["euclidean"]
+    x = np.arange(1600)[:, None]
+    idx = np.column_stack((x, np.roll(x, 1)))
+    calls = []
+
+    def build(data, **kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(neighbor_graph=(idx, None))
+
+    def plugin(method, n_neighbors, metric, params, **kwargs):
+        assert method == legacy
+        calls.append(dict(params, n_neighbors=n_neighbors, metric=metric))
+        return compute.NearestNeighbors(idx)
+
+    monkeypatch.setattr(pynndescent.pynndescent, "NNDescent", build)
+    monkeypatch.setattr(compute, "_lookup_nn_plugin", lambda method: object())
+    monkeypatch.setattr(external, "run_external_neighbors", plugin)
+    for method in ("pynndescent", legacy):
+        result = compute.calculate_neighbors(
+            x,
+            1,
+            metric="minkowski",
+            method=method,
+            method_kwds=options,
+            include_self=False,
+            return_distance=False,
+        )
+        assert result.dist is None
+        np.testing.assert_array_equal(result.idx, idx[:, 1:])
+    assert (
+        calls[0]
+        == calls[1]
+        == {
+            "metric": "minkowski",
+            "n_neighbors": 2,
+            "compressed": False,
+            "metric_kwds": None,
+            "random_state": 42,
+            "low_memory": True,
+            "n_trees": 7,
+            "tree_init": True,
+            "n_iters": 11,
+            "max_candidates": 60,
+            "n_jobs": -1,
+            "verbose": False,
+            **options,
+        }
+    )
 
 
 @pytest.mark.parametrize("metric", ["euclidean", "cosine"])

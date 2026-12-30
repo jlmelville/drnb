@@ -4,19 +4,11 @@ from numba import njit, prange
 from pynndescent.utils import deheap_sort, make_heap, simple_heap_push
 
 from drnb.distances import distance_function
+from drnb.neighbors._pynndescent import PYNNDESCENT_DEFAULTS as PYNNDESCENT_DEFAULTS
+from drnb.neighbors._pynndescent import pynndescent_params
 from drnb.types import DistanceFunc
 
 PYNNDESCENT_METRICS = pynndescent.pynndescent_.pynnd_dist.named_distances
-
-PYNNDESCENT_DEFAULTS = {
-    "metric_kwds": None,
-    "random_state": 42,
-    "low_memory": True,
-    "n_trees": None,
-    "n_iters": None,
-    "max_candidates": 60,
-    "n_jobs": -1,
-}
 
 
 def pynndescent_neighbors(
@@ -38,16 +30,8 @@ def pynndescent_neighbors(
     is True, the function will return both the indices and the distances to the
     neighbors.
     """
-    # these values from the UMAP source code
-    if n_trees is None:
-        n_trees = min(64, 5 + int(round((X.shape[0]) ** 0.5 / 20.0)))
-    if n_iters is None:
-        n_iters = max(5, int(round(np.log2(X.shape[0]))))
-
-    knn_search_index = pynndescent.NNDescent(
-        X,
-        n_neighbors=n_neighbors,
-        metric=metric,
+    params = pynndescent_params(
+        X.shape[0],
         metric_kwds=metric_kwds,
         random_state=random_state,
         n_trees=n_trees,
@@ -57,7 +41,9 @@ def pynndescent_neighbors(
         low_memory=low_memory,
         n_jobs=n_jobs,
         verbose=verbose,
-        compressed=False,
+    )
+    knn_search_index = pynndescent.NNDescent(
+        X, n_neighbors=n_neighbors, metric=metric, **params
     )
     knn_indices, knn_dists = knn_search_index.neighbor_graph
     if return_distance:

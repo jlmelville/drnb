@@ -4,6 +4,9 @@ folder = "annoy"
 [plugins."hnsw"]
 folder = "hnsw"
 
+[plugins."pynndescent0.7.0"]
+folder = "pynndescent0.7.0"
+
 [plugins."faiss"]
 folder = "faiss"
 

@@ -188,6 +188,9 @@ jobs:
             workspace: nn-plugins/hnsw
             python: "3.13.14"
             cache_suffix: hnsw-portable
+          - name: pynndescent_legacy
+            workspace: nn-plugins/pynndescent0.7.0
+            python: "3.13.14"
 
     env:
       PYTHON_VERSION: ${{ matrix.python }}

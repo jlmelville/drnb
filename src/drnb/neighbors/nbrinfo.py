@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from drnb.io import write_data
+from drnb.neighbors._pynndescent import LEGACY_PYNNDESCENT
 from drnb.util import array_digest
 
 __all__ = [
@@ -28,6 +29,10 @@ _FORMATS = ("npy", "pkl", "npz", "csv")
 # Keep corrected pairs separate from old angular distances, including for
 # embedding plugins that open both files directly.
 _ANNOY_COSINE = "annoy-v2"
+
+# Keep the version in one filename field. Older readers skip the unfamiliar
+# graph type instead of returning a comparison graph for an automatic search.
+_LEGACY_CACHE = ("comparison", LEGACY_PYNNDESCENT.replace(".", "-"))
 
 # For similarities such as dot product, self need not be the best match.
 _SELF_FIRST_METRICS = {
@@ -71,13 +76,16 @@ class NbrInfo:
             # Preserve the source's format tags, including legacy Annoy IDs.
             return nn_suffix(replace_n_neighbors_in_path(source, self.n_nbrs))
         method = self.method
+        neighbor_type = self.neighbor_type
         if method == "annoy" and self.metric == "cosine":
             method = _ANNOY_COSINE
+        elif method == LEGACY_PYNNDESCENT:
+            neighbor_type, method = _LEGACY_CACHE
         return "." + ".".join(
             [
                 str(self.n_nbrs),
                 self.metric,
-                self.neighbor_type,
+                neighbor_type,
                 method,
                 nn_component,
             ]
@@ -169,13 +177,16 @@ def nbr_info_from_path(path: Path) -> NbrInfo | None:
     name = items[0]
     n_nbrs = int(items[1])
     metric = items[2]
+    method = items[4]
     if items[3] == "exact":
         exact = True
     elif items[3] == "approximate":
         exact = False
+    elif (items[3], method) == _LEGACY_CACHE:
+        exact = False
+        method = LEGACY_PYNNDESCENT
     else:
         return None
-    method = items[4]
     dist_path = idx_to_dist(path)
     if not dist_path.exists():
         dist_path = None
@@ -237,6 +248,8 @@ def find_candidate_neighbors_info(
     for file in base_dir.glob(f"{escape(name)}.*.idx.*"):
         info = nbr_info_from_path(file)
         if info is not None and info.name == name and info.metric == metric:
+            if info.method == LEGACY_PYNNDESCENT and method is None:
+                continue
             if info.exact and active_idx is not None and file.name != active_idx:
                 continue
             nn_infos.append(info)

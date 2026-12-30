@@ -37,6 +37,7 @@ Nearest-neighbor plugin workspaces:
 | `nn-plugins/annoy` | `>=3.13,<3.14` | `drnb-nn-plugin-sdk-313` | `nn-plugins/annoy/uv.lock` | Lock check and host-launched smoke on Python 3.13. |
 | `nn-plugins/faiss` | `>=3.12` | `drnb-nn-plugin-sdk-312` | `nn-plugins/faiss/uv.lock` | Lock check. Locked CPU Faiss on macOS. Manual Faiss build elsewhere. |
 | `nn-plugins/hnsw` | `>=3.13,<3.14` | `drnb-nn-plugin-sdk-313` | `nn-plugins/hnsw/uv.lock` | Lock check and host-launched smoke on Python 3.13. |
+| `nn-plugins/pynndescent0.7.0` | `>=3.13,<3.14` | `drnb-nn-plugin-sdk-313` | `nn-plugins/pynndescent0.7.0/uv.lock` | Frozen [graph comparison](nn-plugin-protocol.md#comparing-pynndescent-versions). Lock check and host integration on Python 3.13. |
 | `nn-plugins/torchknn` | `>=3.12` | `drnb-nn-plugin-sdk-312` | `nn-plugins/torchknn/uv.lock` | Lock check; GPU and PyTorch build behavior is manual. |
 
 ## Python Policy
@@ -201,8 +202,8 @@ Routine Python updates stay within the declared requirements and change only
 lockfiles. Dependabot groups compatible updates of the same package across
 projects. When adding a plugin, check that its workspace appears in the lock check
 for its SDK and in [Dependabot's directories](../.github/dependabot.yml). List new
-embedders explicitly. The `/nn-plugins/*` pattern covers neighbor plugins. Document any
-exception in the configuration, as for the frozen `umap0.5.12` comparison.
+embedder and neighbor plugins explicitly. Document exceptions in the configuration.
+The frozen `umap0.5.12` and `pynndescent0.7.0` comparisons stay out of routine updates.
 
 Check open security alerts even if no PR appears. A transitive fix may require a
 parent update. Use `uv tree --locked --invert --package NAME` to find the parent.
@@ -333,7 +334,8 @@ currently guarantee on hosted Ubuntu runners:
   `nn-plugin-sdks/drnb-nn-plugin-sdk-312`, and
   `nn-plugin-sdks/drnb-nn-plugin-sdk-313`.
 - Selected lightweight plugin checks for `plugins/pacmap`, `plugins/trimap`, `plugins/tsne`,
-  `plugins/umap0.5.12`, `plugins/umato`, `nn-plugins/annoy`, and `nn-plugins/hnsw`.
+  `plugins/umap0.5.12`, `plugins/umato`, `nn-plugins/annoy`, `nn-plugins/hnsw`,
+  and `nn-plugins/pynndescent0.7.0`.
 - Each SDK job runs `uv lock --check` on the SDK and every plugin that names it in
   `[tool.uv.sources]`. These checks use the SDK's Python version and install no plugin
   dependencies. The selected integration jobs run `uv sync --locked` and exercise each

@@ -105,6 +105,35 @@ def test_default_search_can_reuse_approximate_graph_but_exact_cannot(
         compute.get_exact_neighbors("toy", 2)
 
 
+def test_versioned_pynndescent_cache_is_opt_in(tmp_path, monkeypatch):
+    monkeypatch.setenv("DRNB_HOME", str(tmp_path))
+    name = "toy.v1"
+    legacy = "pynndescent0.7.0"
+
+    def save(method, idx):
+        info = nbrinfo.NbrInfo(name, 3, "euclidean", False, method, True, None, None)
+        graph = nbrinfo.NearestNeighbors(idx, info, np.abs(X - X[idx, 0]))
+        nbrinfo.write_neighbors(tmp_path / "nn", graph)
+
+    old = np.array([[0, 1, 2], [1, 0, 2], [2, 0, 1], [3, 2, 0]])
+    save(legacy, old)
+    for method in ("approximate", "pynndescent"):
+        with pytest.raises(ValueError, match="please provide data"):
+            compute.get_neighbors(name, 2, method=method, return_distance=False)
+
+    new = np.array([[0, 1, 3], [1, 0, 3], [2, 1, 3], [3, 2, 1]])
+    save("pynndescent", new)
+    for method, idx in ((legacy, old), ("pynndescent", new), ("approximate", new)):
+        graph = compute.get_neighbors(name, 3, method=method)
+        assert graph.info and graph.info.idx_path and not graph.info.exact
+        assert graph.info.method == (legacy if method == legacy else "pynndescent")
+        np.testing.assert_array_equal(graph.idx, idx)
+        np.testing.assert_array_equal(graph.dist, np.abs(X - X[idx, 0]))
+        path = graph.info.idx_path
+        assert path.name == f"{name}{graph.info.idx_suffix}.npy"
+        assert nbrinfo.replace_n_neighbors_in_path(path, 2).name.startswith("toy.v1.2.")
+
+
 def test_default_search_checks_coordinates_before_reusing_an_embedding(
     tmp_path, monkeypatch
 ):

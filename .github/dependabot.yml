@@ -1,12 +1,15 @@
 version: 2
 updates:
   - package-ecosystem: uv
-    # The umap0.5.12 runner is a frozen comparison environment.
+    # Keep the umap0.5.12 and pynndescent0.7.0 comparison environments frozen.
     directories:
       - "/"
       - "/plugin-sdks/*"
       - "/nn-plugin-sdks/*"
-      - "/nn-plugins/*"
+      - "/nn-plugins/annoy"
+      - "/nn-plugins/faiss"
+      - "/nn-plugins/hnsw"
+      - "/nn-plugins/torchknn"
       - "/plugins/cne"
       - "/plugins/ncvis"
       - "/plugins/pacmap"
