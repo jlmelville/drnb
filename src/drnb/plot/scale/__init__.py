@@ -4,7 +4,6 @@ from typing import Self
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.colors import Colormap
-from matplotlib.transforms import nonsingular
 
 
 @dataclass
@@ -50,7 +49,9 @@ class ColorScale:
         if low == high:
             # Match the expansion a Matplotlib colorbar applies to a constant.
             # Do it before coloring points, so they use the same midpoint.
-            low, high = nonsingular(low, high, expander=0.1)
+            center = float(low)
+            margin = 0.1 * abs(center) if center else 0.1
+            low, high = center - margin, center + margin
         return low, high, self.palette or palette or "viridis"
 
     def __call__(

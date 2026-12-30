@@ -36,7 +36,9 @@ def test_highlights_draw_last_with_their_original_colors_and_legend():
     np.testing.assert_allclose(
         np.asarray(foreground.get_facecolor()), to_rgba_array(["blue", "green", "blue"])
     )
-    assert [s.get_text() for s in ax.get_legend().get_texts()] == ["B", "C"]
+    legend = ax.get_legend()
+    assert legend is not None
+    assert [s.get_text() for s in legend.get_texts()] == ["B", "C"]
     assert labels.tolist() == ["C", "B", "A", "C"]
 
 

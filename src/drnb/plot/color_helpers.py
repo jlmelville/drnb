@@ -70,17 +70,12 @@ def plot_inputs(
     hover: bool = False,
 ):
     """Load only the missing inputs required to color points or show tooltips."""
-    if data is not None:
-        return data, y
-    if callable(color_by) and getattr(color_by, "needs_features", True):
+    needs_features = callable(color_by) and getattr(color_by, "needs_features", True)
+    if data is None and needs_features:
         if ctx is None:
             raise ValueError("Must provide data or context to compute a diagnostic")
         data = read_features_from_ctx(ctx)
-    if (
-        y is None
-        and ctx is not None
-        and (color_by is None or hover or data is not None)
-    ):
+    if y is None and ctx is not None and (color_by is None or hover or needs_features):
         ctx.check_input()
         y = read_target(
             ctx.dataset_name,
@@ -90,6 +85,15 @@ def plot_inputs(
             data=coords,
         )
     return data, y
+
+
+def diagnostic_scale(color_by, values, vmin: float | None, vmax: float | None):
+    """Respect explicit bounds for numeric callables without a built-in scale."""
+    scale = getattr(color_by, "scale", None)
+    if scale is None and (vmin is not None or vmax is not None):
+        if pd.api.types.is_any_real_numeric_dtype(pd.Series(values).dtype):
+            return ColorScale()
+    return scale
 
 
 def diagnostic_limits(
@@ -154,7 +158,7 @@ def _prepare_row_options(
     data = options.get("data")
     labels = options.get("labels")
     if spec is None:
-        if labels is not None or data is not None or ctx is None:
+        if labels is not None or ctx is None:
             return options
         _, labels = plot_inputs(coords, None, None, ctx, None)
         palette = options.get("palette")

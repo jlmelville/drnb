@@ -177,9 +177,12 @@ def plot_embedding(
         receives (data, labels, coords, context) and returns one value per
         point. Incompatible with highlight and label_centers.
     data : ndarray, optional
-        Input features for diagnostics. Read from the result when needed.
+        Input features for diagnostics. Omit to load them when needed.
+        Supplying features leaves the default labels unchanged.
     vmin, vmax : float, optional
-        Lower and upper limits of the diagnostic color scale.
+        Lower and upper limits of the diagnostic color scale. For a plain
+        callable returning numeric scores, either bound enables a continuous
+        scale. Categorical values and literal colors ignore these limits.
     colorbar : bool or callable, default True
         Show a diagnostic colorbar or pass a function to place the
         Matplotlib ScalarMappable on custom axes.
@@ -303,9 +306,12 @@ def plot_interactive(
         receives (data, labels, coords, context) and returns one value per
         point.
     data : ndarray, optional
-        Input features for diagnostics. Read from the result when needed.
+        Input features for diagnostics. Omit to load them when needed.
+        Supplying features leaves the default labels unchanged.
     vmin, vmax : float, optional
-        Lower and upper limits of the diagnostic color scale.
+        Lower and upper limits of the diagnostic color scale. For a plain
+        callable returning numeric scores, either bound enables a continuous
+        scale. Categorical values and literal colors ignore these limits.
     cex : float, optional
         Marker size. Plotly uses its square root as the diameter in pixels.
         The default depends on the number of points.
@@ -478,9 +484,12 @@ def plot_grid(
         input data. Incompatible with highlight and label_centers.
     data : ndarray, optional
         Original features for a diagnostic, shared across panels. Otherwise
-        read them from each result's context when needed.
+        read them from each result's context when needed. Supplying
+        features leaves each panel's default labels unchanged.
     vmin, vmax : float, optional
-        Lower and upper limits of the diagnostic color scale.
+        Lower and upper limits of the diagnostic color scale. For a plain
+        callable returning numeric scores, either bound enables a continuous
+        scale. Categorical values and literal colors ignore these limits.
     colorbar : {"row", True, False} or callable, default "row"
         Share a colorbar where the diagnostic has a common scale. True
         requests separate bars, False hides them. A callable receives a
