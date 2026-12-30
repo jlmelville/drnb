@@ -727,13 +727,11 @@ class FileExporter:
     def new(cls, **kwargs):
         """Create a new FileExporter object from the given keyword arguments.
 
-        Arguments:
-        - drnb_home: Path | str | None = None. The root directory for the data repository.
-        - sub_dir: str | None = None. The subdirectory within the data repository.
-        - suffix: str | list[str] | None = None. The suffix to add to the file name.
-        - create_sub_dir: bool = True. Whether to create the subdirectory if it does not exist.
-        - verbose: bool = False. Whether to print verbose output.
-        - file_type: str | list[str] = "csv". The type of file or files to export to.
+        Args:
+            **kwargs: Set the destination with drnb_home and sub_dir, customize
+                the output names with suffix, and choose a file_type or list of
+                formats. Use create_sub_dir to control directory creation and
+                verbose to log progress.
         """
         return cls(**kwargs)
 

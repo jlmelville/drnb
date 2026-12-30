@@ -421,7 +421,10 @@ def nbr_stats_summary(
         - list[str]: analyzes multiple specified datasets
 
         metric: Distance metric to use (default: "euclidean").
-        cache: Whether to use/update cached statistics (default: True).
+        transform: Use local scaling ("local"), random sampling ("random")
+            or the original neighbors (None).
+        cache: Read and update cached statistics for untransformed graphs.
+        verbose: Log progress for each dataset.
 
     Returns:
         pd.DataFrame: Summary statistics with columns including:
