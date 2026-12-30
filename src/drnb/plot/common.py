@@ -627,6 +627,7 @@ def plot_grid(
                         for name, r in zip(row, visible, strict=True)
                         if isinstance(r, Mapping)
                     },
+                    set(scores[i][0]) if scores[i] else set(),
                 )
                 plot_row(
                     axes[i],

@@ -62,3 +62,32 @@ def test_custom_umap_preserves_constant_learning_rate():
     from drnb.embed.umap.custom import UMAP
 
     assert UMAP(anneal_lr=False).get_params()["anneal_lr"] is False
+
+
+def test_registering_a_sweep_keeps_the_options_for_each_fit():
+    import numpy as np
+
+    start = np.zeros((5, 2))
+    options = {"random_state": 1, "optargs": {"alpha": 0.1}, "init": start}
+    exp = Experiment()
+    exp.add_method("smmds", name="first", params=options)
+    options["random_state"] = 2
+    options["optargs"]["alpha"] = 0.5
+    exp.add_method("smmds", name="second", params=options)
+    first = exp.methods[0][0][1]["params"]
+    assert first["random_state"] == 1
+    assert first["optargs"] == {"alpha": 0.1}
+    assert first["init"] is start
+
+
+def test_evaluation_sizes_are_independent_after_construction_and_merge(tmp_path):
+    sizes = [1, 2]
+    left = Experiment(
+        name="left", drnb_home=tmp_path, evaluations=[("nnp", {"n_neighbors": sizes})]
+    )
+    right = Experiment(name="right", drnb_home=tmp_path)
+    sizes.append(3)
+    assert left.evaluations[0][1]["n_neighbors"] == [1, 2]
+    merged = merge_experiments(left, right)
+    merged.evaluations[0][1]["n_neighbors"].append(4)
+    assert left.evaluations[0][1]["n_neighbors"] == [1, 2]

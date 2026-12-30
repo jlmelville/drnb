@@ -32,6 +32,7 @@ from drnb.experiment.merge import merge_experiments
 from drnb.experiment.persistence import (
     Checkpoint,
     LazyResult,
+    SavedState,
     experiment_dir,
     experiment_storage_state,
     lazy_method_results,
@@ -71,12 +72,30 @@ __all__ = [
 UNKNOWN_VERSION_INFO = {"package": "unknown", "version": "unknown"}
 
 
-def ensure_experiment_name(experiment_name: str | None) -> str:
+def ensure_experiment_name(
+    experiment_name: str | None, home: Path | str | None = None
+) -> str:
     """Ensure that the experiment name is not empty and return a default name if it is."""
     if experiment_name is None or not experiment_name:
-        experiment_name = f"experiment-{dts_to_str()}"
+        base = f"experiment-{dts_to_str()}"
+        experiment_name = base
+        index = 1
+        while experiment_storage_state(experiment_name, home)[0] is not None:
+            index += 1
+            experiment_name = f"{base}-{index}"
         log.info("Using experiment name: %s", experiment_name)
     return experiment_name
+
+
+def _snapshot_options(value: Any) -> Any:
+    """Copy configuration containers while sharing arrays and other large inputs."""
+    if type(value) is dict:
+        return {key: _snapshot_options(item) for key, item in value.items()}
+    if type(value) is list:
+        return [_snapshot_options(item) for item in value]
+    if type(value) is tuple:
+        return tuple(_snapshot_options(item) for item in value)
+    return value
 
 
 @dataclass
@@ -93,7 +112,13 @@ class Experiment:
     warn_on_existing: bool = True
     run_info: dict[str, dict[str, dict[str, Any]]] = field(default_factory=dict)
 
+    _saved: SavedState = field(
+        default_factory=SavedState, init=False, repr=False, compare=False
+    )
+
     def __post_init__(self):
+        self.methods = _snapshot_options(self.methods)
+        self.evaluations = _snapshot_options(self.evaluations)
         self._warn_if_existing()
 
     def _warn_if_existing(self) -> None:
@@ -117,8 +142,8 @@ class Experiment:
         if not name:
             name = get_embedder_name(method)
         if self._has_method_name(name):
-            raise ValueError(f"Experiment already has a embedding method '{name}'")
-        self.methods.append((method, name))
+            raise ValueError(f"Experiment already has an embedding method '{name}'")
+        self.methods.append((_snapshot_options(method), name))
 
     def add_datasets(self, datasets: list[str]):
         """Add a list of datasets to the experiment."""
@@ -134,12 +159,15 @@ class Experiment:
     def add_evaluations(self, evaluations: Any | list[Any]):
         """Append distinct evaluations. The next run can score saved fits in place."""
         normalized = normalize_evaluations(evaluations)
-        self.evaluations = merge_evaluations(self.evaluations, normalized)
+        self.evaluations = merge_evaluations(
+            self.evaluations, _snapshot_options(normalized)
+        )
 
     def _has_method_name(self, name: str) -> bool:
         return any(method_name == name for _, method_name in self.methods)
 
     def _validate_for_write(self):
+        self._saved.check()
         # Callers can supply or edit methods without going through add_method.
         # Check every step before touching even the first checkpoint.
         for method, _ in self.methods:
@@ -169,7 +197,7 @@ class Experiment:
         Use a new experiment name to keep the original results.
         """
         self._validate_for_write()
-        self.name = ensure_experiment_name(self.name)
+        self.name = ensure_experiment_name(self.name, self.drnb_home)
         evaluators = create_evaluators(self.evaluations)
         expected_labels = expected_eval_labels_from_evaluators(evaluators)
         self._warn_if_existing()
@@ -259,6 +287,7 @@ class Experiment:
                     log.info("Running %s on %s", method_name, dataset)
                     embed_result = pipeline.run(dataset)
 
+                self._saved.check()
                 shard_path = checkpoint.write(method_name, dataset, embed_result)
                 status_update, completed_update, expected_update, _ = result_progress(
                     embed_result, expected_labels
@@ -328,7 +357,9 @@ class Experiment:
             "evaluations": json_safe(self.evaluations),
             "run_info": run_info,
         }
+        self._saved.check()
         checkpoint.publish(manifest, updated=bool(run_info_updates))
+        self._saved.remember(exp_dir, run_info)
         # Keep subsequent writes and cleanup in the same home, even after a chdir.
         self.drnb_home = exp_dir.parents[1]
         self.name = exp_dir.name
@@ -369,6 +400,7 @@ class Experiment:
 
     def clear_storage(self):
         """Delete on-disk data for this experiment but keep the in-memory setup."""
+        self._saved.check()
         # An unnamed experiment has no directory of its own yet.
         if self.name:
             try:
@@ -382,24 +414,28 @@ class Experiment:
                 shutil.rmtree(exp_dir)
         self.results.clear()
         self.run_info.clear()
+        self._saved = SavedState()
 
     def save(self, name: str | None = None):
         """Save results and pending settings. A new name makes an independent copy."""
         self._validate_for_write()
-        target = ensure_experiment_name(self.name if name is None else name)
+        target = ensure_experiment_name(
+            self.name if name is None else name, self.drnb_home
+        )
         expected_labels = expected_eval_labels(self.evaluations)
         if target != self.name and experiment_storage_state(target, self.drnb_home)[0]:
             raise ValueError(f"Destination experiment already exists: {target}")
         checkpoint = Checkpoint(self._storage_dir(target))
         run_info_updates: dict[str, dict[str, dict[str, Any]]] = {}
         copies: list[tuple[LazyResult, Path]] = []
+        edited: list[tuple[str, str, dict]] = []
         for method, method_name in self.methods:
             method_results = self.results.get(method_name, {})
             signature = param_signature(method, self.evaluations)
             for dataset, result in method_results.items():
                 run_record = self.run_info.get(method_name, {}).get(dataset)
                 if isinstance(result, LazyResult):
-                    if run_record is not None:
+                    if run_record is not None and not result.materialized:
                         # Keep the original run signature and avoid loading large arrays.
                         dest = shard_dir(
                             target, self.drnb_home, method_name, dataset, run_record
@@ -409,6 +445,7 @@ class Experiment:
                             copies.append((result, dest))
                         continue
                     result = result.materialize()
+                    edited.append((method_name, dataset, result))
                 shard_path = checkpoint.write(method_name, dataset, result)
                 status_update, completed_update, expected_update, _ = result_progress(
                     result, expected_labels
@@ -427,16 +464,25 @@ class Experiment:
                     ),
                 )
         self._write_manifest(run_info_updates, checkpoint)
+        for method_name, dataset, result in edited:
+            self.results[method_name][dataset] = result
         for result, dest in copies:
             result.shard_dir = dest
 
     def status(self):
+        """Show the state of each fit with datasets as rows and methods as columns.
+
+        A partial score count means run() can fill in missing scores. A stale
+        fit has settings that no longer match the current method. Check the
+        source data before resuming a fit marked "input changed".
+        """
         return status_report(self)
 
     def result(self, method: str, dataset: str) -> dict:
         """Return one complete pipeline result, loading only that run if saved.
 
-        For example, plot_interactive(exp.result("umap", "iris")).
+        For example, plot_interactive(exp.result("umap", "iris")). Edits to this
+        dictionary are included in the next save().
         """
         try:
             result = self.results[method][dataset]
@@ -465,6 +511,8 @@ class Experiment:
             the value None. Saved coordinates stay on disk until accessed.
             Use select() again to narrow the view, to_df() for scores or
             combine() to compare methods from different experiments.
+            Reselect after a refit. An earlier view can retain saved scores
+            and will refuse to load coordinates from a replacement fit.
 
         Raises
         ------
@@ -589,10 +637,10 @@ class Experiment:
     def versions(self, *, as_df: bool = False):
         """Return embedder version metadata per method/dataset.
 
-        By default returns a nested dict of the form:
-        {method_name: {dataset: version_info or [version_info,...]}}.
-        If ``as_df`` is True, returns a DataFrame with one row per version entry
-        (chained embedders create multiple rows, one per component).
+        By default, a method maps directly to its version information if all
+        its datasets agree. Otherwise it maps dataset names to version information.
+        A chain reports its components in order. With ``as_df=True``, each
+        method and dataset gets one row per component, even if versions agree.
         """
 
         def _version_row(
@@ -732,11 +780,12 @@ def read_experiment(
         evaluations=manifest["evaluations"],
         run_info=manifest.get("run_info", {}),
     )
+    exp._saved.remember(directory, exp.run_info)
     for entry in manifest.get("methods", []):
         name = entry["name"]
         exp.methods.append((method_from_manifest(entry["method"]), name))
         if records := exp.run_info.get(name):
             exp.results[name] = lazy_method_results(
-                directory, name, records, exp.datasets
+                directory, name, records, exp.datasets, exp._saved
             )
     return exp

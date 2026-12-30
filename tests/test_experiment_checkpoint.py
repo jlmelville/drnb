@@ -264,8 +264,9 @@ def test_missing_array_preserves_the_input_check(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("inspect_first", [False, True])
 def test_resume_rejects_damaged_archives_without_replacing_them(
-    tmp_path, monkeypatch, legacy
+    tmp_path, monkeypatch, legacy, inspect_first
 ):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
     exp = Experiment(name="trial", datasets=["toy"])
@@ -278,13 +279,16 @@ def test_resume_rejects_damaged_archives_without_replacing_them(
         meta = json.loads(index.read_text())
         meta["entries"]["coords"] = {"type": "npz", "file": coords.name}
         index.write_text(json.dumps(meta))
+    saved = read_experiment("trial")
+    if inspect_first:
+        saved.result("pca", "toy")
     # Keep the ZIP signature and size but destroy the archive directory.
     stat = coords.stat()
     damaged = coords.read_bytes()[:4] + bytes(stat.st_size - 4)
     coords.write_bytes(damaged)
     os.utime(coords, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**10))
     with pytest.raises(BadZipFile):
-        read_experiment("trial").run()
+        saved.run()
     assert coords.read_bytes() == damaged
 
 
