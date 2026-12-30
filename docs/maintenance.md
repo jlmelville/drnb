@@ -46,11 +46,15 @@ The root package targets Python 3.13. The 3.13 SDKs intentionally require NumPy 
 Python 3.13 selectively after the core package validates. Do not move `plugins/ncvis` or
 `plugin-sdks/drnb-plugin-sdk-310` away from Python 3.10 during routine cleanup.
 
-Each workspace's `pyproject.toml` is the source of truth for Python compatibility. `.python-version`
-files are only local interpreter-selection hints for pyenv users. Prefer major/minor values such as
-`3.12`, `3.13`, or `3.10` unless a specific patch is known to be required. Keep the root
-`.python-version` as the default developer interpreter, and add local `.python-version` files only
-for true overrides such as Python 3.12 plugin workspaces or `ncvis`. When the repository's default
+Each workspace's `pyproject.toml` defines Python compatibility. Both uv and pyenv read
+`.python-version` when selecting an interpreter. Prefer minor versions such as `3.12` or
+`3.13` for a range. Keep `plugins/ncvis` and `plugin-sdks/drnb-plugin-sdk-310` at
+`3.10.14` because both require that exact patch. The plugin scaffolder selects the SDK
+from `--python-version` and expands `3.10` to `3.10.14`. An explicit `--sdk` supplies
+the default interpreter when no version is specified.
+
+Keep the root `.python-version` as the default developer interpreter. Add local overrides
+only where needed. When the repository's default
 Python minor changes, update any local agent instructions, README setup guidance, this policy, SDK names, and
 scaffolder defaults in the same milestone so agents and maintainers do not silently steer the repo
 back to an older minor.
