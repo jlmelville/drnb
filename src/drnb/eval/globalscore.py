@@ -39,7 +39,18 @@ def global_loss(X: np.ndarray, Y: np.ndarray) -> float:
 
     Used in Trimap: https://github.com/eamid/trimap/blob/master/trimap/trimap_.py
     """
-    return _projection_loss(X - X.mean(axis=0), Y)
+    centered, _ = _center_input(X)
+    return _projection_loss(centered, Y)
+
+
+def _center_input(X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    # Accumulate and subtract in float64, rounding only the centered values.
+    # Keep the working matrix and the PCA tolerance at the input precision.
+    mean = X.mean(axis=0, dtype=np.float64)
+    dtype = np.float32 if X.dtype == np.float32 else np.float64
+    centered = np.empty_like(X, dtype=dtype)
+    np.subtract(X, mean, out=centered)
+    return centered, mean
 
 
 def _projection_loss(centered: np.ndarray, Y: np.ndarray) -> float:
@@ -71,8 +82,12 @@ def global_score(X: np.ndarray, Y: np.ndarray) -> float:
     ):
         return np.nan
 
-    Y_pca = PCA(n_components=n_dims, random_state=42).fit_transform(X)
-    centered = X - X.mean(axis=0)
+    # Center before PCA so that the covariance solver avoids large raw moments.
+    centered, mean = _center_input(X)
+    pca = PCA(n_components=n_dims, random_state=42, copy=False)
+    Y_pca = pca.fit_transform(centered)
+    # PCA may overwrite its input. Restore it in place for both projections.
+    np.subtract(X, mean, out=centered)
     variance = (
         np.einsum("ij,ij->", centered, centered, dtype=np.float64) / centered.size
     )

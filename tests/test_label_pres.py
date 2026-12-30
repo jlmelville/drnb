@@ -224,3 +224,10 @@ def test_incomplete_target_is_not_an_extra_class(tmp_path):
 def test_labels_must_match_neighbor_rows():
     with pytest.raises(ValueError, match="one label"):
         label_pres(np.array([1, 1, 0]), np.array([[1], [0]]), [1])
+
+
+@pytest.mark.parametrize("score", [label_pres, label_presv])
+@pytest.mark.parametrize("size", [0, -1])
+def test_label_scores_reject_nonpositive_sizes_in_a_list(score, size):
+    with pytest.raises(ValueError, match="positive"):
+        score(np.array([0, 1, 1]), np.array([[1, 2], [2, 0], [1, 0]]), [1, size])

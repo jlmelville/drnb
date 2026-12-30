@@ -389,6 +389,8 @@ class _NeighborEval(EmbeddingEval):
             sub_dir=ctx.nn_sub_dir,
             return_distance=False,
         )
+        if x_nbrs is not None:
+            ctx.check_cached_input(X)
         y_nbrs = None
         if ctx.experiment_name:
             y_nbrs = read_neighbors(
