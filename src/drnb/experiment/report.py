@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from drnb.experiment.common import (
@@ -9,6 +9,7 @@ from drnb.experiment.common import (
     RUN_STATUS_PARTIAL_EVALS,
     combine_evaluations,
     expected_eval_labels,
+    label_digests,
     matches_prepared_input,
     recorded_signature,
     results_by_label,
@@ -19,6 +20,7 @@ from drnb.log import log
 from drnb.types import EmbeddingInput
 
 if TYPE_CHECKING:
+    from drnb.eval.base import EvalResult
     from drnb.experiment import Experiment
 
 
@@ -78,30 +80,37 @@ def _select(
     return selected
 
 
+def _warn_if_labels_differ(dataset: str, scores: Iterable[EvalResult]) -> None:
+    for column, digests in label_digests(scores).items():
+        if len(digests) > 1:
+            log.warning(
+                "Scores on %r used different ordered labels for column %r.",
+                dataset,
+                column,
+            )
+
+
 def warn_if_inputs_differ(
     dataset: str, results: dict[str, Any], visible_labels: set[str] | None = None
 ) -> None:
     """Compare only known inputs for methods visible in this report row."""
+    if visible_labels:
+        _warn_if_labels_differ(
+            dataset,
+            (
+                score
+                for result in results.values()
+                for score in result.get("evaluations", [])
+                if score.label in visible_labels
+            ),
+        )
     if len(results) < 2:
         return
     groups: dict[str, list[str]] = {}
-    targets: dict[str, set[str]] = {}
     for method, result in results.items():
         digest = getattr(result.get("context"), "input_digest", None)
         if digest:
             groups.setdefault(digest, []).append(method)
-        if visible_labels:
-            for score in result.get("evaluations", []):
-                if score.eval_type == "LP" and score.label in visible_labels:
-                    if label_digest := score.info.get("label_digest"):
-                        targets.setdefault(score.label, set()).add(label_digest)
-    for label, digests in targets.items():
-        if len(digests) > 1:
-            log.warning(
-                "Methods compared on %r used different ordered labels for %s.",
-                dataset,
-                label,
-            )
     if len(groups) > 1:
         log.warning(
             "Methods compared on %r used different inputs (%s). "
@@ -350,6 +359,9 @@ def results_to_df(results: dict[str, Any], datasets: list[str] | None = None):
     if datasets is None:
         datasets = list(results)
     rows = _score_rows(results, datasets)
+    for dataset in datasets:
+        if (result := results.get(dataset)) is not None:
+            _warn_if_labels_differ(dataset, result.get("evaluations", []))
     df = pd.DataFrame(rows, index=datasets)
     if df.empty:
         return pd.DataFrame()

@@ -7,6 +7,7 @@ import pandas as pd
 from drnb.io import (
     DATA_EXTENSIONS,
     FileExporter,
+    ensure_suffix,
     find_data_file,
     get_drnb_home,
     get_path,
@@ -259,14 +260,25 @@ def matches_npy(path: Path, data: np.ndarray) -> bool:
     return True
 
 
+def is_default_feature_file(data_suffix: str, sub_dir: str) -> bool:
+    """Only the default feature file owns a dataset's digest and named caches."""
+    return ensure_suffix(data_suffix, sub_dir) == ensure_suffix(DATA_SUFFIX)
+
+
 def matches_dataset(
-    data: np.ndarray, name: str, drnb_home: Path | str | None, sub_dir: str
+    data: np.ndarray,
+    name: str,
+    drnb_home: Path | str | None,
+    sub_dir: str,
+    *,
+    data_suffix: str = DATA_SUFFIX,
 ) -> bool | None:
-    """Check named graph eligibility. A standalone cache has no feature identity."""
-    digest = prepared_input_digest(name, drnb_home, sub_dir)
-    if digest is not None:
-        return digest == array_digest(np.asarray(data))
-    path = find_data_file(name, DATA_SUFFIX, drnb_home, sub_dir)
+    """Compare ordered features, returning None when no source is available."""
+    if is_default_feature_file(data_suffix, sub_dir):
+        digest = prepared_input_digest(name, drnb_home, sub_dir)
+        if digest is not None:
+            return digest == array_digest(np.asarray(data))
+    path = find_data_file(name, data_suffix, drnb_home, sub_dir)
     if path is None:
         return None
     # An older NumPy dataset can be verified directly without a pipeline record.

@@ -108,6 +108,68 @@ def test_adding_a_column_preserves_saved_scores_from_a_partial_evaluator(
     assert saved[2].value == 0
 
 
+def test_adding_a_size_checks_the_saved_class_assignments(tmp_path):
+    lp = ("lp", {"n_neighbors": 1, "label_id": "first"})
+    _pairs(tmp_path, "original", evaluations=[lp])
+    path = tmp_path / "data/pairs-target.feather"
+    target = pd.read_feather(path)
+    target.assign(first=target["second"]).to_feather(path)
+    saved = read_experiment("original", drnb_home=tmp_path)
+    saved.run()  # A completed task keeps its historical score.
+    saved.add_evaluations(("lp", {"n_neighbors": 2, "label_id": "first"}))
+    with pytest.raises(ValueError, match="first.*new experiment"):
+        saved.run()
+
+    original = read_experiment("original", drnb_home=tmp_path)
+    assert original.to_df()["pca"].loc["pairs"].to_dict() == {"lpb-1-col=first": 1}
+    assert original.status().iloc[0, 0] == "completed"
+    assert saved.status().iloc[0, 0] == "evals_partial(1/2)"
+
+    # Restoring the selected column is sufficient to retry the same request.
+    target.assign(second=target["first"]).to_feather(path)
+    saved.run()
+    updated = read_experiment("original", drnb_home=tmp_path)
+    scores = updated.result("pca", "pairs")["evaluations"]
+    assert [s.label for s in scores] == ["lpb-1-col=first", "lpb-2-col=first"]
+    assert scores[0].info["label_digest"] == scores[1].info["label_digest"]
+
+
+def test_merge_checks_retained_scores_even_if_the_live_target_matches_the_donor(
+    tmp_path,
+):
+    first = ("lp", {"n_neighbors": 1, "label_id": "first"})
+    second = ("lp", {"n_neighbors": 2, "label_id": "first"})
+    retained = _pairs(tmp_path, "old", evaluations=[first])
+    changed = pd.DataFrame({"first": [0, 1, 0, 1, 0, 1]})
+    donor = _pairs(tmp_path, "new", evaluations=[second], target=changed)
+    with pytest.raises(ValueError, match="first.*new experiment"):
+        merge_experiments(donor, retained, name="mixed")
+    assert not (tmp_path / "experiments/mixed").exists()
+
+
+def test_single_fit_warns_only_for_visible_conflicting_label_scores(tmp_path, caplog):
+    exp = _pairs(
+        tmp_path,
+        "history",
+        evaluations=[
+            ("lp", {"n_neighbors": [1, 2], "label_id": "first"}),
+            ("lp", {"n_neighbors": 1, "label_id": "second"}),
+        ],
+    )
+    first, other_size, second = exp.result("pca", "pairs")["evaluations"]
+    other_size.info["label_digest"] = second.info["label_digest"]
+    exp.save()
+    (tmp_path / "data/pairs-target.feather").unlink()
+    saved = read_experiment("history", drnb_home=tmp_path)
+    saved.to_df(metrics=[first.label, second.label])
+    assert "different ordered labels" not in caplog.text
+    assert saved.to_df().shape == (1, 3)
+    assert "different ordered labels" in caplog.text
+    caplog.clear()
+    results_to_df(saved.results["pca"])
+    assert "different ordered labels" in caplog.text
+
+
 def test_old_label_headings_use_the_recorded_selector(tmp_path, monkeypatch):
     monkeypatch.setenv("DRNB_HOME", str(tmp_path))
     for column in ("first", "second"):

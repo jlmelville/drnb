@@ -173,10 +173,82 @@ def test_supplied_features_preserve_saved_labels_and_hover(tmp_path):
     fig = plot_interactive(result, data=data, hover=["id"])
     assert [t.name for t in fig.data] == ["A", "B"]
     np.testing.assert_array_equal(fig.data[0].customdata[:, -1], [11, 13])
+    with pytest.raises(ValueError, match="one feature row"):
+        plot_interactive(result, data=data[:2], hover=["id"])
     panels = Figure().subplots(1, 2)
     plot_grid({"toy": {"pca": result, "copy": result}}, data=data, axes=panels)
     assert panels[0].get_legend() is None
     assert [t.get_text() for t in panels[1].get_legend().get_texts()] == ["A", "B"]
+
+
+@pytest.mark.parametrize("plot", ["static", "interactive", "grid"])
+def test_saved_targets_reject_reordered_features(tmp_path, plot):
+    from drnb.io.pipeline import create_data_pipeline
+
+    data = np.array([[11, 0], [12, 1], [13, 2]], dtype=np.float32)
+    target = pd.DataFrame({"id": data[:, 0], "group": ["A", "B", "A"]})
+    create_data_pipeline("npy", drnb_home=tmp_path, target_export="feather").run(
+        "toy", data, target=target
+    )
+    result = {
+        "coords": np.eye(3, 2),
+        "context": EmbedContext("toy", "pca", drnb_home=tmp_path),
+    }
+
+    def colors(x, labels, coords, ctx):
+        return x[:, 0]
+
+    def draw(features):
+        if plot == "interactive":
+            return plot_interactive(
+                result, data=features, color_by=colors, hover=["id"]
+            )
+        ax = Figure().subplots()
+        if plot == "grid":
+            return plot_grid({"toy": {"pca": result}}, data=features, axes=[ax])
+        return plot_embedding(result, data=features, color_by=colors, ax=ax)
+
+    draw(data.copy())
+    with pytest.raises(ValueError, match="row order"):
+        draw(data[::-1].copy())
+
+
+def test_plot_checks_the_selected_feature_file(tmp_path):
+    (tmp_path / "data").mkdir()
+    data = np.arange(6).reshape(3, 2)
+    np.save(tmp_path / "data/toy-data.npy", data[::-1])
+    np.save(tmp_path / "data/toy-other.npy", data)
+    np.save(tmp_path / "data/toy-target.npy", [1, 2, 3])
+    result = {
+        "coords": np.eye(3, 2),
+        "context": EmbedContext("toy", "pca", drnb_home=tmp_path, data_suffix="other"),
+    }
+    fig = plot_interactive(result, data=data)
+    np.testing.assert_array_equal(fig.data[0].marker.color, [1, 2, 3])
+    with pytest.raises(ValueError, match="row order"):
+        plot_interactive(result, data=data[::-1])
+
+
+def test_explicit_labels_allow_transformed_features_in_point_order(tmp_path):
+    (tmp_path / "data").mkdir()
+    data = np.arange(6).reshape(3, 2)
+    np.save(tmp_path / "data/toy-data.npy", data)
+    result = {
+        "coords": np.eye(3, 2),
+        "context": EmbedContext("toy", "pca", drnb_home=tmp_path),
+    }
+    labels = pd.DataFrame({"id": [11, 12, 13]})
+    fig = plot_interactive(
+        result,
+        data=data + 1,
+        labels=labels,
+        hover=["id"],
+        color_by=lambda x, y, coords, ctx: x[:, 0],
+        vmin=0,
+        vmax=6,
+    )
+    np.testing.assert_array_equal(fig.data[0].marker.color, [1, 3, 5])
+    np.testing.assert_array_equal(fig.data[0].customdata[:, -1], [11, 12, 13])
 
 
 def test_replacing_labels_does_not_reuse_the_saved_palette(tmp_path):

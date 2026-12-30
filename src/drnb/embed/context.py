@@ -95,8 +95,7 @@ class EmbedContext:
     @property
     def input_cache_name(self) -> str | None:
         """Only the default feature file in each folder owns the named caches."""
-        suffix = nbio.ensure_suffix(self.data_suffix, self.data_sub_dir)
-        if suffix != nbio.ensure_suffix(dataio.DATA_SUFFIX):
+        if not dataio.is_default_feature_file(self.data_suffix, self.data_sub_dir):
             return None
         self.check_input()
         return self.dataset_name
@@ -112,20 +111,24 @@ class EmbedContext:
             )
 
     def check_cached_input(self, data: np.ndarray | None) -> None:
-        """Verify supplied rows before scoring a named graph or distance cache."""
+        """Verify supplied rows before using saved labels, graphs or distances."""
         if data is None:
             return  # A replay can use the cache alone.
         run = self._diagnostics
         if run is not None and run.data is data and run.input_checked:
             return
         match = dataio.matches_dataset(
-            data, self.dataset_name, self.drnb_home, self.data_sub_dir
+            data,
+            self.dataset_name,
+            self.drnb_home,
+            self.data_sub_dir,
+            data_suffix=self.data_suffix,
         )
         # Standalone caches have no feature file to check against.
         if match is False:
             raise ValueError(
-                f"Cannot match the supplied rows to cached input for {self.dataset_name!r}. "
-                "Use the original dataset in row order or disable precomputation."
+                f"Cannot match the supplied rows to the input for {self.dataset_name!r}. "
+                "Use the original features in row order."
             )
         if run is not None and run.data is data:
             run.input_checked = True

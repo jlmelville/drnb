@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, is_dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -285,10 +285,35 @@ def results_by_label(evaluations: list) -> dict[str, Any]:
     return dict(zip(labels, evaluations, strict=True))
 
 
+def label_digests(scores: Iterable[EvalResult]) -> dict[int | str, set[str]]:
+    """Group known class assignments by target column across neighborhood sizes."""
+    digests: dict[int | str, set[str]] = {}
+    for score in scores:
+        if score.eval_type == "LP" and (digest := score.info.get("label_digest")):
+            # Without a selector we can only compare identical metric headings.
+            column = score.info.get("label_id", score.label)
+            digests.setdefault(column, set()).add(digest)
+    return digests
+
+
 def merge_eval_results_by_label(
     existing: list, new: list, expected_labels: list[str]
 ) -> EvalResults:
-    label_map = results_by_label(existing or []) | results_by_label(new or [])
+    """Prefer the second list on overlap and check columns being extended."""
+    additions = results_by_label(existing or [])
+    saved = results_by_label(new or [])
+    added_digests = label_digests(
+        score for label, score in additions.items() if label not in saved
+    )
+    saved_digests = label_digests(saved.values())
+    for column, digests in added_digests.items():
+        if len(digests | saved_digests.get(column, set())) > 1:
+            raise ValueError(
+                f"Cannot combine label preservation scores for column {column!r} "
+                "with different ordered labels. Restore the original labels or "
+                "start a new experiment."
+            )
+    label_map = additions | saved
     merged = EvalResults()
     for lbl in expected_labels:
         if lbl in label_map:

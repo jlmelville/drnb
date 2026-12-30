@@ -178,7 +178,8 @@ def plot_embedding(
         point. Incompatible with highlight and label_centers.
     data : ndarray, optional
         Input features for diagnostics. Omit to load them when needed.
-        Supplying features leaves the default labels unchanged.
+        To use saved labels, supply the original features in row order.
+        For transformed features, pass aligned labels explicitly.
     vmin, vmax : float, optional
         Lower and upper limits of the diagnostic color scale. For a plain
         callable returning numeric scores, either bound enables a continuous
@@ -307,7 +308,8 @@ def plot_interactive(
         point.
     data : ndarray, optional
         Input features for diagnostics. Omit to load them when needed.
-        Supplying features leaves the default labels unchanged.
+        To use saved labels or hover IDs, supply the original features in
+        row order. For transformed features, pass aligned labels explicitly.
     vmin, vmax : float, optional
         Lower and upper limits of the diagnostic color scale. For a plain
         callable returning numeric scores, either bound enables a continuous
@@ -484,8 +486,8 @@ def plot_grid(
         input data. Incompatible with highlight and label_centers.
     data : ndarray, optional
         Original features for a diagnostic, shared across panels. Otherwise
-        read them from each result's context when needed. Supplying
-        features leaves each panel's default labels unchanged.
+        read them from each result's context when needed. To use saved
+        labels, the supplied features must match each panel in row order.
     vmin, vmax : float, optional
         Lower and upper limits of the diagnostic color scale. For a plain
         callable returning numeric scores, either bound enables a continuous

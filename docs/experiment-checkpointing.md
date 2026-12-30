@@ -311,6 +311,17 @@ The default last column (`label_id=-1`) keeps the heading `lpb-15`. Position
 `1` gives `lpb-15-index=1` and the column named `"1"` gives `lpb-15-col=1`.
 A single neighborhood size and a one-element list give the same scores.
 
+When you add another neighborhood size, drnb compares the ordered classes for
+that column with the ones used for the saved scores. If the recorded digests
+disagree, running or merging stops before writing the conflicting fit. Restore
+the original labels to resume, or start a new experiment for the new labels.
+Changing other columns is fine.
+
+For older results, tables and grids warn when the scores you display use
+different class assignments for the same column, even within one method.
+The comparison uses recorded digests and works offline. A score without a
+digest cannot establish whether the assignments agree.
+
 Older checkpoints can use a single heading for different columns. On read,
 drnb restores the column from the saved score information when available.
 Scores with missing or conflicting selectors appear with `-unverified` and

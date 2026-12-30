@@ -71,12 +71,11 @@ def plot_inputs(
 ):
     """Load only the missing inputs required to color points or show tooltips."""
     needs_features = callable(color_by) and getattr(color_by, "needs_features", True)
-    if data is None and needs_features:
-        if ctx is None:
-            raise ValueError("Must provide data or context to compute a diagnostic")
-        data = read_features_from_ctx(ctx)
     if y is None and ctx is not None and (color_by is None or hover or needs_features):
+        if data is not None and len(data) != len(coords):
+            raise ValueError("Expected one feature row per embedded point")
         ctx.check_input()
+        ctx.check_cached_input(data)
         y = read_target(
             ctx.dataset_name,
             drnb_home=ctx.drnb_home,
@@ -84,6 +83,10 @@ def plot_inputs(
             target_suffix=ctx.target_suffix,
             data=coords,
         )
+    if data is None and needs_features:
+        if ctx is None:
+            raise ValueError("Must provide data or context to compute a diagnostic")
+        data = read_features_from_ctx(ctx)
     return data, y
 
 
@@ -160,7 +163,7 @@ def _prepare_row_options(
     if spec is None:
         if labels is not None or ctx is None:
             return options
-        _, labels = plot_inputs(coords, None, None, ctx, None)
+        _, labels = plot_inputs(coords, data, None, ctx, None)
         palette = options.get("palette")
         if palette is None:
             palette = get_palette(ctx)
