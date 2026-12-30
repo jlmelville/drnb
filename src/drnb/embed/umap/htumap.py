@@ -11,7 +11,11 @@ from drnb.types import EmbedResult
 
 
 class HTUMAPGradientArgs(NamedTuple):
-    """Gradient arguments for Heavy-Tailed UMAP."""
+    """Parameters for the heavy-tailed UMAP gradient.
+
+    For squared distance ``d2`` and ``w = (1 + b * d2 / a) ** -a``, the attractive
+    cost is ``-log(w)`` and the repulsive cost is ``-gamma * log(1.001 - w)``.
+    """
 
     a: float
     b_div_a: float
@@ -19,6 +23,7 @@ class HTUMAPGradientArgs(NamedTuple):
     ma: float
     b: float
     mba2: float
+    gamma: float = 1.0
 
 
 def htumap_grad_coeff_attr(d2: float, grad_args: HTUMAPGradientArgs) -> float:
@@ -37,7 +42,7 @@ def htumap_grad_coeff_rep(d2: float, grad_args: HTUMAPGradientArgs) -> float:
     b2 = 2.0 * grad_args.b
 
     w = pow(1.0 + ba * d2, ma)
-    return b2 * pow(w, a1a) / (1.001 - w)
+    return grad_args.gamma * b2 * pow(w, a1a) / (1.001 - w)
 
 
 class HTUMAP(CustomGradientUMAP):
@@ -54,6 +59,7 @@ class HTUMAP(CustomGradientUMAP):
             ma=-1.0 * a,
             b=b,
             mba2=-2.0 * b * a,
+            gamma=self.repulsion_strength,
         )
 
     def __init__(self, **kwargs):

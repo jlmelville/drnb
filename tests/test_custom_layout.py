@@ -6,6 +6,7 @@ import pytest
 from drnb.embed.pipeline import embed
 from drnb.embed.umap.htumap import HTUMAP, htumap_grad_coeff_attr
 from drnb.embed.umap.negtsne import NegTSNE, negtsne_epoch_func
+from drnb.embed.umap.pacumap import PacUMAP
 from drnb.rng import setup_rng
 
 
@@ -47,6 +48,31 @@ def test_heavy_tail_attraction_uses_precision():
     descent = (loss(r - h) - loss(r + h)) / (2 * h)
     step = htumap_grad_coeff_attr(r**2, model.get_gradient_args()) * r
     assert step == pytest.approx(descent, rel=1e-8)
+
+
+@pytest.mark.parametrize("layout", [HTUMAP, PacUMAP])
+def test_repulsion_strength_scales_only_the_repulsive_gradient(layout):
+    x = np.random.default_rng(22).normal(size=(12, 3))
+    a, b = 0.5, 2.0
+    model = layout(
+        a=a, b=b, n_neighbors=3, random_state=7, init="random", n_jobs=1, n_epochs=1
+    ).fit(x)
+
+    def repulsive_loss(distance):
+        if layout is HTUMAP:
+            w = (1 + b / a * distance**2) ** -a
+            return -np.log(1.001 - w)
+        return 1 / (2 + distance**2)
+
+    r, h = 2.0, 1e-5
+    descent = (repulsive_loss(r - h) - repulsive_loss(r + h)) / (2 * h)
+    attraction = model.custom_attr_func(r**2, model.get_gradient_args())
+    for strength in (1.0, 0.0, 2.5):
+        model.repulsion_strength = strength
+        args = model.get_gradient_args()
+        step = model.custom_rep_func(r**2, args) * r
+        assert step == pytest.approx(strength * descent, rel=1e-8)
+        assert model.custom_attr_func(r**2, args) == attraction
 
 
 @pytest.mark.parametrize(

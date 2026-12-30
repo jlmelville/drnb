@@ -74,9 +74,10 @@ def initialize_coords(
             raise ValueError(
                 f"Expected initial coordinates of shape {expected}, got {embedding.shape}"
             )
-        if np.unique(embedding, axis=0).shape[0] < embedding.shape[0]:
-            # Jitter duplicate starts using the typical nearest-neighbor distance.
-            dist, _ = KDTree(embedding).query(embedding, k=2)
+        distinct = np.unique(embedding, axis=0)
+        if 1 < len(distinct) < len(embedding):
+            # Measure spacing between locations even if every row has a twin.
+            dist, _ = KDTree(distinct).query(distinct, k=2)
             embedding = embedding + random_state.normal(
                 scale=0.001 * np.mean(dist[:, 1]), size=embedding.shape
             ).astype(np.float32)

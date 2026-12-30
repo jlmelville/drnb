@@ -11,17 +11,15 @@ from drnb.types import EmbedResult
 
 
 class PacUMAPGradientArgs(NamedTuple):
-    """Gradient arguments for PacUMAP.
+    """Parameters for the PacUMAP gradient.
 
-    Cost function for attraction is a / (1 + bw) where (w = 1 / (1 + d2)).
-
-    Attributes:
-        a: float: The a parameter in the attractive cost function.
-        b: float: The b parameter in the attractive cost function.
+    For squared distance ``d2`` and ``w = 1 / (1 + d2)``, the attractive cost
+    is ``a / (1 + b * w)`` and the repulsive cost is ``gamma * w / (1 + w)``.
     """
 
     a: float
     b: float
+    gamma: float = 1.0
 
 
 def pacumap_grad_coeff_attr(d2: float, grad_args: PacUMAPGradientArgs) -> float:
@@ -36,11 +34,11 @@ def pacumap_grad_coeff_attr(d2: float, grad_args: PacUMAPGradientArgs) -> float:
     return grad_coeff
 
 
-def pacumap_grad_coeff_rep(d2: float, _) -> float:
+def pacumap_grad_coeff_rep(d2: float, grad_args: PacUMAPGradientArgs) -> float:
     """Gradient coefficient for the repulsive cost function in PacUMAP."""
     w = 1 / (1 + d2)
     w1 = 1 + w
-    grad_coeff = 2.0 * w * w
+    grad_coeff = 2.0 * grad_args.gamma * w * w
     grad_coeff /= w1 * w1
     return grad_coeff
 
@@ -49,7 +47,7 @@ class PacUMAP(CustomGradientUMAP):
     """PacUMAP implementation."""
 
     def get_gradient_args(self):
-        return PacUMAPGradientArgs(a=self._a, b=self._b)
+        return PacUMAPGradientArgs(a=self._a, b=self._b, gamma=self.repulsion_strength)
 
     def __init__(self, **kwargs):
         if "anneal_lr" not in kwargs:
