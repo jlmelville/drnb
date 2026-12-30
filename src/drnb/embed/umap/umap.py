@@ -107,6 +107,23 @@ def set_layout_default(params: dict) -> None:
         params["compatibility_layout"] = True
 
 
+def _looks_like_distances(x: np.ndarray) -> bool:
+    """Recognize plausible pairwise distances when the caller omits the metric."""
+    if x.ndim != 2 or x.shape[0] != x.shape[1] or not len(x):
+        return False
+    if x.dtype.kind not in "biuf" or np.any(x.diagonal()):
+        return False
+    # Limit temporary arrays in allclose to about 64K values or one row.
+    rows = max(1, (1 << 16) // len(x))
+    for start in range(0, len(x), rows):
+        block = x[start : start + rows]
+        if not np.isfinite(block).all() or block.min() < 0:
+            return False
+        if not np.allclose(block, x.T[start : start + rows]):
+            return False
+    return True
+
+
 @dataclass
 class Umap(drnb.embed.base.Embedder):
     """Embedder for UMAP.
@@ -114,8 +131,9 @@ class Umap(drnb.embed.base.Embedder):
     The default layout uses spectral initialization and classic SGD.
     Set compatibility_layout=False for recursive initialization and Adam.
 
-    Square arrays default to precomputed distances. Pass an explicit feature
-    metric such as "euclidean" when rows and columns happen to match.
+    A square array defaults to precomputed distances only if it is finite,
+    nonnegative, approximately symmetric and has a zero diagonal. Set metric
+    explicitly for ambiguous inputs or asymmetric dissimilarities.
     A supplied precomputed_knn takes priority. UMAP handles distance matrices,
     callable metrics and metrics with metric_kwds itself, since drnb caches
     identify the input metric by name alone.
@@ -138,8 +156,12 @@ class Umap(drnb.embed.base.Embedder):
     ) -> dict:
         """Update parameters for UMAP embedding, including initialization and
         pre-computed nearest neighbors."""
-        if isinstance(x, np.ndarray) and x.ndim == 2 and x.shape[0] == x.shape[1]:
-            params.setdefault("metric", "precomputed")
+        if (
+            "metric" not in params
+            and isinstance(x, np.ndarray)
+            and _looks_like_distances(x)
+        ):
+            params["metric"] = "precomputed"
         metric = params.get("metric", "euclidean")
         n_neighbors = params.get("n_neighbors", 15)
         named_metric = (
@@ -228,9 +250,8 @@ class Umap(drnb.embed.base.Embedder):
         params = self.update_params(x, params, ctx)
         # The frozen 0.5.12 runner shares update_params but has no layout flag.
         set_layout_default(params)
-        if "random_state" in params:
-            # UMAP will complain if n_jobs is not 1 when random_state is set
-            # so just shut it up here
+        if params.get("random_state") is not None:
+            # Seeded UMAP fits run serially.
             params["n_jobs"] = 1
 
         log.info("Running UMAP")
