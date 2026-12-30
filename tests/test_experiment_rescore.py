@@ -1,5 +1,6 @@
 """Adding evaluations must keep the exact fit and scores that were saved."""
 
+from typing import assert_type
 from unittest.mock import patch
 
 import numpy as np
@@ -11,6 +12,7 @@ from drnb.eval.rpc import random_pair_correl_eval
 from drnb.eval.rte import RandomTripletEval, random_triplet_eval
 from drnb.experiment import Experiment, merge_experiments, read_experiment
 from drnb.io.pipeline import create_data_pipeline
+from drnb.types import PipelineResult
 
 
 @pytest.fixture
@@ -64,6 +66,7 @@ def test_add_score_on_reopen(rows, tmp_path, monkeypatch, route):
         score.assert_called_once()
 
     result = saved.result("randproj", "toy")
+    assert_type(result, PipelineResult)
     np.testing.assert_array_equal(result["coords"], original["coords"])
     assert result["version_info"] == original["version_info"]
     old, added = result["evaluations"]
@@ -189,3 +192,33 @@ def test_missing_signature_cannot_certify_an_addition(rows):
     exp.add_evaluations("rte")
     exp.save("copy")
     assert read_experiment("copy").status().iloc[0, 0] == "stale"
+
+
+def test_unrecorded_fit_requires_save_before_reuse(rows):
+    exp = Experiment(name="trial", datasets=["toy"])
+    exp.add_method("pca")
+    supplied = np.ones((len(rows), 2))
+    exp.results["pca"] = {"toy": {"coords": supplied}}
+
+    # Only an explicit save associates supplied coordinates with the settings.
+    assert exp.status().iloc[0, 0] == "stale"
+    exp.save("accepted")
+    assert exp.status().iloc[0, 0] == "completed"
+    with patch.object(EmbedderPipeline, "run", side_effect=AssertionError("refit")):
+        exp.run()
+    np.testing.assert_array_equal(
+        read_experiment("accepted").result("pca", "toy")["coords"], supplied
+    )
+
+
+def test_missing_saved_signature_requires_a_refit_even_after_save(rows):
+    fit([])
+    exp = read_experiment("original")
+    del exp.run_info["randproj"]["toy"]["signature"]
+    exp.result("randproj", "toy")["coords"][:] = 0
+    exp.save()
+    saved = read_experiment("original")
+    assert saved.status().iloc[0, 0] == "stale"
+    saved.run()
+    assert saved.status().iloc[0, 0] == "completed"
+    assert saved.result("randproj", "toy")["coords"].any()

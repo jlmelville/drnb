@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import NamedTuple, override
 
 import numpy as np
 
@@ -53,6 +53,7 @@ def negumap_grad_coeff_rep(d2: float, grad_args: NegUmapGradientArgs) -> float:
 class NegUMAP(CustomGradientUMAP):
     """NegUMAP implementation."""
 
+    @override
     def get_gradient_args(self):
         return NegUmapGradientArgs(a=self._a, b=self._b, gamma=self.repulsion_strength)
 
@@ -72,6 +73,7 @@ class NegUMAP(CustomGradientUMAP):
 class NegUmap(drnb.embed.umap.Umap):
     """Embedder for NegUMAP."""
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

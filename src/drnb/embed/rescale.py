@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import override
 
 import numpy as np
 
@@ -19,6 +20,7 @@ class Rescale(drnb.embed.base.Embedder):
     max_coord: float = 10.0
     noise: float = 0.0
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
@@ -43,6 +45,7 @@ class TsneRescale(drnb.embed.base.Embedder):
     target_std: float = 1e-4
     noise: float = 0.0
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

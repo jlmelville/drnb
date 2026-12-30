@@ -1,6 +1,6 @@
 import math
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, override
 
 import numba
 import numpy as np
@@ -178,6 +178,7 @@ class Spacemap(drnb.embed.base.Embedder):
 
     precomputed_init: np.ndarray | None = None
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,9 +34,9 @@ class FileEmbedExporter:
         file_exporter = FileExporter(**kwargs)
         return cls(file_exporter=file_exporter)
 
-    def export(self, name: str, embedded: dict | np.ndarray):
+    def export(self, name: str, embedded: Mapping | np.ndarray):
         """Export the embedded data."""
-        if isinstance(embedded, dict):
+        if isinstance(embedded, Mapping):
             coords = embedded["coords"]
             exporter = self.file_exporter
             check_export_name(
@@ -47,7 +48,7 @@ class FileEmbedExporter:
         self.file_exporter.export(name, coords)
 
     def export_extra(
-        self, name: str, embedded: dict, suffix: str | list[str] | None = None
+        self, name: str, embedded: Mapping, suffix: str | list[str] | None = None
     ):
         """Export extra data from the `embedded` dict."""
         if suffix is None:

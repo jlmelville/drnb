@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from typing import override
 
 import numpy as np
 import pandas as pd
@@ -249,6 +250,7 @@ class LabelPreservationEval(EmbeddingEval):
         _validate_sizes(sizes)
         return sizes
 
+    @override
     def requires(self):
         return {
             "name": "neighbors",
@@ -285,6 +287,7 @@ class LabelPreservationEval(EmbeddingEval):
             self._sizes,
         )
 
+    @override
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> EvalResults:

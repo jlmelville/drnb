@@ -9,7 +9,7 @@ import tempfile
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, NoReturn, override
 
 import numpy as np
 from drnb_plugin_sdk import (
@@ -109,6 +109,7 @@ class ExternalEmbedder(Embedder):
     precomputed_init: np.ndarray | None = None
     use_sandbox_copies: bool | None = None
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

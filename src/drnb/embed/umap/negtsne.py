@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import NamedTuple, override
 
 import numpy as np
 from numba import prange
@@ -119,6 +119,7 @@ def negtsne_epoch_func(
 class NegTSNE(CustomGradientUMAP):
     """Neg-t-SNE implementation."""
 
+    @override
     def get_gradient_args(self):
         return NegTsneGradientArgs(
             z_bar=np.float32(self.repulsion_strength), gamma=np.float32(0)
@@ -139,6 +140,7 @@ class NegTSNE(CustomGradientUMAP):
 class NegTsne(drnb.embed.umap.Umap):
     """Embedder for Neg-t-SNE."""
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

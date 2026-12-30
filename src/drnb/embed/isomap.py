@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import override
 
 import numpy as np
 import sklearn.manifold
@@ -12,6 +13,7 @@ from drnb.types import EmbedResult
 class Isomap(drnb.embed.base.Embedder):
     """Embed the data using Isomap."""
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

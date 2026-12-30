@@ -26,6 +26,7 @@ MANIFEST_JSON = "manifest.json"
 RUN_STATUS_COMPLETED = "completed"
 RUN_STATUS_MISSING = "missing"
 RUN_STATUS_PARTIAL_EVALS = "evals_partial"
+RUN_STATUS_STALE = "stale"
 
 
 def matches_prepared_input(

@@ -10,7 +10,7 @@ from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.plot.scale.lid import ColorByLid
 from drnb.plot.util import plot_axes
-from drnb.types import EmbedResult
+from drnb.types import EmbeddingInput
 
 
 @dataclass
@@ -36,7 +36,7 @@ class LidHistogram:
 
     def plot(
         self,
-        embedding_result: EmbedResult,
+        embedding_result: EmbeddingInput,
         data: np.ndarray | None = None,
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,

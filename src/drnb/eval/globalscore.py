@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import override
 
 import numpy as np
 from scipy.linalg import orth
@@ -13,6 +14,7 @@ from .base import EmbeddingEval, EvalResult
 class GlobalScore(EmbeddingEval):
     """Compare linear reconstruction from an embedding with PCA (see global_score)."""
 
+    @override
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> EvalResult:

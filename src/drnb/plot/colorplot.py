@@ -1,17 +1,16 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 
 import numpy as np
 
 from drnb.embed import get_coords
 from drnb.plot.common import plot_embedding, plot_interactive
-from drnb.types import EmbedResult
+from drnb.types import EmbeddingInput
 
 
 def plot_color(
-    embed_result: EmbedResult | dict[str, Any],
+    embed_result: EmbeddingInput,
     values: np.ndarray | Sequence[float],
     *,
     backend: str = "seaborn",

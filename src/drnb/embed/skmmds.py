@@ -10,7 +10,7 @@ the same shuffled order is used throughout the fit.
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, override
 
 import matplotlib.pyplot as plt
 import numba
@@ -436,6 +436,7 @@ def _glcmmds_nbrs(
 class Lcmmds(InitMixin, KNNMixin, drnb.embed.base.Embedder):
     """Log-cosh Metric MMDS"""
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
@@ -564,6 +565,7 @@ class Skmmds(InitMixin, KNNMixin, drnb.embed.base.Embedder):
     Fit the distances of both nearest neighbors and sampled pairs.
     """
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
@@ -795,6 +797,7 @@ class Sikmmds(InitMixin, KNNMixin, drnb.embed.base.Embedder):
     is a lower bound, so only pairs that are too close repel each other.
     """
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
@@ -1315,6 +1318,7 @@ def _rskmmds_non_nbrs(
 class Rsikmmds(InitMixin, KNNMixin, drnb.embed.base.Embedder):
     """Radius Stochastic Isometric k-Metric Multidimensional Scaling"""
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
@@ -1446,6 +1450,7 @@ def _mrsikmmds_non_nbrs(
 class Mrsikmmds(InitMixin, KNNMixin, drnb.embed.base.Embedder):
     """Multi-Radius Stochastic Isometric k-Metric Multidimensional Scaling"""
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 import numpy as np
 
@@ -190,6 +191,7 @@ class UndirectedNbrPreservationEval(_NeighborEval):
             y_nbrs=y_nbrs,
         )
 
+    @override
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> EvalResults:

@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import override
 
 import numpy as np
 
@@ -30,6 +31,7 @@ class RandomTripletEval(TripletEval):
         metric: Input distance metric. Embedding distances are Euclidean.
     """
 
+    @override
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> EvalResult:

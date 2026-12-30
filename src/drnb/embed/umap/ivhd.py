@@ -1,6 +1,6 @@
 import math
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import NamedTuple, override
 
 import numpy as np
 
@@ -44,6 +44,7 @@ def ivhd_grad_coeff_rep(d2: float, grad_args: IvhdGradientArgs) -> float:
 class IVHD(CustomGradientUMAP):
     """IVHD implementation."""
 
+    @override
     def get_gradient_args(self):
         return IvhdGradientArgs(
             gamma=self.repulsion_strength,
@@ -70,6 +71,7 @@ class IVHD(CustomGradientUMAP):
 class Ivhd(drnb.embed.umap.Umap):
     """Embedder for IVHD."""
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

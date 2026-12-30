@@ -69,6 +69,9 @@ jobs:
           mkdir -p "${DRNB_HOME}"
           uv run --locked pytest
 
+      - name: Replay the introductory notebooks and resume after restart
+        run: uv run --locked pytest integration/test_walkthrough.py
+
   sdk-workspaces:
     name: SDK / ${{ matrix.name }}
     runs-on: ubuntu-26.04
@@ -118,9 +121,24 @@ jobs:
       - name: Install Python
         run: uv python install "${PYTHON_VERSION}"
 
-      - name: Check lockfile
-        working-directory: ${{ matrix.workspace }}
-        run: uv lock --check
+      - name: Check SDK and dependent plugin locks
+        env:
+          SDK: ${{ matrix.workspace }}
+        shell: python3 {0}
+        run: |
+          import os
+          import subprocess
+          import tomllib
+          from pathlib import Path
+
+          sdk = Path(os.environ["SDK"])
+          check = ["uv", "lock", "--check", "--python", os.environ["PYTHON_VERSION"]]
+          subprocess.run(check, cwd=sdk, check=True)
+          for manifest in sorted(Path().glob("*plugins/*/pyproject.toml")):
+              sources = tomllib.loads(manifest.read_text())["tool"]["uv"]["sources"]
+              if sdk.name in sources:
+                  print(f"Checking {manifest.parent}", flush=True)
+                  subprocess.run(check, cwd=manifest.parent, check=True)
 
       - name: Sync SDK environment
         working-directory: ${{ matrix.workspace }}
@@ -131,10 +149,11 @@ jobs:
         working-directory: ${{ matrix.workspace }}
         run: uv run --locked --extra dev pytest
 
-      - name: Nearest-neighbor SDK import smoke
+      - name: Test nearest-neighbor SDK through the host
         if: matrix.kind == 'nearest-neighbor'
-        working-directory: ${{ matrix.workspace }}
-        run: uv run --locked --extra dev python -c "import drnb_nn_plugin_sdk; print(drnb_nn_plugin_sdk.NN_PLUGIN_PROTOCOL_VERSION)"
+        env:
+          DRNB_TEST_NN_SDK_PYTHON: ${{ github.workspace }}/${{ matrix.workspace }}/.venv/bin/python
+        run: uv run --locked --python "${PYTHON_313}" pytest tests/test_nnplugins_external.py::test_neighbor_sdk_round_trip
 
   plugin-workspaces:
     name: Plugin / ${{ matrix.name }}
@@ -188,10 +207,6 @@ jobs:
 
       - name: Install Python
         run: uv python install "${PYTHON_VERSION}"
-
-      - name: Check lockfile
-        working-directory: ${{ matrix.workspace }}
-        run: uv lock --check
 
       - name: Sync plugin environment
         working-directory: ${{ matrix.workspace }}

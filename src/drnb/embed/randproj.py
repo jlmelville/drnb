@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import override
 
 import numpy as np
 import sklearn.random_projection
@@ -13,6 +14,7 @@ from drnb.types import EmbedResult
 class RandProj(drnb.embed.base.Embedder):
     """Sparse Random Projection embedder."""
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

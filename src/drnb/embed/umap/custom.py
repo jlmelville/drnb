@@ -1,7 +1,7 @@
 import abc
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, override
 
 import numba
 import numpy as np
@@ -390,6 +390,7 @@ class CustomGradientUMAP(umap.UMAP, abc.ABC):
         """Return a custom class (usually a NamedTuple) that contains the parameters
         needed for the custom gradient functions."""
 
+    @override
     def _validate_parameters(self):
         super()._validate_parameters()
         if self.transform_mode == "graph":
@@ -401,6 +402,7 @@ class CustomGradientUMAP(umap.UMAP, abc.ABC):
         if not self._compatibility_layout:
             raise ValueError("Custom UMAP implements only the classic SGD layout")
 
+    @override
     def _fit_embed_data(self, X, n_epochs, init, random_state, **_):
         grad_args = self.get_gradient_args()
         return simplicial_set_embedding(
@@ -455,6 +457,7 @@ def umap_grad_coeff_rep(dist_squared: float, grad_args: UmapGradientArgs) -> flo
 class UMAP(CustomGradientUMAP):
     """Use standard UMAP forces with drnb's negative sampling stream."""
 
+    @override
     def get_gradient_args(self):
         return UmapGradientArgs(a=self._a, b=self._b, gamma=self.repulsion_strength)
 
@@ -476,6 +479,7 @@ class Umap(drnb.embed.umap.Umap):
         drnb_init: str - method for initializing UMAP
     """
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
@@ -497,6 +501,7 @@ class CustomUmap(drnb.embed.umap.Umap):
     ctor: drnb.embed.umap.Umap | None = None
     embedder_name: str = "CustomUmap"
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

@@ -12,12 +12,11 @@ from drnb.eval.factory import create_evaluators
 from drnb.experiment.common import (
     EXPERIMENT_FORMAT_VERSION,
     RUN_STATUS_COMPLETED,
-    RUN_STATUS_MISSING,
+    RUN_STATUS_STALE,
     check_experiment_method,
     expected_eval_labels,
     expected_eval_labels_from_evaluators,
     json_safe,
-    matches_prepared_input,
     merge_evaluations,
     method_from_manifest,
     method_to_manifest,
@@ -48,10 +47,15 @@ from drnb.experiment.report import (
 from drnb.experiment.report import (
     to_df as to_df_report,
 )
-from drnb.experiment.runner import result_progress, run_missing_evaluations
+from drnb.experiment.runner import (
+    result_progress,
+    resume_decision,
+    run_missing_evaluations,
+)
 from drnb.io.dataset import prepared_input_digest
 from drnb.log import log
 from drnb.plot.themes import ThemeSpec
+from drnb.types import PipelineResult
 from drnb.util import dts_to_str
 
 if TYPE_CHECKING:
@@ -209,45 +213,39 @@ class Experiment:
         for method, method_name in self.methods:
             pipeline = None
             method_results = self.results.setdefault(method_name, {})
-            signature, compatible = resume_signatures(
-                method, self.evaluations, self.run_info.get(method_name, {})
-            )
+            records = self.run_info.get(method_name, {})
+            signature, compatible = resume_signatures(method, self.evaluations, records)
             for dataset in self.datasets:
-                run_record = self.run_info.get(method_name, {}).get(dataset)
                 existing = method_results.get(dataset)
                 if isinstance(existing, LazyResult):
                     existing = existing.for_resume()
-                status, _, _, missing = result_progress(existing, expected_labels)
-                prior_sig = run_record.get("signature") if run_record else None
-                ctx = existing.get("context") if existing else None
-                if matches_prepared_input(ctx, digests) is False:
+                decision = resume_decision(
+                    existing, records.get(dataset), compatible, expected_labels, digests
+                )
+                if decision.action in ("warn", "stop"):
                     message = (
                         f"Prepared input changed for {method_name!r} on {dataset!r}. "
                         "The saved fit is unchanged. Restore the original dataset "
                         "or start a new experiment."
                     )
-                    if status == RUN_STATUS_COMPLETED and prior_sig in compatible:
-                        log.warning(message)
-                        continue
-                    raise ValueError(message)
+                    if decision.action == "stop":
+                        raise ValueError(message)
+                    log.warning(message)
+                    continue
 
-                if (
-                    existing is not None
-                    and status != RUN_STATUS_MISSING
-                    and prior_sig in compatible
-                ):
-                    if status == RUN_STATUS_COMPLETED:
-                        log.info(
-                            "Skipping %s on %s (already completed)",
-                            method_name,
-                            dataset,
-                        )
-                        continue
+                if decision.action == "skip":
+                    log.info(
+                        "Skipping %s on %s (already completed)", method_name, dataset
+                    )
+                    continue
+
+                if decision.action == "score":
+                    assert existing is not None
                     log.info(
                         "Reusing coordinates for %s on %s to compute %d missing scores",
                         method_name,
                         dataset,
-                        len(missing),
+                        len(decision.missing),
                     )
                     if isinstance(existing, LazyResult):
                         existing = existing.materialize()
@@ -255,19 +253,20 @@ class Experiment:
                         evaluators,
                         dataset,
                         existing.copy(),
-                        missing,
+                        decision.missing,
                         expected_labels,
                         drnb_home=self.drnb_home,
                     )
                 else:
-                    if prior_sig is not None and prior_sig not in compatible:
+                    if decision.status == RUN_STATUS_STALE:
                         log.info(
-                            "Rerunning %s on %s due to changed settings",
+                            "Rerunning %s on %s due to changed or unknown settings",
                             method_name,
                             dataset,
                         )
                     # Only a fit needs the embedding implementation. Its home can
                     # differ from the source of saved coordinates after a merge.
+                    ctx = existing.get("context") if existing else None
                     if ctx is not None and ctx.input_digest is not None:
                         prepared_input_digest(
                             dataset, self.drnb_home, expected=ctx.input_digest
@@ -473,16 +472,18 @@ class Experiment:
         """Show the state of each fit with datasets as rows and methods as columns.
 
         A partial score count means run() can fill in missing scores. A stale
-        fit has settings that no longer match the current method. Check the
+        fit has changed or unrecorded settings and will be refitted. A known
+        input change takes precedence, even if an array is missing. Check the
         source data before resuming a fit marked "input changed".
         """
         return status_report(self)
 
-    def result(self, method: str, dataset: str) -> dict:
+    def result(self, method: str, dataset: str) -> PipelineResult:
         """Return one complete pipeline result, loading only that run if saved.
 
-        For example, plot_interactive(exp.result("umap", "iris")). Edits to this
-        dictionary are included in the next save().
+        The returned dictionary includes coords. Check for evaluations before
+        using scores on an unscored fit. Edits are included in the next save().
+        For a table that leaves the coordinates on disk, use select().to_df().
         """
         try:
             result = self.results[method][dataset]
@@ -521,11 +522,28 @@ class Experiment:
 
         Examples
         --------
-        Compare two methods on one dataset, then retrieve a single result.
+        With Iris prepared in DRNB_HOME, run a fresh experiment. Reopen it
+        and read the scores before loading the coordinates for one method.
 
-            rows = exp.select(datasets="iris", methods=["pca", "umap"])
-            fig, axes = plot_grid(rows, metrics="nnp-15")
-            result = rows["iris"]["umap"]
+        >>> from drnb.experiment import Experiment, read_experiment
+        >>> exp = Experiment(datasets=["iris"], evaluations=["gs"])
+        >>> exp.add_method("pca")
+        >>> exp.add_method("randproj", params={"random_state": 42})
+        >>> exp.run()
+        >>> saved = read_experiment(exp.name)
+        >>> rows = saved.select(datasets="iris", methods=["pca", "randproj"])
+        >>> list(rows.to_df().columns)
+        [('pca', 'Global Score Evaluation'), ('randproj', 'Global Score Evaluation')]
+        >>> saved.result("pca", "iris")["coords"].shape
+        (150, 2)
+
+        Plotting both panels loads the coordinates for both methods. Use
+        the score label from the table when choosing a metric to show.
+
+        >>> from drnb.plot import plot_grid
+        >>> fig, axes = plot_grid(rows, metrics="Global Score Evaluation")
+        >>> axes.shape
+        (1, 2)
         """
         return select_results(self, datasets, methods)
 

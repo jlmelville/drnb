@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import NamedTuple, override
 
 import numpy as np
 
@@ -46,6 +46,7 @@ def pacumap_grad_coeff_rep(d2: float, grad_args: PacUMAPGradientArgs) -> float:
 class PacUMAP(CustomGradientUMAP):
     """PacUMAP implementation."""
 
+    @override
     def get_gradient_args(self):
         return PacUMAPGradientArgs(a=self._a, b=self._b, gamma=self.repulsion_strength)
 
@@ -68,6 +69,7 @@ class PacUMAP(CustomGradientUMAP):
 class Pacumap(drnb.embed.umap.Umap):
     """Embedder for PacUMAP."""
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

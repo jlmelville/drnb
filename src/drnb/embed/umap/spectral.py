@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import override
 
 import numpy as np
 
@@ -16,6 +17,7 @@ class UmapSpectral(drnb.embed.base.Embedder):
 
     use_precomputed_knn: bool = True
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
@@ -40,6 +42,7 @@ class BinaryGraphSpectral(drnb.embed.base.Embedder):
 
     use_precomputed_knn: bool = True
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

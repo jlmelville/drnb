@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Any, cast
+from typing import Any, cast, override
 
 import numpy as np
 import pynndescent
@@ -244,6 +244,7 @@ class Umap(drnb.embed.base.Embedder):
 
         return params
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

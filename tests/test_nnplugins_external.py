@@ -1,6 +1,6 @@
 import logging
+import os
 import sys
-import textwrap
 from pathlib import Path
 
 import numpy as np
@@ -22,47 +22,12 @@ def _failing_spec(tmp_path: Path) -> NNPluginSpec:
 
 
 def _success_spec(tmp_path: Path) -> NNPluginSpec:
-    script_path = tmp_path / "nn_plugin_stub.py"
-    script_path.write_text(
-        textwrap.dedent(
-            """\
-            import argparse
-            import json
-            from pathlib import Path
-            import sys
-
-            import numpy as np
-
-            parser = argparse.ArgumentParser()
-            parser.add_argument("--method")
-            parser.add_argument("--request", required=True)
-            args = parser.parse_args()
-
-            request = json.loads(Path(args.request).read_text(encoding="utf-8"))
-            result_path = Path(request["output"]["result_path"])
-            response_path = Path(request["output"]["response_path"])
-            result_path.parent.mkdir(parents=True, exist_ok=True)
-
-            x = np.load(request["input"]["x_path"], allow_pickle=False)
-            n_neighbors = int(request["n_neighbors"])
-            distances = np.linalg.norm(x[:, None] - x[None, :], axis=-1)
-            idx = distances.argsort(axis=1)[:, :n_neighbors]
-            dist = np.take_along_axis(distances, idx, axis=1)
-            np.savez(result_path, idx=idx, dist=dist)
-
-            response = {"ok": True, "result_npz": str(result_path)}
-            response_path.write_text(json.dumps(response), encoding="utf-8")
-
-            print("plugin stdout")
-            print("plugin stderr", file=sys.stderr)
-            """
-        ),
-        encoding="utf-8",
-    )
+    # CI runs the same host against each SDK's isolated interpreter.
+    python = os.environ.get("DRNB_TEST_NN_SDK_PYTHON", sys.executable)
     return NNPluginSpec(
         method="demo",
         plugin_dir=tmp_path,
-        runner=[sys.executable, str(script_path)],
+        runner=[python, str(Path(__file__).with_name("nn_plugin_stub.py"))],
     )
 
 
@@ -132,6 +97,19 @@ def test_plugin_failure_can_be_quiet(tmp_path, monkeypatch, caplog):
     assert stderr_logs
     assert all(record.levelno == logging.INFO for record in stderr_logs)
     assert not workspace.exists()
+
+
+def test_neighbor_sdk_round_trip(tmp_path):
+    graph = run_external_neighbors(
+        method="demo",
+        spec=_success_spec(tmp_path),
+        data=np.array([[0], [1], [4]], dtype=np.float32),
+        n_neighbors=2,
+        metric="euclidean",
+        params={},
+    )
+    np.testing.assert_array_equal(graph.idx, [[0, 1], [1, 0], [2, 1]])
+    np.testing.assert_array_equal(graph.require_distances(), [[0, 1], [0, 1], [0, 3]])
 
 
 def test_neighbor_runner_reads_the_selected_feature_folder(tmp_path, monkeypatch):

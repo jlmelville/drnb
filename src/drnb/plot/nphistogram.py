@@ -10,7 +10,7 @@ from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.eval.nbrpres import NbrPreservationEval
 from drnb.plot.util import plot_axes, preservation_bins
-from drnb.types import EmbedResult
+from drnb.types import EmbeddingInput
 
 
 @dataclass
@@ -37,7 +37,7 @@ class NbrPreservationHistogram:
 
     def plot(
         self,
-        embedding_result: EmbedResult,
+        embedding_result: EmbeddingInput,
         data: np.ndarray | None = None,
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,

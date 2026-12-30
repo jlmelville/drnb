@@ -47,11 +47,16 @@ def install(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_host_and_plugins_use_editable_sdks():
+    # The CI job for each SDK finds dependent plugins by their local source name.
+    sdks = {p.parent.name: p.parent for p in ROOT.glob("*plugin-sdks/*/pyproject.toml")}
     for manifest in [ROOT / "pyproject.toml", *ROOT.glob("*plugins/*/pyproject.toml")]:
         sources = tomllib.loads(manifest.read_text())["tool"]["uv"]["sources"]
-        for name, source in sources.items():
-            if "-plugin-sdk-" in name:
-                assert source.get("editable") is True, (manifest, name)
+        names = [name for name in sources if "-plugin-sdk-" in name]
+        assert names, f"No local SDK for {manifest}"
+        for name in names:
+            source = sources[name]
+            assert source.get("editable") is True, (manifest, name)
+            assert (manifest.parent / source["path"]).resolve() == sdks[name]
 
 
 def test_default_sync_is_locked_and_plugin_failures_are_optional(repo):

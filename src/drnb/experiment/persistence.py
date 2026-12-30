@@ -241,7 +241,7 @@ class Checkpoint:
             shutil.rmtree(path)
         return path
 
-    def write(self, method: str, dataset: str, result: dict) -> Path:
+    def write(self, method: str, dataset: str, result: Mapping[str, Any]) -> Path:
         path = self._destination(method, dataset)
         _write_result_shard(path, result)
         return path.relative_to(self.directory)
@@ -401,8 +401,8 @@ class LazyResult(Mapping[str, Any]):
             coords.get("type") != "npz" or (self.shard_dir / coords["file"]).is_file()
         )
 
-    def for_resume(self) -> LazyResult | dict | None:
-        """Check stored arrays without retaining them just to skip a task."""
+    def for_resume(self, *, verify_arrays: bool = True) -> LazyResult | dict | None:
+        """Check file availability. Only a run verifies changed archives by reading them."""
         try:
             entries = self._entries
         except FileNotFoundError:
@@ -415,7 +415,7 @@ class LazyResult(Mapping[str, Any]):
             except FileNotFoundError:
                 # A refit still has to match the input rows in the surviving index.
                 return {"context": self.get("context")}
-            if entry.get("stat") != current:
+            if verify_arrays and entry.get("stat") != current:
                 # Check a changed or legacy archive with the normal reader. Keep
                 # the hint in memory so a second resume needs only a stat.
                 self._read_entry(entry)
@@ -471,7 +471,7 @@ def has_coordinates(result: Mapping[str, Any]) -> bool:
     return "coords" in result
 
 
-def _write_result_shard(shard_dir_path: Path, embed_result: dict) -> None:
+def _write_result_shard(shard_dir_path: Path, embed_result: Mapping[str, Any]) -> None:
     shard_dir_path.mkdir(parents=True)
 
     entries: dict[str, dict] = {}

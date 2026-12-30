@@ -10,7 +10,7 @@ from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.eval.rte import RandomTripletEval
 from drnb.plot.util import plot_axes, preservation_bins
-from drnb.types import DEFAULT_TRIPLET_STATE, EmbedResult, TripletRandomState
+from drnb.types import DEFAULT_TRIPLET_STATE, EmbeddingInput, TripletRandomState
 
 
 @dataclass
@@ -42,7 +42,7 @@ class RandomTripletHistogram:
 
     def plot(
         self,
-        embedding_result: EmbedResult,
+        embedding_result: EmbeddingInput,
         data: np.ndarray | None = None,
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,

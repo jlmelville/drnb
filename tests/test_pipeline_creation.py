@@ -1,8 +1,11 @@
+from typing import assert_type, override
+
 import numpy as np
 import pytest
 from scipy.spatial.distance import pdist
 
 from drnb.embed import check_embed_method, embedder, get_coords, get_embedder_name
+from drnb.embed.base import Embedder
 from drnb.embed.factory import create_embedder
 from drnb.embed.pca import Pca
 from drnb.embed.pipeline import (
@@ -18,6 +21,7 @@ from drnb.eval.nbrpres import NbrPreservationEval
 from drnb.eval.rpc import RandomPairCorrelEval
 from drnb.eval.rte import RandomTripletEval
 from drnb.plugins.external import ExternalEmbedder
+from drnb.types import PipelineResult
 
 
 @pytest.mark.parametrize(
@@ -111,6 +115,25 @@ def test_standard_pipeline_applies_override(method, tmp_path, monkeypatch):
     coords = get_coords(pipeline.embedder.embed(x))
     assert pipeline.embedder.params == {"whiten": True}
     np.testing.assert_allclose(np.cov(coords, rowvar=False), np.eye(2), atol=1e-12)
+
+
+def test_pipeline_uses_tuple_coordinates_without_changing_the_raw_embedder(tmp_path):
+    class WithExtra(Embedder):
+        @override
+        def embed_impl(self, x, params, ctx=None):
+            return x[:, :2], {"iterations": 3}
+
+    data = np.arange(12).reshape(4, 3)
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", data)
+    pipeline = create_pipeline(
+        WithExtra, data_config={"drnb_home": tmp_path}, plot=False
+    )
+    result = pipeline.run("toy")
+    np.testing.assert_array_equal(result["coords"], data[:, :2])
+    assert "evaluations" not in result
+    raw = WithExtra().embed(data)
+    assert isinstance(raw, tuple) and raw[1] == {"iterations": 3}
 
 
 def test_in_place_pca_preserves_the_features_used_for_scoring(tmp_path):
@@ -376,6 +399,8 @@ def test_standard_run_keeps_the_embedding_and_standard_eval_returns_its_scores(
     result = standard_run(
         "pca", "toy", params={"whiten": True}, extra_eval="gs", extra_plot=False
     )
+    assert_type(result, PipelineResult)
+    assert_type(result["coords"], np.ndarray)
     assert result["context"].dataset_name == "toy"
     np.testing.assert_allclose(
         np.cov(result["coords"], rowvar=False), np.eye(2), atol=1e-12

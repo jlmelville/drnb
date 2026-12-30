@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import NamedTuple, override
 
 import numpy as np
 
@@ -48,6 +48,7 @@ def htumap_grad_coeff_rep(d2: float, grad_args: HTUMAPGradientArgs) -> float:
 class HTUMAP(CustomGradientUMAP):
     """Heavy-Tailed UMAP implementation."""
 
+    @override
     def get_gradient_args(self):
         a = self._a
         b = self._b
@@ -80,6 +81,7 @@ class HTUMAP(CustomGradientUMAP):
 class Htumap(drnb.embed.umap.Umap):
     """Embedder for HT-UMAP."""
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
@@ -129,6 +131,7 @@ def htnegumap_grad_coeff_rep(d2: float, grad_args: HTNegUMAPGradientArgs) -> flo
 class HTNegUMAP(CustomGradientUMAP):
     """Heavy-Tailed NegUMAP implementation."""
 
+    @override
     def get_gradient_args(self):
         return HTNegUMAPGradientArgs(
             a=self._a,
@@ -154,6 +157,7 @@ class HTNegUMAP(CustomGradientUMAP):
 class Htnegumap(drnb.embed.umap.Umap):
     """Embedder for HT-NegUMAP."""
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

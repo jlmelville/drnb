@@ -222,8 +222,12 @@ def plot_embedding(
 
     Examples
     --------
+    >>> import numpy as np
+    >>> from drnb.plot import plot_embedding
     >>> xy = np.array([[0, 0], [1, 0], [0, 1]])
     >>> ax = plot_embedding(xy, labels=np.array(["A", "B", "B"]), theme="paper")
+    >>> [text.get_text() for text in ax.get_legend().get_texts()]
+    ['A', 'B']
     """
     from drnb.plot.seaborn import SeabornPlotter
 
@@ -360,8 +364,12 @@ def plot_interactive(
 
     Examples
     --------
+    >>> import numpy as np
+    >>> from drnb.plot import plot_interactive
     >>> xy = np.array([[0, 0], [1, 0], [0, 1]])
     >>> fig = plot_interactive(xy, labels=np.array(["A", "B", "B"]))
+    >>> [trace.name for trace in fig.data]
+    ['A', 'B']
     """
     from drnb.plot.plotly import PlotlyPlotter
 
@@ -559,6 +567,8 @@ def plot_grid(
     To see the original orientation of two coordinate arrays, turn off
     alignment.
 
+    >>> import numpy as np
+    >>> from drnb.plot import plot_grid
     >>> xy = np.array([[0, 0], [1, 0], [0, 2]])
     >>> row = {"": {"Original": xy, "Reflected": xy[:, ::-1]}}
     >>> fig, axes = plot_grid(row, align=False)

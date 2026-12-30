@@ -58,7 +58,7 @@ def test_uniform_neighborhood_survives_cache_selection(
         assert f"Uniform with {k} nonself neighbors from {source}" in caplog.text
         runs.append(coords)
     # The same seed and start used to produce identical fits for both requests.
-    assert not np.allclose(*runs)
+    assert not np.allclose(runs[0], runs[1])
 
 
 def test_csv_features_keep_their_prepared_graph(tmp_path, features, caplog):
@@ -126,6 +126,7 @@ def test_annealing_accepts_a_rescaled_start_without_a_cache(tmp_path, features, 
     )
     with caplog.at_level("INFO"):
         result = pipeline.run("toy")
+    assert isinstance(result["version_info"], list)
     assert [v["package"] for v in result["version_info"]] == [
         "scikit-learn",
         "drnb",

@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import override
 
 import numpy as np
 import sklearn.manifold
@@ -17,6 +18,7 @@ class BaseMds(drnb.embed.base.Embedder):
     precomputed_init: np.ndarray | None = None
     max_iter: int = 300
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:

@@ -86,7 +86,7 @@ def test_resume_loads_only_the_incomplete_fit(tmp_path, monkeypatch):
     exp.add_method("randproj", params={"random_state": 11})
     exp.run()
     coords = exp.result("randproj", "toy")["coords"].copy()
-    exp.result("randproj", "toy")["evaluations"] = []
+    exp.result("randproj", "toy")["evaluations"].clear()
     exp.save()
 
     reads = []
@@ -252,8 +252,10 @@ def test_missing_array_preserves_the_input_check(tmp_path, monkeypatch):
     coords.unlink()
 
     writer.run("toy", data[::-1])
+    saved = read_experiment("trial")
+    assert saved.status().loc["toy", "pca"] == "input changed"
     with pytest.raises(ValueError, match="toy"):
-        read_experiment("trial").run()
+        saved.run()
     assert not coords.exists()
     writer.run("toy", data)
     read_experiment("trial").run()
@@ -287,6 +289,8 @@ def test_resume_rejects_damaged_archives_without_replacing_them(
     damaged = coords.read_bytes()[:4] + bytes(stat.st_size - 4)
     coords.write_bytes(damaged)
     os.utime(coords, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10**10))
+    # Reporting checks file availability without opening the changed archive.
+    assert saved.status().loc["toy", "pca"] == "completed"
     with pytest.raises(BadZipFile):
         saved.run()
     assert coords.read_bytes() == damaged
@@ -689,7 +693,7 @@ def test_resume_and_replot_keep_scores_with_their_input_rows(monkeypatch, tmp_pa
     exp.run()
     result = exp.result("pca", "toy")
     coords = result["coords"].copy()
-    result["evaluations"] = []
+    result["evaluations"].clear()
     exp.save("partial")
 
     # The rows and cached triplets agree with each other but no longer with PCA.

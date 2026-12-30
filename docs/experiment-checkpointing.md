@@ -216,15 +216,20 @@ you load the array, for example with `exp.result(method, dataset)`.
   - A matching fit with missing scores runs only evaluators needed to fill the
     gaps. A multi-output evaluator can return an existing score again. The
     saved value and metadata take precedence.
-  - Missing coordinates or an incompatible or absent signature require a full
+  - A missing array or an incompatible or absent signature requires a full
     run, including the embedding.
-- Status values:
-  - `missing`: no coords stored.
-  - `evals_partial`: coords present, some evals missing (counts recorded).
-  - `completed`: coords present and all expected evals found (0/0 evals also counts as complete).
-- `status()` reports partial evaluations as `evals_partial(x/y)`. A saved fit
-  appears as `stale` when its recorded settings no longer match the request or
-  its signature is missing. The saved coordinates and scores remain readable.
+- `status()` uses the same decision as `run()`. It checks that saved arrays
+  exist without loading them. A run also verifies changed archives.
+  - `input changed` takes precedence whenever the original input is known
+    to have changed, even if a saved array is missing.
+  - `missing` means the fit or one of its saved arrays is missing.
+  - `stale` means the settings changed or the signature is unknown.
+    The existing coordinates and scores remain readable. Use `save()` to
+    associate a new fit supplied directly in `results` with the current
+    settings before running. Saving an older record with a missing signature
+    preserves that uncertainty and the next run refits it.
+  - `evals_partial(x/y)` means x of the y requested scores are available.
+  - `completed` means all requested scores are present or none were requested.
 - Each new or repaired task updates its shard and `manifest.json` immediately.
   A resume with no work leaves an unchanged manifest alone. Changes to the
   dataset or method order are saved even when every task is complete.
@@ -423,3 +428,21 @@ Saving a copy preserves the existing scores.
   }
 }
 ```
+
+## Test the introductory notebooks
+
+When changing preparation or restart behavior, run the walkthrough from the repository root.
+
+```bash
+uv run --locked pytest integration/test_walkthrough.py
+```
+
+The test runs [Iris](../notebooks/data-pipeline/iris.ipynb),
+[s1k](../notebooks/data-pipeline/s1k.ipynb) and
+[Experiments](../notebooks/basics/experiments.ipynb) in fresh local Jupyter kernels. It executes
+the code cells and the Python examples in Markdown. The optional Penguins comparison stays off.
+The test uses a temporary `DRNB_HOME` and leaves the notebooks and your saved experiments unchanged.
+
+The test checks the four fits and their scores, then removes just the Iris PCA result in that
+temporary collection. A new kernel reopens the comparison by name and fills the gap. The other
+three fits must stay untouched. Running the completed comparison again must write nothing.

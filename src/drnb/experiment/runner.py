@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any, Literal, NamedTuple
 
 import numpy as np
 
@@ -10,8 +12,10 @@ from drnb.experiment.common import (
     RUN_STATUS_COMPLETED,
     RUN_STATUS_MISSING,
     RUN_STATUS_PARTIAL_EVALS,
+    RUN_STATUS_STALE,
     eval_label_set,
     labels_for_evaluator,
+    matches_prepared_input,
     merge_eval_results_by_label,
 )
 from drnb.experiment.persistence import LazyResult, has_coordinates
@@ -19,7 +23,7 @@ from drnb.io import read_data
 
 
 def result_progress(
-    res: dict | LazyResult | None, expected_labels: list[str]
+    res: Mapping[str, Any] | None, expected_labels: list[str]
 ) -> tuple[str, int, int, set[str]]:
     expected_set = set(expected_labels)
     expected_count = len(expected_set)
@@ -33,6 +37,37 @@ def result_progress(
         return RUN_STATUS_COMPLETED, completed, expected_count, set()
     missing = expected_set - actual_labels
     return RUN_STATUS_PARTIAL_EVALS, completed, expected_count, missing
+
+
+class ResumeDecision(NamedTuple):
+    status: str
+    action: Literal["fit", "score", "skip", "warn", "stop"]
+    missing: set[str]
+
+
+def resume_decision(
+    result: dict | LazyResult | None,
+    record: dict | None,
+    compatible: set[str],
+    expected_labels: list[str],
+    digests: dict[tuple[str, Path, str], str | None],
+) -> ResumeDecision:
+    """Describe the next run without fitting, scoring or writing a checkpoint."""
+    progress, completed, expected, missing = result_progress(result, expected_labels)
+    # Only save() can associate a supplied result with the current settings.
+    matches = record is not None and record.get("signature") in compatible
+    ctx = result.get("context") if result is not None else None
+    if matches_prepared_input(ctx, digests) is False:
+        # A surviving index can identify the input even when the array is missing.
+        skip = matches and progress == RUN_STATUS_COMPLETED
+        return ResumeDecision("input changed", "warn" if skip else "stop", missing)
+    if progress == RUN_STATUS_MISSING:
+        return ResumeDecision(progress, "fit", missing)
+    if not matches:
+        return ResumeDecision(RUN_STATUS_STALE, "fit", missing)
+    if progress == RUN_STATUS_PARTIAL_EVALS:
+        return ResumeDecision(f"{progress}({completed}/{expected})", "score", missing)
+    return ResumeDecision(progress, "skip", missing)
 
 
 def run_missing_evaluations(

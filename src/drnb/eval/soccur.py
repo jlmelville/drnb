@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
 import numpy as np
 import scipy
@@ -82,6 +83,7 @@ class SOccurrenceEval(_NeighborEval):
         verbose: Whether to print verbose output.
     """
 
+    @override
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> EvalResults:

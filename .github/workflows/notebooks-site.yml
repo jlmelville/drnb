@@ -9,6 +9,7 @@ on:
       - notebooks/styles/**
       - notebooks/index.qmd
       - notebooks/articles/**
+      - scripts/check_notebook_site.py
       - scripts/optimize_site_images.py
       - .github/workflows/notebooks-site.yml
   push:
@@ -20,6 +21,7 @@ on:
       - notebooks/styles/**
       - notebooks/index.qmd
       - notebooks/articles/**
+      - scripts/check_notebook_site.py
       - scripts/optimize_site_images.py
       - .github/workflows/notebooks-site.yml
 
@@ -82,6 +84,9 @@ jobs:
 
       - name: Render notebook site
         run: quarto render notebooks
+
+      - name: Check rendered titles and local links
+        run: python3 scripts/check_notebook_site.py notebooks/_site
 
       - name: Optimize rendered images
         run: uv run --no-project scripts/optimize_site_images.py notebooks/_site --max-edge 3200

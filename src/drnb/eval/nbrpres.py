@@ -2,6 +2,7 @@ from bisect import bisect_right
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import override
 
 import numpy as np
 from numba import njit
@@ -338,6 +339,7 @@ class _NeighborEval(EmbeddingEval):
         sizes = self.n_neighbors
         return [sizes] if isinstance(sizes, int) else sizes
 
+    @override
     def requires(self) -> dict:
         if not self.use_precomputed_knn:
             return {}
@@ -484,6 +486,7 @@ class NbrPreservationEval(_NeighborEval):
             counts.update(zip(sizes, vectors, strict=True))
         return [counts[k] / k if normalize else counts[k] for k in requested]
 
+    @override
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> EvalResults:

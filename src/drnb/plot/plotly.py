@@ -28,7 +28,7 @@ from drnb.plot.color_helpers import (
 from drnb.plot.common import embedding_frame
 from drnb.plot.palette import Palette, prepare_colors
 from drnb.plot.util import DEFAULT_EQUAL_AXES, is_hex, point_style
-from drnb.types import EmbedResult
+from drnb.types import EmbeddingInput
 
 
 def _to_plotly_colorscale(
@@ -245,7 +245,7 @@ class PlotlyPlotter:
 
     def plot(
         self,
-        embedding_result: EmbedResult,
+        embedding_result: EmbeddingInput,
         data: np.ndarray | None = None,
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,
@@ -418,7 +418,7 @@ def plotly_result_plot(embed_result: dict, **kwargs):
 
 
 def plot_color(
-    embed_result: EmbedResult | dict[str, Any],
+    embed_result: EmbeddingInput,
     values: np.ndarray | Sequence[float],
     **plot_kwargs,
 ) -> go.Figure | go.FigureWidget:

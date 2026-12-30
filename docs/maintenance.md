@@ -22,7 +22,7 @@ Embedder plugin workspaces:
 | --- | --- | --- | --- | --- |
 | `plugins/pacmap` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/pacmap/uv.lock` | Lock check and host-launched smoke on Python 3.13. |
 | `plugins/cne` | `>=3.12` | `drnb-plugin-sdk-312` | `plugins/cne/uv.lock` | Lock check; GPU and PyKeOps behavior is manual. |
-| `plugins/ncvis` | `==3.10.14` | `drnb-plugin-sdk-310` | `plugins/ncvis/uv.lock` | Legacy/manual; keep Python 3.10 and NumPy <2 until proven otherwise. |
+| `plugins/ncvis` | `==3.10.14` | `drnb-plugin-sdk-310` | `plugins/ncvis/uv.lock` | Lock check. Build manually on Python 3.10 with NumPy <2. |
 | `plugins/pymde` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/pymde/uv.lock` | Lock check; Torch/GPU behavior is manual. |
 | `plugins/topometry` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/topometry/uv.lock` | Lock check and manual host-launched smoke; heavier than selected CI plugin checks. |
 | `plugins/trimap` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/trimap/uv.lock` | Lock check and host-launched smoke on Python 3.13. |
@@ -35,7 +35,7 @@ Nearest-neighbor plugin workspaces:
 | Workspace | Python requirement | SDK dependency | Lockfile | CI intent |
 | --- | --- | --- | --- | --- |
 | `nn-plugins/annoy` | `>=3.13,<3.14` | `drnb-nn-plugin-sdk-313` | `nn-plugins/annoy/uv.lock` | Lock check and host-launched smoke on Python 3.13. |
-| `nn-plugins/faiss` | `>=3.12` | `drnb-nn-plugin-sdk-312` | `nn-plugins/faiss/uv.lock` | Locked CPU Faiss on macOS. Manual Faiss build elsewhere. |
+| `nn-plugins/faiss` | `>=3.12` | `drnb-nn-plugin-sdk-312` | `nn-plugins/faiss/uv.lock` | Lock check. Locked CPU Faiss on macOS. Manual Faiss build elsewhere. |
 | `nn-plugins/hnsw` | `>=3.13,<3.14` | `drnb-nn-plugin-sdk-313` | `nn-plugins/hnsw/uv.lock` | Lock check and host-launched smoke on Python 3.13. |
 | `nn-plugins/torchknn` | `>=3.12` | `drnb-nn-plugin-sdk-312` | `nn-plugins/torchknn/uv.lock` | Lock check; GPU and PyTorch build behavior is manual. |
 
@@ -199,8 +199,10 @@ is selected separately. The Apple Silicon wheels require macOS 14 or later.
 
 Routine Python updates stay within the declared requirements and change only
 lockfiles. Dependabot groups compatible updates of the same package across
-projects. When adding an embedder, include its directory in the configuration.
-The frozen `umap0.5.12` comparison stays out of routine updates.
+projects. When adding a plugin, check that its workspace appears in the lock check
+for its SDK and in [Dependabot's directories](../.github/dependabot.yml). List new
+embedders explicitly. The `/nn-plugins/*` pattern covers neighbor plugins. Document any
+exception in the configuration, as for the frozen `umap0.5.12` comparison.
 
 Check open security alerts even if no PR appears. A transitive fix may require a
 parent update. Use `uv tree --locked --invert --package NAME` to find the parent.
@@ -269,6 +271,24 @@ uv sync --locked --project plugins/tsne
 uv run --locked ty check --python plugins/tsne/.venv --error-on-warning plugins/tsne
 ```
 
+### Checking new methods and scores
+
+Mark host implementations of `embed_impl`, `evaluate` and optional hooks such as
+`requires` with `@typing.override`. Otherwise a misspelled hook can leave the evaluator
+using the default empty requirements. Run ty to check the method name and signature.
+
+Use `drnb.types.PipelineResult` for a coordinate fit returned by a pipeline or
+`Experiment.result()`. It is a dictionary with required `coords`. Check for `evaluations`
+when scores are optional. A single method reports a version dictionary and a chain reports
+a list in execution order. Keep raw embedder outputs flexible. A reader that only needs
+coordinates can accept `EmbeddingInput` and use `get_coords()` on arrays, tuples and lazy
+experiment views.
+
+The root tests execute the Python help examples for embedding, saving and plotting using
+Iris in a temporary data home. Run `uv run --locked pytest tests/test_help_examples.py`
+to check an edit. Each example starts in an empty namespace. Include the imports and
+show stable outputs such as shapes and score names.
+
 ## Checking notebooks
 
 CI runs `ruff check .` and `ruff format --check .` across modules and notebooks.
@@ -306,19 +326,34 @@ currently guarantee on hosted Ubuntu runners:
 - Root Python 3.13.14 checks: `uv sync --locked`, `uv lock --check`,
   `uv run --locked ruff check .`, `uv run --locked ruff format --check .`, the root type check above, and
   `uv run --locked pytest` with `DRNB_HOME` set to a temporary runner directory.
+  The [introductory walkthrough](experiment-checkpointing.md#test-the-introductory-notebooks)
+  runs separately in fresh Jupyter kernels.
 - SDK checks for `plugin-sdks/drnb-plugin-sdk-310`,
   `plugin-sdks/drnb-plugin-sdk-312`, `plugin-sdks/drnb-plugin-sdk-313`,
   `nn-plugin-sdks/drnb-nn-plugin-sdk-312`, and
   `nn-plugin-sdks/drnb-nn-plugin-sdk-313`.
 - Selected lightweight plugin checks for `plugins/pacmap`, `plugins/trimap`, `plugins/tsne`,
   `plugins/umap0.5.12`, `plugins/umato`, `nn-plugins/annoy`, and `nn-plugins/hnsw`.
-- Plugin checks run `uv lock --check` and `uv sync --locked`, then exercise each plugin
-  through the host on small synthetic arrays. Annoy also checks distinct neighbor
-  counts and PaCMAP runs its focused pytest suite.
+- Each SDK job runs `uv lock --check` on the SDK and every plugin that names it in
+  `[tool.uv.sources]`. These checks use the SDK's Python version and install no plugin
+  dependencies. The selected integration jobs run `uv sync --locked` and exercise each
+  plugin through the host on small synthetic arrays. Annoy also checks distinct
+  neighbor counts and PaCMAP runs its focused pytest suite.
 - The root job runs Bash syntax checks and ShellCheck on the installer. Pytest exercises the
   installer with a stand-in for uv and copies of the plugin manifests.
 
-To run the host checks locally from the repository root, use
+The Python 3.13 host sends a three-point search to a NumPy handler in each neighbor
+SDK environment and checks all returned indices and distances, including self.
+To run this check with the Python 3.12 SDK from the repository root, use
+
+```bash
+sdk=nn-plugin-sdks/drnb-nn-plugin-sdk-312
+uv sync --project "$sdk" --locked --extra dev --python 3.12.8
+DRNB_TEST_NN_SDK_PYTHON="$PWD/$sdk/.venv/bin/python" \
+  uv run --locked pytest tests/test_nnplugins_external.py::test_neighbor_sdk_round_trip
+```
+
+To run the plugin integrations locally from the repository root, use
 `UV_LOCKED=1 uv run --locked pytest integration`. This can install the plugins listed above
 in their own environments. The default root suite does not run these tests.
 
@@ -326,7 +361,7 @@ To include a separate PyMDE check, run
 `UV_LOCKED=1 uv run --locked pytest integration/manual_pymde.py`. This can
 install Torch in the plugin environment, so it runs only by explicit request.
 
-Initial CI intentionally excludes:
+The following plugins get lock checks only. Run their integrations manually.
 
 - `nn-plugins/faiss`, because its Linux build is installed manually.
 - Torch-backed paths, including `plugins/pymde`, `plugins/cne`, and `nn-plugins/torchknn`, because

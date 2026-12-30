@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, override
 
 import numpy as np
 import scipy.stats
@@ -111,6 +111,7 @@ class RandomPairCorrelEval(TripletEval):
     def __post_init__(self):
         _correlation_function(self.method)
 
+    @override
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> EvalResult:

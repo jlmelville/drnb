@@ -5,13 +5,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 from drnb.experiment.common import (
-    RUN_STATUS_MISSING,
-    RUN_STATUS_PARTIAL_EVALS,
     combine_evaluations,
     expected_eval_labels,
     label_digests,
-    matches_prepared_input,
-    recorded_signature,
     results_by_label,
     resume_signatures,
     short_col,
@@ -28,34 +24,23 @@ def status(experiment: Experiment):
     """Return a status summary DataFrame (rows=datasets, columns=methods)."""
     import pandas as pd
 
-    from drnb.experiment.runner import result_progress
+    from drnb.experiment.persistence import LazyResult
+    from drnb.experiment.runner import resume_decision
 
     methods = [name for _, name in experiment.methods]
     expected_labels = expected_eval_labels(experiment.evaluations)
     digests = {}
     df = pd.DataFrame(index=experiment.datasets, columns=methods)
     for config, method in experiment.methods:
-        requested, compatible = resume_signatures(
-            config, experiment.evaluations, experiment.run_info.get(method, {})
-        )
+        records = experiment.run_info.get(method, {})
+        _, compatible = resume_signatures(config, experiment.evaluations, records)
         for dataset in experiment.datasets:
             res = experiment.results.get(method, {}).get(dataset)
-            # A saved count can match even when the definition of a score changed.
-            status_value, completed, expected, _ = result_progress(res, expected_labels)
-            record = experiment.run_info.get(method, {}).get(dataset)
-            if res is None or status_value == RUN_STATUS_MISSING:
-                df.loc[dataset, method] = status_value
-                continue
-            if matches_prepared_input(res.get("context"), digests) is False:
-                df.loc[dataset, method] = "input changed"
-            elif recorded_signature(record, requested) not in compatible:
-                df.loc[dataset, method] = "stale"
-            elif status_value == RUN_STATUS_PARTIAL_EVALS:
-                df.loc[dataset, method] = (
-                    f"{RUN_STATUS_PARTIAL_EVALS}({completed}/{expected})"
-                )
-            else:
-                df.loc[dataset, method] = status_value
+            if isinstance(res, LazyResult):
+                res = res.for_resume(verify_arrays=False)
+            df.loc[dataset, method] = resume_decision(
+                res, records.get(dataset), compatible, expected_labels, digests
+            ).status
     return df
 
 

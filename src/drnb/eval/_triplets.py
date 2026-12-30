@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from functools import cached_property
+from typing import override
 
 import numpy as np
 
@@ -150,6 +151,7 @@ class TripletEval(EmbeddingEval):
     use_precomputed_triplets: bool = True
     metric: str = "euclidean"
 
+    @override
     def requires(self):
         if not self.use_precomputed_triplets:
             return {}

@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, override
 
 import numba
 import numpy as np
@@ -201,6 +201,7 @@ class Ivhd(drnb.embed.base.Embedder):
 
     precomputed_init: np.ndarray | None = None
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
@@ -392,6 +393,7 @@ class Xvhd(drnb.embed.base.Embedder):
 
     precomputed_init: np.ndarray | None = None
 
+    @override
     def embed_impl(self, x, params, ctx=None):
         if self.precomputed_init is not None:
             log.info("Using precomputed initial coordinates")

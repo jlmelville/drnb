@@ -5,7 +5,7 @@ from typing import Any
 import numpy as np
 
 from drnb.log import log
-from drnb.types import EmbedConfig, EmbeddingInput, EmbedResult
+from drnb.types import EmbedConfig, EmbeddingInput, EmbedResult, PipelineResult
 
 
 def embedder(name: str, params: dict | None = None, **kwargs) -> EmbedConfig:
@@ -65,6 +65,7 @@ def check_embed_method(
 
     Examples
     --------
+    >>> from drnb.embed import check_embed_method, embedder
     >>> config = embedder("pca", params={"whiten": True})
     >>> check_embed_method(config, params={"whiten": False})
     ('pca', {'params': {'whiten': False}})
@@ -113,7 +114,9 @@ def get_coords(embedded: EmbeddingInput) -> np.ndarray:
     return coords
 
 
-def set_coords(embedded: EmbedResult, coords: np.ndarray) -> EmbedResult:
+def set_coords(
+    embedded: EmbedResult | PipelineResult, coords: np.ndarray
+) -> EmbedResult | PipelineResult:
     """Return the embedding with the supplied coordinates.
 
     Dictionaries are updated in place. For a tuple the result is a new tuple,

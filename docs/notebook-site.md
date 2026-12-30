@@ -52,10 +52,11 @@ Interactive Python callbacks require a live kernel.
 
 Install the Quarto CLI from <https://quarto.org/docs/get-started/>.
 
-Render the site:
+Render the site and check the pages locally.
 
 ```bash
 uv run --locked quarto render notebooks
+uv run --locked python scripts/check_notebook_site.py notebooks/_site
 ```
 
 Quarto has its own local preview server, which is useful while editing Quarto
@@ -149,7 +150,10 @@ value together on narrow screens. Update the label when the parameters change.
 
 ## Publishing an article
 
-Move or copy the notebook into `notebooks/articles/`.
+Move or copy the notebook into `notebooks/articles/`. Start with a heading
+that distinguishes the article from the others, including any other parts
+of the same series. Quarto can put a filename in the browser tab even when
+the page heading is blank.
 
 Prefix unpublished helper notebooks with `_`, as in `_tfidf-renorm-prep.ipynb`.
 Quarto and the sidebar check skip them. They remain public in the repository.
@@ -201,9 +205,14 @@ or Chrome Headless Shell. Those are only needed for other workflows:
 
 The [Notebook site workflow](../.github/workflows/notebooks-site.yml) runs
 when the article directory, index, Quarto configuration, HTML include, theme
-files, image optimizer or workflow changes. Pull requests check the sidebar,
-render the site and optimize the PNGs. Only pushes to `master` and manual runs
-upload the Pages artifact and deploy the site.
+files, site checker, image optimizer or workflow changes. Pull requests check
+the sidebar, render the site, check the pages and optimize the PNGs. Only
+pushes to `master` and manual runs upload the Pages artifact and deploy the site.
+
+The page check looks for unique browser titles and nonempty headings. It
+checks local files and links to sections in the index and articles without
+making network requests. Preview links to confirm that they take readers
+to the intended article or download.
 
 Repository setup:
 

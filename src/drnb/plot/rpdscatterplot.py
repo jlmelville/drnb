@@ -11,7 +11,7 @@ from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.eval.rpc import RandomPairCorrelEval
 from drnb.plot.util import plot_axes
-from drnb.types import DEFAULT_TRIPLET_STATE, EmbedResult, TripletRandomState
+from drnb.types import DEFAULT_TRIPLET_STATE, EmbeddingInput, TripletRandomState
 
 
 @dataclass
@@ -49,7 +49,7 @@ class RandomPairDistanceScatterplot:
     # We need to list all the variables names to make this look like a PlotterProtocol
     def plot(
         self,
-        embedding_result: EmbedResult,
+        embedding_result: EmbeddingInput,
         data: np.ndarray | None = None,
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,

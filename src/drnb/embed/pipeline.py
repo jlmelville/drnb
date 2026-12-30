@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
@@ -27,7 +27,7 @@ from drnb.eval.base import EmbeddingEval, EvalResults, evaluate_embedding
 from drnb.eval.factory import create_evaluators
 from drnb.io.embed import create_embed_exporter
 from drnb.log import log, log_verbosity
-from drnb.types import ActionConfig, EmbedConfig
+from drnb.types import ActionConfig, EmbedConfig, PipelineResult
 from drnb.util import as_action_list, dts_to_str
 
 if TYPE_CHECKING:
@@ -44,7 +44,7 @@ class EmbedPipelineExporter:
     def cache_data(
         self,
         requirers: Sequence[EmbeddingEval | PlotterProtocol],
-        embedding_result: dict,
+        embedding_result: Mapping[str, Any],
         ctx: EmbedContext,
     ):
         """Collect derived data for this embedding's export."""
@@ -197,7 +197,7 @@ class EmbedPipelineExporter:
             }
         )
 
-    def export(self, embedding_result: dict, ctx: EmbedContext):
+    def export(self, embedding_result: PipelineResult, ctx: EmbedContext):
         """Export the embedded data."""
         metadata = {}
         if "evaluations" in embedding_result:
@@ -260,7 +260,9 @@ class EmbedderPipeline:
     verbose: bool = False
     pipeline_name: str | None = None
 
-    def run_many(self, dataset_names: list[str], verbose: bool | None = None) -> dict:
+    def run_many(
+        self, dataset_names: list[str], verbose: bool | None = None
+    ) -> dict[str, PipelineResult]:
         """Run the pipeline on multiple datasets. Returns a dictionary mapping from the
         dataset name to the embedding result."""
         if verbose is None:
@@ -272,8 +274,12 @@ class EmbedderPipeline:
                 results[dataset_name] = self._run(dataset_name)
         return results
 
-    def run(self, dataset_name: str, verbose: bool | None = None) -> dict:
+    def run(self, dataset_name: str, verbose: bool | None = None) -> PipelineResult:
         """Run once and return the embedding result.
+
+        The result stores the final coordinates under ``coords``. For a custom
+        embedder returning a tuple, the pipeline uses only its first element.
+        Return a dictionary with named fields to keep extra diagnostics.
 
         Matching triplet evaluations, colors and plots share one sample.
         By default they reuse saved pairs or draw repeatable pairs on a miss.
@@ -283,7 +289,7 @@ class EmbedderPipeline:
         with log_verbosity(verbose):
             return self._run(dataset_name)
 
-    def _embed(self, x: np.ndarray, ctx: EmbedContext) -> dict[str, Any]:
+    def _embed(self, x: np.ndarray, ctx: EmbedContext) -> PipelineResult:
         """Keep the final fit and the version reported by each step."""
         reported_versions = {}
         if isinstance(self.embedder, list):
@@ -299,16 +305,18 @@ class EmbedderPipeline:
         else:
             result = self.embedder.embed(x, ctx=ctx)
             if isinstance(result, dict) and "version_info" in result:
-                return result
+                return cast(PipelineResult, result)
 
+        if result is None:
+            raise ValueError("An embedding pipeline needs at least one method")
         versions = get_embedder_version_info(
             self.embedder, self.embed_method_name, reported_versions=reported_versions
         )
         if isinstance(result, dict):
-            return result | {"version_info": versions}
-        return {"coords": result, "version_info": versions}
+            return cast(PipelineResult, result | {"version_info": versions})
+        return {"coords": get_coords(result), "version_info": versions}
 
-    def _run(self, dataset_name) -> dict:
+    def _run(self, dataset_name: str) -> PipelineResult:
         if self.pipeline_name is None:
             self.pipeline_name = f"pipeline-{dts_to_str()}"
 
@@ -531,7 +539,7 @@ def standard_run(
     verbose: bool = False,
     extra_eval: ActionConfig | Sequence[ActionConfig] | None = None,
     extra_plot: bool | dict | str | None = None,
-) -> dict:
+) -> PipelineResult:
     """Fit one method or chain on a prepared dataset in DRNB_HOME.
 
     The standard scores are random triplet accuracy, random pair correlation
@@ -540,16 +548,28 @@ def standard_run(
     has only 149 other rows per point, so its score at 150 is NaN.
 
     Pass ``extra_plot=False`` to skip display. Use ``extra_eval`` to append scores.
-    The result includes coords, evaluations, context and version_info. Pass the
-    result to drnb.plot.plot_embedding to display it later.
+
+    Returns
+    -------
+    PipelineResult
+        A dictionary with coordinates, scores, dataset context and version
+        information. For a chain, version_info lists one entry per step.
+        Pass the result to drnb.plot.plot_embedding to display it later.
 
     Examples
     --------
     Prepare Iris with the data pipeline notebook first.
 
+    >>> from math import isfinite, isnan
+    >>> from drnb.embed.pipeline import standard_run
     >>> result = standard_run("pca", "iris", extra_plot=False)
     >>> result["coords"].shape
     (150, 2)
+    >>> scores = result["evaluations"]
+    >>> [score.label for score in scores if not isfinite(score.value)]
+    ['nnp-150-noself-euclidean']
+    >>> isnan(scores[-1].value)
+    True
     """
     return standard_pipeline(
         method,

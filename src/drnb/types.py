@@ -1,9 +1,30 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict
 
 import numpy as np
 import pandas as pd
+
+if TYPE_CHECKING:
+    from drnb.embed.context import EmbedContext
+    from drnb.eval.base import EvalResults
+
+
+class PipelineResult(TypedDict):
+    """A coordinate fit, including any diagnostics produced by this run.
+
+    The pipeline attaches context after plotting. Unscored fits and older
+    checkpoints can omit evaluations or version information.
+    """
+
+    coords: np.ndarray
+    context: NotRequired["EmbedContext"]
+    evaluations: NotRequired["EvalResults"]
+    version_info: NotRequired[dict[str, Any] | list[dict[str, Any]]]
+    snapshots: NotRequired[dict[str, np.ndarray | list[list[float]]]]
+    dens_ro: NotRequired[np.ndarray]
+    dens_re: NotRequired[np.ndarray]
+
 
 # Used to define an action with an optional configuration
 # e.g. for embedding: "tsne", ("tsne", {"n_components": 2})

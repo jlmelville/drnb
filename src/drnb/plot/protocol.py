@@ -8,7 +8,7 @@ import pandas as pd
 from matplotlib.axes import Axes
 
 from drnb.embed.context import EmbedContext
-from drnb.types import EmbedResult
+from drnb.types import EmbeddingInput
 
 if TYPE_CHECKING:
     import plotly.graph_objects as go
@@ -25,7 +25,7 @@ class PlotterProtocol(Protocol):
     @abstractmethod
     def plot(
         self,
-        embedding_result: EmbedResult,
+        embedding_result: EmbeddingInput,
         /,
         data: np.ndarray | None = None,
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
@@ -56,7 +56,7 @@ class NoPlotter:
 
     def plot(
         self,
-        _: tuple | dict | np.ndarray,
+        _: EmbeddingInput,
         __: np.ndarray | None = None,
         ___: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ____: EmbedContext | None = None,

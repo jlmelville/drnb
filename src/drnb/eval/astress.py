@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import override
 
 import numba
 import numpy as np
@@ -80,6 +81,7 @@ class ApproxStressEval(EmbeddingEval):
     metric: str = "euclidean"
     n_samples: int = 3
 
+    @override
     def evaluate(
         self, X: np.ndarray, coords: np.ndarray, ctx: EmbedContext | None = None
     ) -> EvalResult:

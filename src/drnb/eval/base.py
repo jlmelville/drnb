@@ -7,6 +7,7 @@ from drnb.embed import get_coords
 from drnb.embed.context import EmbedContext
 from drnb.eval.display import evaluation_table
 from drnb.log import log
+from drnb.types import EmbeddingInput
 
 
 @dataclass
@@ -68,7 +69,7 @@ class EmbeddingEval(abc.ABC):
 def evaluate_embedding(
     evaluators: list[EmbeddingEval],
     X: np.ndarray,
-    embedding: tuple | dict | np.ndarray,
+    embedding: EmbeddingInput,
     ctx: EmbedContext | None = None,
 ) -> EvalResults:
     """Evaluate an embedding and collect scores in evaluator order."""

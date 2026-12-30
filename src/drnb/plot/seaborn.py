@@ -29,7 +29,7 @@ from drnb.plot.util import (
     plot_axes,
     plot_coordinates,
 )
-from drnb.types import EmbedResult
+from drnb.types import EmbeddingInput
 
 
 def sns_embed_plot(
@@ -227,7 +227,7 @@ class SeabornPlotter:
 
     def plot(
         self,
-        embedded: EmbedResult,
+        embedded: EmbeddingInput,
         data: np.ndarray | None = None,
         y: pd.DataFrame | pd.Series | np.ndarray | range | None = None,
         ctx: EmbedContext | None = None,
@@ -322,7 +322,7 @@ def sns_result_plot(embed_result: dict, *, ax=None, **kwargs) -> Axes:
 
 
 def plot_color(
-    embed_result: EmbedResult | dict[str, Any],
+    embed_result: EmbeddingInput,
     values: np.ndarray | Sequence[float],
     **plot_kwargs,
 ) -> Axes:

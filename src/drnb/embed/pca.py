@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import override
 
 import numpy as np
 import sklearn.decomposition
@@ -15,6 +16,7 @@ class Pca(drnb.embed.base.Embedder):
 
     random_state: int | None = None
 
+    @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
