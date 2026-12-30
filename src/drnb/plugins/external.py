@@ -29,6 +29,7 @@ from drnb.embed.context import EmbedContext
 from drnb.embed.version import UNKNOWN_VALUE
 from drnb.io.dataset import matches_dataset
 from drnb.log import log
+from drnb.neighbors.nbrinfo import put_self_first
 from drnb.neighbors.store import find_candidate_neighbors_info
 from drnb.plugins._env import plugin_environment
 from drnb.plugins._inputs import matching_npy, write_features
@@ -482,6 +483,14 @@ def _prepare_neighbor_paths(
     else:
         metric = params.get("metric") or params.get("distance") or "euclidean"
         source = _find_source_neighbors(ctx, metric)
+        if method == "trimap" and source and source.idx_path and source.dist_path:
+            # TriMap guesses the whole graph's self convention from row zero.
+            # Repair legacy ties in copy-on-write views, never in the cache.
+            idx = np.load(source.idx_path, mmap_mode="c", allow_pickle=False)
+            if idx.shape[1] and not np.array_equal(idx[:, 0], np.arange(len(idx))):
+                dist = np.load(source.dist_path, mmap_mode="c", allow_pickle=False)
+                put_self_first(idx, dist, metric)
+                return _write_neighbor_arrays(tmpdir, idx, dist)
     if not use_sandbox:
         return source or PluginNeighbors()
     if source is not None:

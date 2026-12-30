@@ -198,3 +198,44 @@ def test_embedding_plugin_cannot_receive_legacy_annoy_distances(tmp_path):
     assert pair.idx_path and pair.dist_path
     np.testing.assert_array_equal(np.load(pair.idx_path), idx[:, :2])
     np.testing.assert_array_equal(np.load(pair.dist_path), dist[:, :2])
+
+
+@pytest.mark.parametrize("sandbox", [False, True])
+@pytest.mark.parametrize("row", [0, 3])
+def test_trimap_cache_keeps_zero_distance_peer_after_self(tmp_path, sandbox, row):
+    x = np.arange(6, dtype=np.float32)[:, None]
+    x[row + 1] = x[row]
+    (tmp_path / "data").mkdir()
+    np.save(tmp_path / "data/toy-data.npy", x)
+    nn = tmp_path / "nn"
+    nn.mkdir()
+    dist = np.abs(x - x.T)
+    idx = np.argsort(dist, kind="stable")[:, :5].copy()
+    # Put the tied peer first in just one row, including TriMap's sentinel row.
+    idx[row, :2] = [row + 1, row]
+    idx[row + 1, :2] = [row + 1, row]
+    paths = [
+        nn / f"toy.5.euclidean.exact.sklearn.{part}.npy" for part in ("idx", "dist")
+    ]
+    np.save(paths[0], idx)
+    np.save(paths[1], np.take_along_axis(dist, idx, axis=1))
+    original = [p.read_bytes() for p in paths]
+    workspace = PluginWorkspace(tmp_path / "work", True, "trimap")
+    workspace.path.mkdir()
+    request, _ = ExternalEmbedder(method="trimap").build_plugin_workspace(
+        workspace=workspace,
+        x=x,
+        params={"n_inliers": 4},
+        ctx=EmbedContext("toy", "trimap", drnb_home=tmp_path),
+        use_knn=True,
+        use_sandbox=sandbox,
+        keep_tmp=False,
+    )
+    pair = request.input.neighbors
+    assert pair.idx_path and pair.dist_path
+    idx[row, :2] = [row, row + 1]
+    np.testing.assert_array_equal(np.load(pair.idx_path), idx)
+    np.testing.assert_array_equal(
+        np.load(pair.dist_path), np.take_along_axis(dist, idx, axis=1)
+    )
+    assert [p.read_bytes() for p in paths] == original
