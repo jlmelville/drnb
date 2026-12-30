@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING, Any
 from drnb.experiment.common import (
     RUN_STATUS_MISSING,
     RUN_STATUS_PARTIAL_EVALS,
+    combine_evaluations,
     expected_eval_labels,
     matches_prepared_input,
-    merge_evaluations,
     recorded_signature,
     results_by_label,
     resume_signatures,
@@ -58,29 +58,50 @@ def status(experiment: Experiment):
 
 
 def _select(
-    names: Sequence[str] | str | None, choices: list[str], kind: str
+    names: Sequence[str] | str | None,
+    choices: list[str],
+    kind: str,
+    *,
+    allow_placeholders: bool = False,
 ) -> list[str]:
     """Keep the requested order, including configured runs without a result."""
     if names is None:
         return choices
     selected = [names] if isinstance(names, str) else list(names)
+    if not choices and allow_placeholders:
+        return selected
     for name in selected:
-        if choices and name not in choices:
+        if name not in choices:
             raise ValueError(
                 f"Unknown {kind} {name!r}. Available: {', '.join(choices)}"
             )
     return selected
 
 
-def warn_if_inputs_differ(dataset: str, results: dict[str, Any]) -> None:
+def warn_if_inputs_differ(
+    dataset: str, results: dict[str, Any], visible_labels: set[str] | None = None
+) -> None:
     """Compare only known inputs for methods visible in this report row."""
     if len(results) < 2:
         return
     groups: dict[str, list[str]] = {}
+    targets: dict[str, set[str]] = {}
     for method, result in results.items():
         digest = getattr(result.get("context"), "input_digest", None)
         if digest:
             groups.setdefault(digest, []).append(method)
+        if visible_labels:
+            for score in result.get("evaluations", []):
+                if score.eval_type == "LP" and score.label in visible_labels:
+                    if label_digest := score.info.get("label_digest"):
+                        targets.setdefault(score.label, set()).add(label_digest)
+    for label, digests in targets.items():
+        if len(digests) > 1:
+            log.warning(
+                "Methods compared on %r used different ordered labels for %s.",
+                dataset,
+                label,
+            )
     if len(groups) > 1:
         log.warning(
             "Methods compared on %r used different inputs (%s). "
@@ -138,12 +159,20 @@ def _selected_rows(
     methods: Sequence[str] | str | None,
 ) -> tuple[list[str], list[str], dict[str, _Row]]:
     """Keep the requested axis order, including repeated rows in score tables."""
-    datasets = _select(datasets, source.datasets, "dataset")
+    # Manually populated result panels can include named empty slots even
+    # without configured axes. A completely empty experiment has no such slots.
+    manual = not isinstance(source, ExperimentSelection) and bool(source.results)
+    datasets = _select(datasets, source.datasets, "dataset", allow_placeholders=manual)
     if isinstance(source, ExperimentSelection):
         methods = _select(methods, source.methods, "method")
         rows = {ds: {m: source[ds][m] for m in methods} for ds in datasets}
     else:
-        methods = _select(methods, [name for _, name in source.methods], "method")
+        methods = _select(
+            methods,
+            [name for _, name in source.methods],
+            "method",
+            allow_placeholders=manual,
+        )
         rows = {
             ds: {m: source.results.get(m, {}).get(ds) for m in methods}
             for ds in datasets
@@ -175,7 +204,7 @@ def combine(*selections: ExperimentSelection) -> ExperimentSelection:
             if method in columns:
                 raise ValueError(f"Multiple selections contain method {method!r}")
             columns[method] = selection
-        evaluations = merge_evaluations(evaluations, selection.evaluations)
+        evaluations = combine_evaluations(evaluations, selection.evaluations)
     return ExperimentSelection(
         {
             ds: {m: source.get(ds, {}).get(m) for m, source in columns.items()}
@@ -222,7 +251,7 @@ def to_df(
             for method in methods
             if not visible_labels.isdisjoint(rows[method][i])
         }
-        warn_if_inputs_differ(dataset, visible)
+        warn_if_inputs_differ(dataset, visible, visible_labels)
     frames = [
         pd.DataFrame(
             rows[method], index=datasets, columns=list(columns.values())

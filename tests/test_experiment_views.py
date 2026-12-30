@@ -174,3 +174,109 @@ def test_combined_metrics_include_missing_evaluations(tmp_path):
         view.to_df(metrics="rte-5")
     with pytest.raises(ValueError, match="Ambiguous metric"):
         plot_grid(view, metrics="rte-5")
+
+
+def test_old_view_cannot_mix_cached_scores_with_replacement_coordinates(tmp_path):
+    _saved(tmp_path, "trial", ["one", "two"], "base")
+    active = read_experiment("trial", drnb_home=tmp_path)
+    view = active.select()
+    assert view.to_df().iloc[0, 0] == 0
+    for offset in (1, 2):
+        active.results["base"]["one"] = {"coords": np.ones((3, 2)) * offset}
+        active.save()
+    old = view["one"]["base"]
+    other = view["two"]["base"]
+    assert old is not None and other is not None
+    with pytest.raises(ValueError, match="Stale selection"):
+        _ = old["coords"]
+    assert other["coords"].shape == (3, 2)
+
+
+def test_stale_writer_cannot_undo_another_objects_save(tmp_path):
+    first = _saved(tmp_path, "trial", ["one"], "base")
+    stale = read_experiment("trial", drnb_home=tmp_path)
+    first.result("base", "one")["coords"] += 1
+    first.save()
+    for action in (stale.run, stale.save, stale.clear_storage):
+        with pytest.raises(ValueError, match="changed.*Reopen"):
+            action()
+    current = read_experiment("trial", drnb_home=tmp_path)
+    np.testing.assert_array_equal(
+        current.result("base", "one")["coords"], first.result("base", "one")["coords"]
+    )
+
+
+def test_edited_score_survives_save_as_after_reopening(tmp_path):
+    _saved(tmp_path, "trial", ["one", "two"], "base")
+    active = read_experiment("trial", drnb_home=tmp_path)
+    active.result("base", "one")["evaluations"][0].info["note"] = "checked"
+    active.save("copy")
+    assert active.result("base", "two")["coords"].shape == (3, 2)
+    original = read_experiment("trial", drnb_home=tmp_path)
+    saved = read_experiment("copy", drnb_home=tmp_path)
+    assert saved.result("base", "one")["evaluations"][0].info["note"] == "checked"
+    assert "note" not in original.result("base", "one")["evaluations"][0].info
+
+
+def test_automatic_names_keep_both_runs_in_one_second(tmp_path, monkeypatch):
+    monkeypatch.setattr(experiments, "dts_to_str", lambda: "20260101010203")
+    first = _saved(tmp_path, "", ["one"], "a")
+    second = _saved(tmp_path, "", ["one"], "b")
+    assert second.name == first.name + "-2"
+    assert read_experiment(first.name, drnb_home=tmp_path).methods == first.methods
+
+
+def test_select_cannot_invent_methods_in_an_empty_experiment():
+    with pytest.raises(ValueError, match="Unknown method"):
+        Experiment().select(methods="typo")
+
+
+@pytest.mark.parametrize("persist", [False, True])
+def test_comparison_keeps_shared_sizes_once_and_partial_overlap(tmp_path, persist):
+    left = _saved(tmp_path, "left", ["one"], "a")
+    right = _saved(tmp_path, "right", ["one"], "b")
+    for exp, method, sizes in ((left, "a", [1, 2]), (right, "b", [2, 3])):
+        exp.evaluations = [("nnp", {"n_neighbors": sizes})]
+        exp.result(method, "one")["evaluations"] = [
+            EvalResult("NNP", f"nnp-{k}-noself-euclidean", k / 10) for k in sizes
+        ]
+        exp.save()
+    if persist:
+        merged = experiments.merge_experiments(left, right)
+        view = read_experiment(merged.name, drnb_home=tmp_path).select()
+    else:
+        view = experiments.combine(left.select(), right.select())
+    assert view.to_df(metrics="nnp-2").iloc[0].tolist() == [0.2, 0.2]
+    assert view.to_df()["b"].loc["one", "nnp-3"] == 0.3
+    assert right.evaluations[0][1]["n_neighbors"] == [2, 3]
+
+
+@pytest.mark.parametrize(
+    "left, right",
+    [
+        ("nnp", ("nnp", {"use_precomputed_knn": False})),
+        (("rte", {"random_state": 1}), ("rte", {"random_state": 2})),
+    ],
+)
+def test_comparison_does_not_hide_conflicting_options(tmp_path, left, right):
+    a = _saved(tmp_path, "left", ["one"], "a")
+    b = _saved(tmp_path, "right", ["one"], "b")
+    a.evaluations = [left]
+    b.evaluations = [right]
+    with pytest.raises(ValueError, match="Duplicate evaluation label"):
+        experiments.combine(a.select(), b.select())
+
+
+def test_comparison_warns_only_for_visible_different_labels(tmp_path, caplog):
+    a = _saved(tmp_path, "left", ["one"], "a")
+    b = _saved(tmp_path, "right", ["one"], "b")
+    for exp, method in ((a, "a"), (b, "b")):
+        exp.add_evaluations(("lp", {"n_neighbors": 1}))
+        exp.result(method, "one")["evaluations"].append(
+            EvalResult("LP", "lpb-1", 0.5, {"label_digest": method})
+        )
+    joined = experiments.combine(a.select(), b.select())
+    joined.to_df(metrics="rte-5")
+    assert "different ordered labels" not in caplog.text
+    joined.to_df(metrics="lpb-1")
+    assert "different ordered labels" in caplog.text

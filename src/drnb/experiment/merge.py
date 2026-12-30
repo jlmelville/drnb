@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -9,11 +10,11 @@ import numpy as np
 from drnb.eval.factory import create_evaluators
 from drnb.eval.labelpres import LabelPreservationEval, read_labels
 from drnb.experiment.common import (
+    combine_evaluations,
     eval_label_set,
     expected_eval_labels_from_evaluators,
     labels_for_evaluator,
     merge_eval_results_by_label,
-    merge_evaluations,
     method_signature,
     now_iso,
     param_signature,
@@ -124,6 +125,8 @@ def merge_experiments(
     every affected fit. This cannot override a known mismatch. Label scores
     without matching ordered labels stay pending for the retained fit.
     """
+    exp1._saved.check()
+    exp2._saved.check()
     merged_name = name or f"merged-{exp1.name}-{exp2.name}"
     merged_home = exp1.drnb_home or exp2.drnb_home
     dest_existing, _ = experiment_storage_state(merged_name, merged_home)
@@ -140,8 +143,12 @@ def merge_experiments(
                 raise ValueError("Cannot overwrite a source experiment during merge")
     from drnb.experiment import Experiment
 
-    merged = Experiment(name=merged_name, warn_on_existing=False)
-    merged.drnb_home = merged_home
+    merged = Experiment(
+        name=merged_name,
+        drnb_home=merged_home,
+        warn_on_existing=False,
+        evaluations=combine_evaluations(exp1.evaluations, exp2.evaluations),
+    )
 
     merged_datasets: list[str] = []
     seen = set()
@@ -152,7 +159,6 @@ def merge_experiments(
     for dataset in merged_datasets:
         merged.add_dataset(dataset)
 
-    merged.evaluations = merge_evaluations(exp1.evaluations, exp2.evaluations)
     evaluators = create_evaluators(merged.evaluations)
     merged_expected_labels = expected_eval_labels_from_evaluators(evaluators)
     label_columns = {
@@ -271,7 +277,14 @@ def merge_experiments(
         path = checkpoint.copy(method_name, dataset, source)
         merged.run_info[method_name][dataset]["shard"] = str(path)
         merged.results[method_name][dataset] = LazyResult(
-            checkpoint.directory / path, drnb_home=merged_home
+            checkpoint.directory / path,
+            drnb_home=merged_home,
+            check=partial(
+                merged._saved.check_task,
+                method_name,
+                dataset,
+                merged.run_info[method_name][dataset],
+            ),
         )
 
     merged._write_manifest({}, checkpoint)

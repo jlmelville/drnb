@@ -30,6 +30,17 @@ Use a fresh name for a new comparison. Calling `Experiment(name=...)` creates
 an empty experiment even if that directory exists. Running it can replace the
 saved task list and results.
 
+Use one writer at a time. If another notebook object has published changes,
+reopen the experiment before writing again. Make a fresh selection after
+refitting a task. An old selection can still contain the earlier scores and
+will refuse to load replacement coordinates. These checks do not lock files
+against simultaneous writers.
+
+Unnamed experiments use a timestamp, with a suffix such as `-2` if needed.
+To edit a saved result, use `exp.result(method, dataset)` and then `exp.save()`
+or `exp.save("copy")`. Other tasks can stay on disk. Treat selections as views
+for inspection.
+
 Use a registered method name for every step in a saved experiment, including
 chains such as `exp.add_method(["pca", "rescale"], name="scaled")`. The optional
 `name` labels the result. It cannot tell drnb how to recreate a Python callable

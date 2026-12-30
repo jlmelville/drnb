@@ -171,6 +171,48 @@ def _shard_path(
     return path
 
 
+class SavedState:
+    """Remember the last manifest seen by one notebook object and its lazy views.
+
+    A published manifest is replaced atomically. An unchanged task keeps its
+    record object when other tasks are updated through this experiment.
+    """
+
+    def __init__(self):
+        self._path: Path | None = None
+        self._stamp: tuple[int, ...] | None = None
+        self._records: dict = {}
+
+    def _file_stamp(self) -> tuple[int, ...] | None:
+        if self._path is None:
+            return None
+        try:
+            stat = self._path.stat()
+        except FileNotFoundError:
+            return None
+        return stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size
+
+    def remember(self, directory: Path, records: dict) -> None:
+        self._path = directory / MANIFEST_JSON
+        self._stamp = self._file_stamp()
+        self._records = records
+
+    def check(self) -> None:
+        if self._path is not None and self._file_stamp() != self._stamp:
+            raise ValueError(
+                f"Saved experiment {self._path.parent.name!r} changed. "
+                "Reopen it with read_experiment() before continuing."
+            )
+
+    def check_task(self, method: str, dataset: str, record: dict) -> None:
+        self.check()
+        if self._records.get(method, {}).get(dataset) is not record:
+            raise ValueError(
+                f"Stale selection for {method!r} on {dataset!r}. "
+                "Select the results again after a refit."
+            )
+
+
 class Checkpoint:
     """Write each changed task once, keeping the published files until commit."""
 
@@ -252,7 +294,7 @@ def _array_stat(path: Path) -> dict[str, int]:
 
 
 def lazy_method_results(
-    directory: Path, method: str, records: dict, datasets: list[str]
+    directory: Path, method: str, records: dict, datasets: list[str], state: SavedState
 ) -> dict[str, LazyResult]:
     """Bind saved fits to their original directory without resolving their paths."""
     home = directory.parents[1]
@@ -272,7 +314,11 @@ def lazy_method_results(
         return _shard_path(checked_directory(), method, dataset, record)
 
     return {
-        dataset: LazyResult(partial(resolve, dataset, record), drnb_home=home)
+        dataset: LazyResult(
+            partial(resolve, dataset, record),
+            drnb_home=home,
+            check=partial(state.check_task, method, dataset, record),
+        )
         for dataset, record in records.items()
     }
 
@@ -285,7 +331,9 @@ class LazyResult(Mapping[str, Any]):
         shard_dir: Path | Callable[[], Path],
         *,
         drnb_home: Path | str | None = None,
+        check: Callable[[], None] | None = None,
     ):
+        self._check = check
         self._shard_dir = shard_dir
         self.drnb_home = Path(drnb_home) if drnb_home is not None else None
         self._source_home: Path | None = None
@@ -301,6 +349,8 @@ class LazyResult(Mapping[str, Any]):
 
     @cached_property
     def _entries(self) -> dict[str, dict]:
+        if self._check is not None:
+            self._check()
         meta_path = self.shard_dir / RESULT_JSON
         with meta_path.open(encoding="utf-8") as f:
             meta = json.load(f)
@@ -342,6 +392,8 @@ class LazyResult(Mapping[str, Any]):
         """Check availability without decompressing the array."""
         if self._complete or "coords" in self._values:
             return "coords" in self._values
+        if self._check is not None:
+            self._check()
         coords = self._entries.get("coords")
         if coords is None:
             return False
@@ -373,6 +425,9 @@ class LazyResult(Mapping[str, Any]):
     def _read_entry(self, entry: dict) -> Any:
         match entry.get("type"):
             case "npz":
+                # A second refit can reuse the path from the original index.
+                if self._check is not None:
+                    self._check()
                 with np.load(self.shard_dir / entry["file"]) as data:
                     return data[data.files[0]]
             case "context":
@@ -392,6 +447,11 @@ class LazyResult(Mapping[str, Any]):
                 return EvalResults(eval_from_dict(v) for v in entry.get("value", []))
             case _:
                 return entry.get("value")
+
+    @property
+    def materialized(self) -> bool:
+        """A caller can edit the complete dictionary, so copying files is unsafe."""
+        return self._complete
 
     def materialize(self) -> dict:
         """Return the complete, mutable result, keeping any already loaded fields."""

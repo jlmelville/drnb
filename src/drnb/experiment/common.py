@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import asdict, is_dataclass
+from dataclasses import asdict, is_dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -14,7 +14,7 @@ from drnb.eval.base import EvalResult, EvalResults
 from drnb.eval.factory import create_evaluators
 from drnb.io.dataset import DATA_SUFFIX, TARGET_SUFFIX, prepared_input_digest
 from drnb.types import EmbedConfig
-from drnb.util import as_action_list
+from drnb.util import as_action_list, get_method_and_args
 
 if TYPE_CHECKING:
     from drnb.embed.context import EmbedContext
@@ -304,6 +304,43 @@ def merge_evaluations(eval1: list[Any], eval2: list[Any]) -> list[Any]:
         if not any(existing == ev for existing in merged):
             merged.append(ev)
     return merged
+
+
+def combine_evaluations(first: list[Any], second: list[Any]) -> list[Any]:
+    """Keep shared neighborhood sizes once when joining independent experiments.
+
+    Check each input separately. Two settings with the same output label but
+    different options must still raise, as must duplicates within one input.
+    """
+    for specs in (first, second):
+        expected_eval_labels(specs)
+    if not first or not second:
+        return [*first, *second]
+    specs = merge_evaluations(first, second)
+    combined = []
+    seen = {}
+    for spec, evaluator in zip(specs, create_evaluators(specs), strict=True):
+        sizes = getattr(evaluator, "n_neighbors", None)
+        if sizes is None or isinstance(evaluator, type) or not is_dataclass(evaluator):
+            combined.append(spec)
+            continue
+        labels = labels_for_evaluator(evaluator)
+        options = replace(evaluator, n_neighbors=[])
+        sizes = sizes if isinstance(sizes, (list, tuple)) else [sizes]
+        remaining = []
+        for label, size in zip(labels, sizes, strict=True):
+            if label not in seen:
+                seen[label] = options
+                remaining.append(size)
+            elif seen[label] != options:
+                raise ValueError(f"Duplicate evaluation label {label!r}")
+        if len(remaining) == len(sizes):
+            combined.append(spec)
+        elif remaining:
+            name, kwds = get_method_and_args(spec)
+            combined.append((name, kwds | {"n_neighbors": remaining}))
+    expected_eval_labels(combined)
+    return combined
 
 
 def normalize_evaluations(evaluations: Any | list[Any]) -> list[Any]:
