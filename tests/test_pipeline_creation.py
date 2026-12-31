@@ -417,7 +417,9 @@ def test_standard_run_keeps_the_embedding_and_standard_eval_returns_its_scores(
     )
 
 
-@pytest.mark.parametrize("steps", [[], ["randproj", "pca"], ["pca", "pca"]])
+@pytest.mark.parametrize(
+    "steps", [[], ["randproj", "pca"], ["pca", "pca"], ["pca", "anchormap"]]
+)
 def test_chain_requires_an_initializer_for_each_subsequent_step(steps):
     with pytest.raises(ValueError, match="(?i)chain"):
         create_pipeline(steps, plot=False)

@@ -44,6 +44,12 @@ matrix. Otherwise it writes the matrix once to the temporary workspace,
 preserving its dtype. This also works for CSV and in-memory inputs. Staging
 the features alone leaves the graph and initialization options unchanged.
 
+For a runner such as [AnchorMap](../plugins/anchormap/README.md) that builds
+its own neighbors and starting layout, set `features_only = true` in its
+`plugins.toml` entry. The host skips graph preparation and rejects requests
+to supply a graph or starting coordinates. This method can start a chain.
+Later steps must accept coordinates from the preceding fit.
+
 ### Neighbor files
 
 New automatic neighbor caches use paired NumPy files. The host offers plugins

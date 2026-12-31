@@ -93,9 +93,15 @@ def create_embedder(
             raise ValueError("An embedding chain needs at least one method")
         steps = [create_single_embedder(m) for m in method]
         for index, step in enumerate(steps[1:], start=2):
-            if not isinstance(step, Initializable):
+            if isinstance(step, ExternalEmbedder):
+                accepts_init = step.accepts_init
+                name = step.method
+            else:
+                accepts_init = isinstance(step, Initializable)
+                name = type(step).__name__
+            if not accepts_init:
                 raise ValueError(
-                    f"Chain step {index} ({type(step).__name__}) does not "
+                    f"Chain step {index} ({name}) does not "
                     "accept initial coordinates from the previous step"
                 )
         return steps

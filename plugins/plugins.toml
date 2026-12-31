@@ -1,3 +1,7 @@
+[plugins."anchormap"]
+folder = "anchormap"
+features_only = true
+
 [plugins."trimap"]
 folder = "trimap"
 

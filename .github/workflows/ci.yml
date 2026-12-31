@@ -164,6 +164,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - name: anchormap
+            workspace: plugins/anchormap
+            python: "3.13.14"
           - name: pacmap
             workspace: plugins/pacmap
             python: "3.13.14"

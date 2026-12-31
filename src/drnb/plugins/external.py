@@ -110,15 +110,31 @@ class ExternalEmbedder(Embedder):
     precomputed_init: np.ndarray | None = None
     use_sandbox_copies: bool | None = None
 
+    @property
+    def accepts_init(self) -> bool:
+        """Whether this runner can use the preceding fit in a chain."""
+        return not self._require_plugin_spec().features_only
+
     @override
     def embed_impl(
         self, x: np.ndarray, params: dict, ctx: EmbedContext | None = None
     ) -> EmbedResult:
         params = dict(params or {})
-        use_knn = True if self.use_precomputed_knn is None else self.use_precomputed_knn
+        spec = self._require_plugin_spec()
+        if spec.features_only and (
+            self.use_precomputed_knn
+            or self.drnb_init is not None
+            or self.precomputed_init is not None
+        ):
+            raise ValueError(
+                f"{self.method} builds its own neighbors and initialization. "
+                "Omit use_precomputed_knn, drnb_init and precomputed_init."
+            )
+        use_knn = self.use_precomputed_knn
+        if use_knn is None:
+            use_knn = not spec.features_only
         use_sandbox = self._resolve_sandbox_preference()
         keep_tmp = env_flag("DRNB_PLUGIN_KEEP_TMP", False)
-        spec = self._require_plugin_spec()
         workspace = PluginWorkspace(
             path=Path(tempfile.mkdtemp(prefix=f"drnb-{self.method}-")),
             remove_on_exit=not keep_tmp,

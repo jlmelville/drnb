@@ -17,6 +17,7 @@ class PluginSpec:
     method: str
     plugin_dir: Path
     runner: list[str] | None = None
+    features_only: bool = False
 
 
 class BaseRegistry[Spec: PluginSpec]:
@@ -67,7 +68,14 @@ class BaseRegistry[Spec: PluginSpec]:
             runner = previous.runner if previous else None
             if "runner" in entry:
                 runner = shlex.split(entry["runner"]) or None
-            self._by_method[key] = spec_type(method, (root / folder).resolve(), runner)
+            self._by_method[key] = spec_type(
+                method,
+                (root / folder).resolve(),
+                runner,
+                features_only=entry.get(
+                    "features_only", previous.features_only if previous else False
+                ),
+            )
 
     def lookup(self, method: str) -> Spec | None:
         return self._by_method.get(method.lower())

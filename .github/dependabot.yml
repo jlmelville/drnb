@@ -10,6 +10,7 @@ updates:
       - "/nn-plugins/faiss"
       - "/nn-plugins/hnsw"
       - "/nn-plugins/torchknn"
+      - "/plugins/anchormap"
       - "/plugins/cne"
       - "/plugins/ncvis"
       - "/plugins/pacmap"

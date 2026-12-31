@@ -8,6 +8,7 @@ from drnb.plugins.registry import Registry
     ("registry_type", "env", "method", "other"),
     [
         (Registry, "DRNB_PLUGINS_ROOT", "cne", "tsne"),
+        (Registry, "DRNB_PLUGINS_ROOT", "anchormap", "tsne"),
         (NNRegistry, "DRNB_NN_PLUGINS_ROOT", "faiss", "torchknn"),
     ],
 )
@@ -27,6 +28,7 @@ def test_local_runner_keeps_checkout_folders_and_other_plugins(
     override = local.lookup(method)
     assert override is not None
     assert override.plugin_dir == original.plugin_dir
+    assert override.features_only == original.features_only
     assert override.runner == ["local python", "run.py"]
     assert local.lookup(other) == checkout.lookup(other)
 

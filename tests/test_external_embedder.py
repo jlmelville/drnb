@@ -14,6 +14,20 @@ from drnb.plugins.external import (
 from drnb.plugins.registry import PluginSpec
 
 
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"use_precomputed_knn": True},
+        {"drnb_init": "start.npy"},
+        {"precomputed_init": np.zeros((3, 2))},
+    ],
+)
+def test_anchormap_rejects_external_inputs(options):
+    model = ExternalEmbedder(method="anchormap", **options)
+    with pytest.raises(ValueError, match="anchormap builds its own"):
+        model.embed(np.zeros((3, 2)))
+
+
 def test_missing_runner_reports_the_method_and_retains_the_request(
     tmp_path, monkeypatch
 ):

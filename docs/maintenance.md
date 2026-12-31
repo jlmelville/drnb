@@ -20,6 +20,7 @@ Embedder plugin workspaces:
 
 | Workspace | Python requirement | SDK dependency | Lockfile | CI intent |
 | --- | --- | --- | --- | --- |
+| [`plugins/anchormap`](../plugins/anchormap/README.md) | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/anchormap/uv.lock` | Lock check and CPU host integration on Python 3.13. |
 | `plugins/pacmap` | `>=3.13,<3.14` | `drnb-plugin-sdk-313` | `plugins/pacmap/uv.lock` | Lock check and host-launched smoke on Python 3.13. |
 | `plugins/cne` | `>=3.12` | `drnb-plugin-sdk-312` | `plugins/cne/uv.lock` | Lock check; GPU and PyKeOps behavior is manual. |
 | `plugins/ncvis` | `==3.10.14` | `drnb-plugin-sdk-310` | `plugins/ncvis/uv.lock` | Lock check. Build manually on Python 3.10 with NumPy <2. |
@@ -333,7 +334,7 @@ currently guarantee on hosted Ubuntu runners:
   `plugin-sdks/drnb-plugin-sdk-312`, `plugin-sdks/drnb-plugin-sdk-313`,
   `nn-plugin-sdks/drnb-nn-plugin-sdk-312`, and
   `nn-plugin-sdks/drnb-nn-plugin-sdk-313`.
-- Selected lightweight plugin checks for `plugins/pacmap`, `plugins/trimap`, `plugins/tsne`,
+- Selected lightweight plugin checks for `plugins/anchormap`, `plugins/pacmap`, `plugins/trimap`, `plugins/tsne`,
   `plugins/umap0.5.12`, `plugins/umato`, `nn-plugins/annoy`, `nn-plugins/hnsw`,
   and `nn-plugins/pynndescent0.7.0`.
 - Each SDK job runs `uv lock --check` on the SDK and every plugin that names it in
