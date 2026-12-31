@@ -2,6 +2,10 @@
 folder = "anchormap"
 features_only = true
 
+[plugins."meridian"]
+folder = "meridian"
+features_only = true
+
 [plugins."trimap"]
 folder = "trimap"
 

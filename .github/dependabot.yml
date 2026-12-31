@@ -12,6 +12,7 @@ updates:
       - "/nn-plugins/torchknn"
       - "/plugins/anchormap"
       - "/plugins/cne"
+      - "/plugins/meridian"
       - "/plugins/ncvis"
       - "/plugins/pacmap"
       - "/plugins/pymde"
